@@ -1914,6 +1914,15 @@ final class CM_FIDO_Messages
     /** Render the read-only AX.25 / NET/ROM route table. */
     private static function render_packet_routes(): void
     {
+        $status_path = '/var/lib/cm-fido-packet/ax25-link-status.json';
+        $status_contents = is_readable($status_path) ? @file_get_contents($status_path) : false;
+        $snapshot = is_string($status_contents) ? json_decode($status_contents, true) : null;
+        self::render_packet_routes_snapshot(is_array($snapshot) ? $snapshot : null, time());
+    }
+
+    /** Render a single captured worker snapshot; no connection or routing state is changed. */
+    private static function render_packet_routes_snapshot(?array $snapshot, int $now): void
+    {
         $packet = array_replace_recursive(
             CM_FIDO_Packet_Mail_Settings::defaults(),
             (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, [])
@@ -1934,11 +1943,8 @@ final class CM_FIDO_Messages
             }
         }
 
-        $status_path = '/var/lib/cm-fido-packet/ax25-link-status.json';
-        $status_contents = is_readable($status_path) ? @file_get_contents($status_path) : false;
-        $snapshot = is_string($status_contents) ? json_decode($status_contents, true) : null;
         $updated = is_array($snapshot) ? strtotime((string) ($snapshot['updated_at'] ?? '')) : false;
-        $fresh = is_array($snapshot) && (int) ($snapshot['schema_version'] ?? 0) >= 6 && $updated !== false && (time() - $updated) <= 45;
+        $fresh = is_array($snapshot) && (int) ($snapshot['schema_version'] ?? 0) >= 6 && $updated !== false && ($now - $updated) <= 45 && $updated <= $now + 45;
         $runtime_peers = $fresh && is_array($snapshot['peers'] ?? null) ? $snapshot['peers'] : [];
         $runtime_port = $fresh ? (string) max(1, (int) ($snapshot['port'] ?? 1)) : 'N/A';
         $format_metric = static fn($value): string => $value === null || $value === '' ? 'N/A' : (string) $value;
@@ -1947,22 +1953,23 @@ final class CM_FIDO_Messages
             : (string) max(0, (int) $value * 10) . ' ms';
 
         echo '<main class="cm-fido-packet-home cm-fido-packet-routes">';
-        echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25 / NET/ROM', 'anything-goes-bbs') . '</p><h1>' . esc_html__('Packet routes', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Live status for enabled UDP and Raw IP MAP peers, including route quality learned from NET/ROM NODES broadcasts. Node-Node is shown only after a NET/ROM PID 0xCF I-frame is accepted on the connected link.', 'anything-goes-bbs') . '</p></header>';
+        echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25 / NET/ROM', 'anything-goes-bbs') . '</p><h1>' . esc_html__('Packet routes', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Connected-mode session state and recent activity for enabled UDP and Raw IP MAP peers. Recent activity is based on accepted inbound frames and does not guarantee a successful connection.', 'anything-goes-bbs') . '</p></header>';
 
         if (!$fresh) {
-            echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('The AX/IP worker status is unavailable or stale. Confirm that cm-fido-axip is running.', 'anything-goes-bbs') . '</p>';
+            echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('The AX/IP worker status is unavailable or stale. Confirm that cm-fido-axip is running and the system clocks are correct.', 'anything-goes-bbs') . '</p>';
         } else {
             /* translators: Last status update time in UTC. */
             echo '<p class="cm-fido-packet-route-updated">' . esc_html(sprintf(__('Status updated %s UTC.', 'anything-goes-bbs'), gmdate('Y-m-d H:i:s', $updated))) . '</p>';
         }
 
-        echo '<div class="cm-fido-packet-route-table-wrap"><table class="cm-fido-packet-route-table"><thead><tr><th>' . esc_html__('Port', 'anything-goes-bbs') . '</th><th>' . esc_html__('Callsign', 'anything-goes-bbs') . '</th><th>' . esc_html__('Transport', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link state', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link type', 'anything-goes-bbs') . '</th><th>' . esc_html__('Direction', 'anything-goes-bbs') . '</th><th>' . esc_html__('Quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('Node count', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link frames RX', 'anything-goes-bbs') . '</th><th>' . esc_html__('Frames accepted', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retries', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retry %', 'anything-goes-bbs') . '</th><th>' . esc_html__('MAXFRAME', 'anything-goes-bbs') . '</th><th>' . esc_html__('FRACK', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Queued', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last NODES heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Control TX', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
+        echo '<div class="cm-fido-packet-route-table-wrap"><table class="cm-fido-packet-route-table"><thead><tr><th>' . esc_html__('Port', 'anything-goes-bbs') . '</th><th>' . esc_html__('Callsign', 'anything-goes-bbs') . '</th><th>' . esc_html__('Transport', 'anything-goes-bbs') . '</th><th>' . esc_html__('Connected-mode session', 'anything-goes-bbs') . '</th><th>' . esc_html__('Recent peer activity', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link type', 'anything-goes-bbs') . '</th><th>' . esc_html__('Session direction', 'anything-goes-bbs') . '</th><th>' . esc_html__('NET/ROM evidence', 'anything-goes-bbs') . '</th><th>' . esc_html__('Quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('Node count', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link frames RX', 'anything-goes-bbs') . '</th><th>' . esc_html__('Frames accepted', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retries', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retry %', 'anything-goes-bbs') . '</th><th>' . esc_html__('MAXFRAME', 'anything-goes-bbs') . '</th><th>' . esc_html__('FRACK', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Queued', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last NODES heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Control TX', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
         if ($maps === []) {
-            echo '<tr><td colspan="21">' . esc_html__('No enabled UDP or Raw IP MAP peers are configured.', 'anything-goes-bbs') . '</td></tr>';
+            echo '<tr><td colspan="23">' . esc_html__('No enabled UDP or Raw IP MAP peers are configured.', 'anything-goes-bbs') . '</td></tr>';
         } else {
             foreach ($maps as $callsign => $transport) {
-                $peer = is_array($runtime_peers[$callsign] ?? null) ? $runtime_peers[$callsign] : [];
-                $state = $fresh ? (string) ($peer['state'] ?? 'waiting') : 'unavailable';
+                $peer_available = $fresh && is_array($runtime_peers[$callsign] ?? null);
+                $peer = $peer_available ? $runtime_peers[$callsign] : [];
+                $state = $peer_available ? (string) ($peer['state'] ?? 'unavailable') : 'unavailable';
                 $state_labels = [
                     'connected' => __('Connected', 'anything-goes-bbs'),
                     'connecting' => __('Connecting', 'anything-goes-bbs'),
@@ -1980,11 +1987,42 @@ final class CM_FIDO_Messages
                 $last_heard = $fresh ? (string) ($peer['last_heard'] ?? '') : '';
                 $last_stamp = $last_heard !== '' ? strtotime($last_heard) : false;
                 $last_display = $last_stamp !== false ? gmdate('Y-m-d H:i:s', $last_stamp) : '—';
+                if (!$peer_available) {
+                    $activity = __('Unavailable', 'anything-goes-bbs');
+                } elseif ($last_heard === '') {
+                    $activity = __('Not heard since worker start', 'anything-goes-bbs');
+                } elseif ($last_stamp === false || $last_stamp > $now) {
+                    $activity = __('Time unavailable', 'anything-goes-bbs');
+                } elseif ($now - $last_stamp <= 30 * 60) {
+                    $activity = __('Heard within 30 minutes', 'anything-goes-bbs');
+                } else {
+                    $activity = __('Last heard over 30 minutes ago', 'anything-goes-bbs');
+                }
+                $direction_display = '—';
+                if ($direction !== '') {
+                    $direction_label = ucfirst($direction);
+                    $direction_display = match ($state) {
+                        'connected' => sprintf(__('Current: %s', 'anything-goes-bbs'), $direction_label),
+                        'connecting' => sprintf(__('Attempt: %s', 'anything-goes-bbs'), $direction_label),
+                        default => sprintf(__('Last: %s', 'anything-goes-bbs'), $direction_label),
+                    };
+                }
+                $evidence = [];
+                if ($fresh && !empty($peer['netrom_seen'])) {
+                    $evidence[] = __('NET/ROM received', 'anything-goes-bbs');
+                }
+                if ($fresh && !empty($peer['netrom_outbound_acknowledged'])) {
+                    $evidence[] = __('NET/ROM TX acknowledged', 'anything-goes-bbs');
+                }
+                $evidence_display = $evidence === [] ? '—' : sprintf(
+                    $state === 'connected' ? __('Current: %s', 'anything-goes-bbs') : __('Last: %s', 'anything-goes-bbs'),
+                    implode('; ', $evidence)
+                );
                 $last_nodes_heard = $fresh ? (string) ($peer['last_nodes_heard'] ?? '') : '';
                 $nodes_stamp = $last_nodes_heard !== '' ? strtotime($last_nodes_heard) : false;
                 $nodes_display = $nodes_stamp !== false ? gmdate('Y-m-d H:i:s', $nodes_stamp) : '—';
-                $rx = $fresh ? (string) max(0, (int) ($peer['frames_received'] ?? 0)) : 'N/A';
-                $accepted_rx = $fresh ? (string) max(0, (int) ($peer['accepted_frames_received'] ?? 0)) : 'N/A';
+                $rx = $peer_available ? (string) max(0, (int) ($peer['frames_received'] ?? 0)) : 'N/A';
+                $accepted_rx = $peer_available ? (string) max(0, (int) ($peer['accepted_frames_received'] ?? 0)) : 'N/A';
                 $route_quality = $fresh && isset($peer['route_quality']) ? (string) max(0, min(255, (int) $peer['route_quality'])) : null;
                 $routed_nodes = $fresh && isset($peer['routed_nodes']) ? (string) max(0, (int) $peer['routed_nodes']) : null;
                 $remote_quality = $fresh && isset($peer['remote_quality']) ? (string) max(0, min(255, (int) $peer['remote_quality'])) : null;
@@ -1995,12 +2033,12 @@ final class CM_FIDO_Messages
                 $queued = $fresh ? ($peer['queue_depth'] ?? null) : null;
                 $srtt = $fresh ? ($peer['srtt'] ?? null) : null;
                 $remote_srtt = $fresh ? ($peer['remote_srtt'] ?? null) : null;
-                $control_tx = $fresh ? (string) max(0, (int) ($peer['control_frames_sent'] ?? 0)) : 'N/A';
-                echo '<tr><td>' . esc_html($runtime_port) . '</td><th scope="row">' . esc_html((string) $callsign) . '</th><td>' . esc_html($transport) . '</td><td><span class="cm-fido-packet-link-state cm-fido-packet-link-state-' . esc_attr(sanitize_html_class($state)) . '">' . esc_html($state_label) . '</span></td><td>' . esc_html($link_type !== '' ? $link_type : '—') . '</td><td>' . esc_html($direction !== '' ? ucfirst($direction) : '—') . '</td><td>' . esc_html($format_metric($route_quality)) . '</td><td>' . esc_html($format_metric($routed_nodes)) . '</td><td>' . esc_html($rx) . '</td><td>' . esc_html($accepted_rx) . '</td><td>' . esc_html($format_metric($retry_count)) . '</td><td>' . esc_html($format_metric($retry_percent)) . '</td><td>' . esc_html($format_metric($maxframe)) . '</td><td>' . esc_html($format_metric($frack)) . '</td><td>' . esc_html($last_display) . '</td><td>' . esc_html($format_metric($queued)) . '</td><td>' . esc_html($format_metric($remote_quality)) . '</td><td>' . esc_html($format_rtt($srtt)) . '</td><td>' . esc_html($format_rtt($remote_srtt)) . '</td><td>' . esc_html($nodes_display) . '</td><td>' . esc_html($control_tx) . '</td></tr>';
+                $control_tx = $peer_available ? (string) max(0, (int) ($peer['control_frames_sent'] ?? 0)) : 'N/A';
+                echo '<tr><td>' . esc_html($runtime_port) . '</td><th scope="row">' . esc_html((string) $callsign) . '</th><td>' . esc_html($transport) . '</td><td><span class="cm-fido-packet-link-state cm-fido-packet-link-state-' . esc_attr(sanitize_html_class($state)) . '">' . esc_html($state_label) . '</span></td><td>' . esc_html($activity) . '</td><td>' . esc_html($link_type !== '' ? $link_type : '—') . '</td><td>' . esc_html($direction_display) . '</td><td>' . esc_html($evidence_display) . '</td><td>' . esc_html($format_metric($route_quality)) . '</td><td>' . esc_html($format_metric($routed_nodes)) . '</td><td>' . esc_html($rx) . '</td><td>' . esc_html($accepted_rx) . '</td><td>' . esc_html($format_metric($retry_count)) . '</td><td>' . esc_html($format_metric($retry_percent)) . '</td><td>' . esc_html($format_metric($maxframe)) . '</td><td>' . esc_html($format_metric($frack)) . '</td><td>' . esc_html($last_display) . '</td><td>' . esc_html($format_metric($queued)) . '</td><td>' . esc_html($format_metric($remote_quality)) . '</td><td>' . esc_html($format_rtt($srtt)) . '</td><td>' . esc_html($format_rtt($remote_srtt)) . '</td><td>' . esc_html($nodes_display) . '</td><td>' . esc_html($control_tx) . '</td></tr>';
             }
         }
         echo '</tbody></table></div>';
-        echo '<p class="cm-fido-packet-route-note">' . esc_html__('Node count is the number of distinct destinations with a usable advertised route through this peer among the best three candidates. Frames accepted counts validated frames successfully queued, including UI ID and NODES broadcasts; Link frames RX counts frames observed on a connected-mode link. Uplink means the AX.25 link is connected but no connected-mode NET/ROM PID 0xCF I-frame has been accepted yet. Node-Node is reported only after one is received. Enable NET/ROM crosslink on an individual MAP entry to send one L3RTT activation I-frame after connection; it is separate from periodic ENABLEINP3 probes. On BPQ, the port must allow a neighbour route (normally nonzero QUALITY; INP3ONLY also permits it but changes port behavior). Automatic link initiation uses SABM on eligible MAP peers. FRACK controls the SABM retry interval, RETRIES controls retries per attempt cycle, and Link retry delay controls the wait before another cycle. MAP KEEPALIVE remains a separate UDP transport keepalive. SRTT values are measured in 10 ms protocol ticks and displayed as milliseconds; local SRTT uses LinBPQ’s 80/20 smoothing. Remote SRTT is learned only from a valid INP3 request. N/A means the value has not been learned or is not calculated. NET/ROM entries age out using BPQ reference defaults (OBSINIT 5 × NODESINTERVAL 15 minutes). ALLOWINP3 accepts and echoes peer requests. The worker does not forward RIFs or expose packet contents. Runtime data resets when the worker restarts.', 'anything-goes-bbs') . '</p>';
+        echo '<p class="cm-fido-packet-route-note">' . esc_html__('Node count is the number of distinct destinations with a usable advertised route through this peer among the best three candidates. Frames accepted counts validated frames successfully queued, including UI ID and NODES broadcasts; Link frames RX counts frames observed on a connected-mode link. Uplink means the AX.25 link is connected but no connected-mode NET/ROM PID 0xCF I-frame has been accepted or acknowledged yet. Node-Node is reported while connected after an incoming NET/ROM PID 0xCF I-frame is accepted or an outgoing NET/ROM frame is acknowledged. Direction and NET/ROM evidence are labeled Current, Attempt or Last; Last describes retained evidence from the prior link, not an active connection. Recent peer activity means an accepted inbound frame was heard within 30 minutes; it can include NODES broadcasts and does not verify two-way reachability. Exact last-heard time remains visible. No recent traffic does not prove a peer is offline. Enable NET/ROM crosslink on an individual MAP entry to send one L3RTT activation I-frame after connection; it is separate from periodic ENABLEINP3 probes. On BPQ, the port must allow a neighbour route (normally nonzero QUALITY; INP3ONLY also permits it but changes port behavior). Automatic link initiation uses SABM on eligible MAP peers. FRACK controls the SABM retry interval, RETRIES controls retries per attempt cycle, and Link retry delay controls the wait before another cycle. MAP KEEPALIVE remains a separate UDP transport keepalive. SRTT values are measured in 10 ms protocol ticks and displayed as milliseconds; local SRTT uses LinBPQ’s 80/20 smoothing. Remote SRTT is learned only from a valid INP3 request. N/A means the value has not been learned or is not calculated. NET/ROM entries age out using BPQ reference defaults (OBSINIT 5 × NODESINTERVAL 15 minutes). ALLOWINP3 accepts and echoes peer requests. The worker does not forward RIFs or expose packet contents. Runtime data resets when the worker restarts.', 'anything-goes-bbs') . '</p>';
         echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'anything-goes-bbs') . '</a>';
         echo '</main>';
     }

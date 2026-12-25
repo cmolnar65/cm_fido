@@ -504,7 +504,7 @@ Classic binary FBB uses the title from the transfer header. B2 uses the envelope
 
 #### Packet station tools
 
-**Station Pages** links to **Display MHeard** by port and day and to **KISS Ports** for modem and frame status. **Packet Routes** includes UDP and raw IPv4 MAP peers. KISS ports use configurable numbers starting at 3 and an optional worker. The default BBS home can open the optional Web Terminal in a separate tab. See [KISS setup](docs/INSTALL.md#7-configure-kiss-ports), [MHEARD history](docs/INSTALL.md#mheard-history), and [Web Terminal setup](docs/INSTALL.md#optional-web-terminal).
+**Station Pages** links to **Display MHeard** by port and day and to **KISS Ports** for modem and frame status. **Packet Routes** includes UDP and raw IPv4 MAP peers. KISS ports use configurable numbers starting at 3 and an optional worker. The default BBS home can open the optional Web Terminal in a separate tab. See [KISS setup](docs/INSTALL.md#7-configure-kiss-ports), [MHEARD history](docs/INSTALL.md#mheard-history), and [Web Terminal setup](docs/INSTALL.md#optional-web-terminal). Packet Routes separates connected-mode sessions from peer activity heard within the last 30 minutes; the last-heard timestamp remains visible. Recent activity does not guarantee a connection. Direction and NET/ROM evidence distinguish current and last sessions.
 
 JS8Call, JS8Net, and JS8Modem record decoded source callsigns under their own logical ports for `MHEARD`, `MHU`, and the dated web MHEARD view. JS8 callsigns are unverified observations; the records contain callsigns and UTC times, not message text. History uses the shared log retention policy and the JS8 worker state directory.
 

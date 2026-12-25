@@ -55,6 +55,8 @@ Use **Packet Mail** for the station’s node and BBS identity, greetings, and ma
 
 Open **Anything Goes BBS → Packet Ports** to configure the Port 1 AX/IP listeners and MAPs, the Port 2 terminal listeners, and the KISS, BPQtoAGW, or VARA HF radio ports. Each card saves its own settings. For radio ports, choose the modem driver and set **Listen only** per logical port. See the [restart table](INSTALL.md#5-restart-services-after-configuration-changes) for which worker loads each saved port.
 
+The **Packet Station → Routes** page separates connected-mode session state from recent peer activity. **Heard within 30 minutes** means the AX/IP worker accepted an inbound frame, including a NODES broadcast; it does not prove that a new connection will succeed. The exact last-heard UTC time remains visible. Direction and NET/ROM evidence are marked current, attempt, or last as applicable. While connected, Node-Node means an incoming NET/ROM frame was accepted or an outgoing NET/ROM frame was acknowledged. A missing or stale worker snapshot is unavailable.
+
 The same screen contains **Packet Chat** and **Public map reporting**. Optional Convers settings configure a unique host name, outbound TCP peers and channel-to-topic mappings. The separate BPQ bridge checkbox enables mapped cross-network traffic; both options default off. See the installation guide for the worker and topology precautions. Configure the local Chat service and any intended BPQ Chat peers, then verify the peer handshake before testing messages. Packet Nodes and BPQ Chat Map have distinct reporting settings and identifiers. Check the published viewer when you need to verify public visibility.
 
 ### Packet BBS Forwarding

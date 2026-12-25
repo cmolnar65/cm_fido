@@ -278,6 +278,7 @@ final class CM_FIDO_Browser_Help
                 'summary' => __('Find a Packet node or route, connect, and join chat.', 'anything-goes-bbs'),
                 'browser' => [
                     __('Open Packet Station for Nodes, Routes, and heard-station information. Use these views to identify a destination before connecting from the Node prompt.', 'anything-goes-bbs'),
+                    __('Packet Routes separates the connected-mode session from recent peer activity. Heard within 30 minutes includes accepted broadcasts and does not guarantee a connection. Last direction and NET/ROM evidence belong to the previous session. Node-Node can reflect an accepted NET/ROM frame or an acknowledged outbound NET/ROM frame.', 'anything-goes-bbs'),
                     __('Open Packet Chat from Packet Station when enabled. Select or enter a topic, then type your message.', 'anything-goes-bbs'),
                     __('If configured by the sysop, mapped topics exchange messages and presence with Convers channels. Chat links shows connection status; directed messages require an unambiguous online recipient.', 'anything-goes-bbs'),
                     __('Replace XX9XXX with the actual destination callsign.', 'anything-goes-bbs'),

@@ -12,6 +12,8 @@ Run a FidoNet and amateur radio packet BBS with mail, file areas, chat, and APRS
 
 == Description ==
 
+Packet Routes separates connected-mode session status from recent peer activity. Heard within 30 minutes does not guarantee a connection; direction and NET/ROM evidence are labeled for the current or last session.
+
 Scheduled FBB forwarding supports Port 1 AX/IP and direct configured KISS, BPQtoAGW and VARA HF ports. Select the port with the initial Connect script command and set Allowed times on the forwarding partner card. Known inbound FBB/MBL BIDs are rejected or deferred without redundant inserts, with atomic race protection and structured reservation-failure diagnostics. RF interoperability remains pending.
 Failed outbound FBB sessions pause automatic attempts for five minutes per peer and port by default. Explicit Port 1 sysop polls can override once. SID and timeout failures now report protocol capabilities and session phase.
 
