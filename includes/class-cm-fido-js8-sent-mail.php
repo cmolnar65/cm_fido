@@ -20,15 +20,34 @@ final class CM_FIDO_JS8_Sent_Mail
             || !empty($job['group_destination']) || !empty($job['blog_number'])) {
             return false;
         }
-        $payload = null;
-        $route = CM_FIDO_JS8_Relay::parse($station, $peer,
-            str_starts_with($command, '>') ? $command : '>' . $command, false, $payload);
-        if (!$route || ($route['kind'] ?? '') !== 'deposit' || !is_string($payload)
-            || !preg_match('/\AMSG +(?:TO: *\S+ +)?(.+)\z/D', $payload, $match)) {
-            return false;
+        if (str_starts_with($command, '>')) {
+            // Relayed paths already passed the relay parser at submission.
+            $payload = null;
+            $route = CM_FIDO_JS8_Relay::parse($station, $peer, $command, false, $payload);
+            if (!$route || ($route['kind'] ?? '') !== 'deposit' || !is_string($payload)
+                || !preg_match('/\AMSG +(?:TO: *\S+ +)?(.+)\z/D', $payload, $match)) {
+                return false;
+            }
+            $recipient = (string) (($route['recipient'] ?? '') ?: $route['final']);
+            $body = $match[1];
+        } else {
+            // Direct requests use the same message parser as the Console. The
+            // relay parser has stricter callsign rules and must not reject a
+            // direct message that the Console already accepted.
+            $payload = CM_FIDO_JS8_Queries::messageCommand($command);
+            if ($payload === null) {
+                return false;
+            }
+            if (preg_match('/\AMSG TO:(\S+) (.+)\z/D', $payload, $match)) {
+                $recipient = $match[1];
+                $body = $match[2];
+            } elseif (preg_match('/\AMSG (.+)\z/D', $payload, $match)) {
+                $recipient = $peer;
+                $body = $match[1];
+            } else {
+                return false;
+            }
         }
-        $recipient = (string) (($route['recipient'] ?? '') ?: $route['final']);
-        $body = $match[1];
         $bid = 'JS8-' . strtoupper(str_replace('-', '', $id));
         $when = gmdate('Y-m-d H:i:s', $now);
         $subject = 'JS8 message';

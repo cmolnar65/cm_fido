@@ -64,7 +64,8 @@ final class CM_FIDO_JS8_Queries
         return null;
     }
 
-    private static function messageCommand(string $input): ?string
+    /** Normalize a caller's MSG command using the Console's existing rules. */
+    public static function messageCommand(string $input): ?string
     {
         $input = trim($input);
         if (preg_match('/[\x00-\x1f\x7f]/', $input)) {

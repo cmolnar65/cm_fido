@@ -44,11 +44,11 @@ function check_sent($condition, string $label): void {
     if (!$condition) throw new RuntimeException('FAIL: ' . $label);
     echo 'PASS: ' . $label . "\n";
 }
-function queue_job(string $id, string $command, int $user = 7): array {
+function queue_job(string $id, string $command, int $user = 7, string $peer = 'WD5EED'): array {
     $job = ['id'=>$id, 'user'=>$user, 'packet'=>0, 'port'=>7, 'operator'=>'KO4YAW',
-        'destination'=>'WD5EED', 'command'=>$command, 'expires'=>2000, 'relay_number'=>'',
+        'destination'=>$peer, 'command'=>$command, 'expires'=>2000, 'relay_number'=>'',
         'ack_station'=>'KO4YAW', 'endpoint'=>'ep'];
-    $route = ['path'=>['KO4YAW','WD5EED'], 'kind'=>'direct'];
+    $route = ['path'=>['KO4YAW',$peer], 'kind'=>'direct'];
     $number = CM_FIDO_JS8_Relay_Outbox::add($job, $route, 1000);
     check_sent($number !== null, 'tracking queued');
     $job['relay_number'] = $number;
@@ -98,4 +98,53 @@ $noOwner = $job;
 $noOwner['id'] = '11111111-1111-4111-8111-111111111111';
 $noOwner['user'] = 0;
 check_sent(!CM_FIDO_JS8_Sent_Mail::record($noOwner, 1033) && count($wpdb->sent) === 3, 'unlinked terminal caller does not get another account copy');
+$input = 'MSG TO:VE422 Happy Holidays! Testing some new software. 73, Chris KO4YAW';
+$normalized = CM_FIDO_JS8_Queries::messageCommand($input);
+check_sent($normalized === $input, 'Console accepts and normalizes the VE422 deposit');
+$example = queue_job('22222222-2222-4222-8222-222222222222', $normalized, 7, 'KD0MQO');
+CM_FIDO_JS8_Queries::observe($example, 'submitted', 1040);
+CM_FIDO_JS8_Queries::observe($example, 'started', 1041);
+check_sent(count($wpdb->sent) === 3, 'VE422 deposit is not filed before TX completion');
+CM_FIDO_JS8_Queries::observe($example, 'ended', 1042);
+check_sent(count($wpdb->sent) === 4, 'completed VE422 deposit is filed in Personal Mail');
+$row = $wpdb->sent[3];
+check_sent($row['from_user_id'] === 7 && $row['to_callsign'] === 'VE422'
+    && str_ends_with($row['raw_message'], "\r\n\r\nHappy Holidays! Testing some new software. 73, Chris KO4YAW"),
+    'VE422 copy preserves the intended recipient and message');
+check_sent($row['state'] === 'sent' && $row['state_detail'] === 'js8_tx_completed'
+    && $row['route_peer'] === '' && $row['route_target'] === '',
+    'VE422 copy is marked sent via JS8 and has no packet route');
+CM_FIDO_JS8_Queries::observe($example, 'ended', 1043);
+check_sent(count($wpdb->sent) === 4, 'repeated completion does not duplicate VE422 copy');
+$direct = $job;
+$direct['id'] = '33333333-3333-4333-8333-333333333333';
+$direct['destination'] = 'VE422';
+$direct['command'] = 'MSG TEST > TEXT';
+check_sent(CM_FIDO_JS8_Queries::messageCommand($direct['command']) === $direct['command'],
+    'Console accepts direct MSG containing greater-than text');
+check_sent(CM_FIDO_JS8_Sent_Mail::record($direct, 1044)
+    && $wpdb->sent[4]['to_callsign'] === 'VE422'
+    && str_ends_with($wpdb->sent[4]['raw_message'], 'TEST > TEXT'),
+    'direct MSG preserves accepted recipient and text without relay parsing');
+$invalid = $job;
+$invalid['id'] = '44444444-4444-4444-8444-444444444444';
+$invalid['command'] = 'MSG TO:BAD? REJECTED';
+check_sent(CM_FIDO_JS8_Queries::messageCommand($invalid['command']) === null
+    && !CM_FIDO_JS8_Sent_Mail::record($invalid, 1045) && count($wpdb->sent) === 5,
+    'sent-copy parser rejects a deposit the Console rejects');
+$mixed = $job;
+$mixed['id'] = '55555555-5555-4555-8555-555555555555';
+$mixed['command'] = 'msg  to: ve422 Mixed case';
+check_sent(CM_FIDO_JS8_Queries::messageCommand($mixed['command']) === 'MSG TO:VE422 Mixed case'
+    && CM_FIDO_JS8_Sent_Mail::record($mixed, 1046)
+    && $wpdb->sent[5]['to_callsign'] === 'VE422'
+    && str_ends_with($wpdb->sent[5]['raw_message'], 'Mixed case'),
+    'normalized direct recipient matches Console and retains body');
+$relayDeposit = $job;
+$relayDeposit['id'] = '66666666-6666-4666-8666-666666666666';
+$relayDeposit['command'] = '>W1AW>MSG TO:K0WL RELAY DEPOSIT';
+check_sent(CM_FIDO_JS8_Sent_Mail::record($relayDeposit, 1047)
+    && $wpdb->sent[6]['to_callsign'] === 'K0WL'
+    && str_ends_with($wpdb->sent[6]['raw_message'], 'RELAY DEPOSIT'),
+    'relayed deposit keeps final mailbox recipient and message');
 echo "PASS JS8 sent-mail regression\n";
