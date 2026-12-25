@@ -9,6 +9,7 @@ require_once __DIR__ . '/class-cm-fido-js8-relay-outbox.php';
 require_once __DIR__ . '/class-cm-fido-js8-relay-ledger.php';
 require_once __DIR__ . '/class-cm-fido-js8-groups.php';
 require_once __DIR__ . '/class-cm-fido-js8-message-log.php';
+require_once __DIR__ . '/class-cm-fido-js8-sent-mail.php';
 
 /** Share caller-initiated station queries between WordPress, terminals, and the JS8 worker. */
 final class CM_FIDO_JS8_Queries
@@ -383,7 +384,10 @@ final class CM_FIDO_JS8_Queries
                     ];
                 }
             }
-            CM_FIDO_JS8_Relay_Outbox::update($job['id'], $status, $now, $reason, 0, [], $observation);
+            $tracked = CM_FIDO_JS8_Relay_Outbox::update($job['id'], $status, $now, $reason, 0, [], $observation);
+            if ($stage === 'ended' && $tracked) {
+                CM_FIDO_JS8_Sent_Mail::record($job, $now);
+            }
         }
         if (in_array($stage, ['skipped','deferred','interrupted'], true)) {
             CM_FIDO_JS8_Message_Log::job((int)($job['port'] ?? 0), $job, 'tx.' . $stage, $now, $reason);

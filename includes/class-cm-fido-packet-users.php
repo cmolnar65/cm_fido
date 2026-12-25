@@ -824,6 +824,9 @@ final class CM_FIDO_Packet_Users
             'sent' => __('Sent', 'anything-goes-bbs'),
             'failed' => __('Failed', 'anything-goes-bbs'),
         ];
+        if ($row->state === 'sent' && $row->state_detail === 'js8_tx_completed') {
+            return __('Sent via JS8 (delivery unconfirmed)', 'anything-goes-bbs');
+        }
         if ($row->state === 'sent' && $row->state_detail === 'delivered_local') {
             return __('Delivered locally', 'anything-goes-bbs');
         }
@@ -899,7 +902,7 @@ final class CM_FIDO_Packet_Users
         }
         $subject = $message->subject !== '' ? (string) $message->subject : __('(no subject)', 'anything-goes-bbs');
         echo '<article class="cm-fido-message-card"><header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">'
-            . esc_html__('Outgoing packet Personal Mail', 'anything-goes-bbs') . '</p><h1>' . esc_html($subject) . '</h1></div>';
+            . esc_html($message->state_detail === 'js8_tx_completed' ? __('Outgoing JS8 Personal Mail', 'anything-goes-bbs') : __('Outgoing packet Personal Mail', 'anything-goes-bbs')) . '</p><h1>' . esc_html($subject) . '</h1></div>';
         echo '<span class="cm-fido-mail-badge">' . esc_html(self::outgoing_personal_status($message)) . '</span></header>';
         $fields = [
             __('From', 'anything-goes-bbs') => (string) $message->from_callsign,

@@ -3900,6 +3900,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('OUTBOX (last 10) | TRACK ID | CANCEL ID before submission starts', $port);
                 $this->printMonitorLine('Your numbered sends show submission, TX start and duration even with DEBUG OFF.', $port);
                 $this->printMonitorLine('TRACK ID shows UTC history. TX COMPLETED is local, delivery may be unconfirmed.', $port);
+                $this->printMonitorLine('Completed individual MSG: Personal Mail sent, via JS8; delivery unconfirmed.', $port);
                 $this->printMonitorLine('Direct ACK matches are tentative. A relay ACK covers only the first hop.', $port);
                 $this->printMonitorLine('Forwarding and return ACKs are opt-in. ACK does not prove storage.', $port);
                 $this->printMonitorLine('@MYGROUP MESSAGE | @MYGROUP SNR? | @MYGROUP MSG MESSAGE', $port);

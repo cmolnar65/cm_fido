@@ -42,6 +42,7 @@ callsigns send through the station. Separate user and relay blacklists default
 to empty. Text and deposits identify the caller. Addressed replies use JS8 Mail.
 The Received Map previews paths. Personal Mail supports direct, automatic,
 relay and remote mailbox delivery with a private JS8 Outbox.
+Completed individual JS8 MSG transmissions are saved in Personal Mail as sent via JS8 (delivery unconfirmed), without Packet forwarding.
 Mailbox traffic takes priority over heartbeats. Sysops can inspect,
 hold and resume each JS8Call queue, cancel pending caller requests and
 check receive protection and incomplete assemblies in the Console.
