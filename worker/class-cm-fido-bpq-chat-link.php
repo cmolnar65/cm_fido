@@ -672,6 +672,11 @@ final class CM_FIDO_BPQ_Chat_Circuit
         }
         $this->duplicates[$key] = $now + 5;
         $user = $this->remoteUsers[$actor];
+        $bridgeConfig = function_exists('get_option') ? (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []) : [];
+        if (!empty($bridgeConfig['convers_enabled']) && !empty($bridgeConfig['convers_bridge_bpq'])
+            && CM_FIDO_Packet_Chat::bridgeSeen($user['call'], $user['topic'], $data, $target ?? '')) {
+            return;
+        }
         if ($destination !== null) {
             $this->network->relay($this, $line, $destination);
         } else {
@@ -716,8 +721,11 @@ final class CM_FIDO_BPQ_Chat_Circuit
         $this->syncTopology();
         $current = [];
         $calls = [];
-        foreach (CM_FIDO_Packet_Chat::presence(true) as $member) {
-            if (!$this->validCall($member['label'])) {
+        $bridgeConfig = function_exists('get_option') ? (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []) : [];
+        $bridge = !empty($bridgeConfig['convers_enabled']) && !empty($bridgeConfig['convers_bridge_bpq']);
+        foreach (CM_FIDO_Packet_Chat::presence(!$bridge) as $member) {
+            if ((($member['remote_node'] ?? '') !== '' && !str_starts_with($member['actor'], 'c:'))
+                || !$this->validCall($member['label'])) {
                 continue;
             }
             $call = explode('-', $member['label'], 2)[0];
@@ -764,6 +772,9 @@ final class CM_FIDO_BPQ_Chat_Circuit
                 continue;
             }
             if ($message['recipient'] === '') {
+                if ($bridge && str_starts_with($message['sender'], 'c:')) {
+                    CM_FIDO_Packet_Chat::bridgeMark($sender['call'], $message['topic'], $message['body']);
+                }
                 if ($message['topic'] !== $sender['topic']) {
                     $this->record('T', $sender['call'] . ' ' . $this->wireTopic($message['topic']));
                 }
@@ -777,6 +788,9 @@ final class CM_FIDO_BPQ_Chat_Circuit
                     return $user['call'] === $target;
                 });
                 if (count($matches) === 1 && !isset($calls[$target])) {
+                    if ($bridge && str_starts_with($message['sender'], 'c:')) {
+                        CM_FIDO_Packet_Chat::bridgeMark($sender['call'], $message['topic'], $message['body'], $target);
+                    }
                     $this->record('S', $sender['call'] . ' ' . $target . ' ' . $message['body']);
                 }
             }

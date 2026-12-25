@@ -169,6 +169,7 @@ See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 * Add a configurable BBS URL slug while preserving existing public links.
 * Add JS8Call TCP ports, live monitoring, received-station mapping, heartbeats, and station queries.
 * Show aligned message number, unread status, sender, UTC date/time, and subject in ANSI Echomail and Packet bulletin lists on terminals at least 68 columns wide; use compact lists on narrower screens.
+* Add an optional Convers worker for mapped Packet Chat topics and a separately enabled BPQ Chat bridge.
 * Keep the ANSI monitor pane across menus and restore it after doors and transfers.
 
 = 0.2.5 =

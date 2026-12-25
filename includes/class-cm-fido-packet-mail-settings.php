@@ -73,6 +73,11 @@ final class CM_FIDO_Packet_Mail_Settings
             'chat_link_enabled' => 0,
             'chat_link_alias' => '',
             'chat_link_peers' => '',
+            'convers_enabled' => 0,
+            'convers_bridge_bpq' => 0,
+            'convers_host' => '',
+            'convers_peers' => '',
+            'convers_channels' => '',
             'streams' => 15,
             'send_system_msgs_to_sysop' => 1,
             'refuse_bulls' => 0,
@@ -863,6 +868,28 @@ final class CM_FIDO_Packet_Mail_Settings
             $clean['chat_link_peers'] = implode("\n", $rows);
         }
 
+        if (array_key_exists('convers_peers', $input)) {
+            $host = is_string($input['convers_host'] ?? null) ? strtolower(trim($input['convers_host'])) : '';
+            $peers = is_string($input['convers_peers']) ? self::convers_peers($input['convers_peers']) : null;
+            $channels = is_string($input['convers_channels'] ?? null) ? self::convers_channels($input['convers_channels']) : null;
+            $enabled = self::checkbox_value($input['convers_enabled'] ?? null);
+            $bridge = self::checkbox_value($input['convers_bridge_bpq'] ?? null);
+            if (($host !== '' && !preg_match('/^[a-z0-9][a-z0-9_.-]{0,9}$/D', $host)) || $peers === null || $channels === null
+                || ($enabled && (!$clean['chat_enabled'] || $host === '' || !$peers || !$channels))) {
+                add_settings_error(self::OPTION_NAME, 'invalid_convers', __('Convers requires an enabled Chat service, a host name, valid TCP peers, and channel mappings.', 'anything-goes-bbs'));
+                return $old;
+            }
+            $clean['convers_enabled'] = $enabled;
+            $clean['convers_bridge_bpq'] = $bridge;
+            $clean['convers_host'] = $host;
+            $clean['convers_peers'] = implode("\n", array_map(static fn(array $p): string => $p['host'] . ' ' . $p['port'], $peers));
+            $rows = [];
+            foreach ($channels as $channel => $topic) {
+                $rows[] = $channel . ' ' . $topic;
+            }
+            $clean['convers_channels'] = implode("\n", $rows);
+        }
+
         $interval = self::bounded_integer($input['idinterval'] ?? null, 0, 1440);
         if ($interval === null) {
             add_settings_error(self::OPTION_NAME, 'invalid_idinterval', __('IDINTERVAL must be between 0 and 1440 minutes; the previous value was kept.', 'anything-goes-bbs'));
@@ -882,6 +909,40 @@ final class CM_FIDO_Packet_Mail_Settings
             }
         }
         return $clean;
+    }
+
+    /** Parse configured outbound Convers TCP endpoints. */
+    public static function convers_peers(string $text): ?array
+    {
+        $peers = [];
+        foreach (preg_split('/\R/', trim($text), -1, PREG_SPLIT_NO_EMPTY) as $line) {
+            $line = trim($line);
+            if (!preg_match('/^([a-zA-Z0-9](?:[a-zA-Z0-9.-]{0,251}[a-zA-Z0-9])?) +([0-9]{1,5})$/D', $line, $m)
+                || (int) $m[2] < 1 || (int) $m[2] > 65535) {
+                return null;
+            }
+            $key = strtolower($m[1]) . ':' . (int) $m[2];
+            if (isset($peers[$key])) {
+                return null;
+            }
+            $peers[$key] = ['host' => strtolower($m[1]), 'port' => (int) $m[2]];
+        }
+        return $peers;
+    }
+
+    /** Parse one-to-one numeric channel to local topic mappings. */
+    public static function convers_channels(string $text): ?array
+    {
+        $channels = [];
+        foreach (preg_split('/\R/', trim($text), -1, PREG_SPLIT_NO_EMPTY) as $line) {
+            if (!preg_match('/^([0-9]{1,5}) +([^\r\n]+)$/D', trim($line), $m)
+                || (int) $m[1] > 32767 || ($topic = CM_FIDO_Packet_Chat::topic($m[2])) === null
+                || isset($channels[(int) $m[1]]) || in_array($topic, $channels, true)) {
+                return null;
+            }
+            $channels[(int) $m[1]] = $topic;
+        }
+        return $channels;
     }
 
     public static function chat_link_peers(string $text): ?array
@@ -1208,6 +1269,11 @@ final class CM_FIDO_Packet_Mail_Settings
                     <?php self::render_checkbox_row('Link to BPQ Chat', 'chat_link_enabled', $settings['chat_link_enabled'], __('Exchange chat with multiple configured BPQ peers over Port 1 MAPs.', 'anything-goes-bbs')); ?>
                     <?php self::render_text_row('Chat alias', 'chat_link_alias', $settings['chat_link_alias'], 6, __('Chat application alias, for example YAWCHT.', 'anything-goes-bbs')); ?>
                     <?php self::render_textarea_row('Chat link peers', 'chat_link_peers', $settings['chat_link_peers'], 4, __('One Chat callsign per line followed by IN, OUT, or BOTH. BOTH accepts inbound and retries outbound. Optional paths: DIGI CALL[,CALL], OUT NETROM NEXT-HOP, or OUT VIA NEXT-HOP|C CALL|CHAT. Each path needs an enabled MAP for its first hop.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Enable Convers', 'convers_enabled', $settings['convers_enabled'], __('Connect the separate Convers worker to the configured peers.', 'anything-goes-bbs')); ?>
+                    <?php self::render_checkbox_row('Bridge Convers and BPQ Chat', 'convers_bridge_bpq', $settings['convers_bridge_bpq'], __('Allow mapped chat traffic and presence between the two networks.', 'anything-goes-bbs')); ?>
+                    <?php self::render_text_row('Convers host', 'convers_host', $settings['convers_host'], 10, __('Unique Convers host name, up to ten characters.', 'anything-goes-bbs')); ?>
+                    <?php self::render_textarea_row('Convers peers', 'convers_peers', $settings['convers_peers'], 4, __('One outbound host and TCP port per line, separated by a space.', 'anything-goes-bbs')); ?>
+                    <?php self::render_textarea_row('Convers channel mappings', 'convers_channels', $settings['convers_channels'], 4, __('One numeric channel and local Chat topic per line, separated by a space.', 'anything-goes-bbs')); ?>
                 </tbody></table>
 
                 <h2><?php echo esc_html__('BBS-wide settings', 'anything-goes-bbs'); ?></h2>

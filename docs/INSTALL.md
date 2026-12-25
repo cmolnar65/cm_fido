@@ -469,6 +469,14 @@ Any signed-in WordPress user can use local web chat. A user with an approved lin
 
 The default application slots are **1 for BBS** and **2 for Chat**. Set **BBS destination** and **Chat destination** to distinct callsigns, such as `KO4YAW-1` and `KO4YAW-2`, and keep both distinct from the station's `NODECALL`. The destination callsign is configured separately from the application slot. A connection to either destination prompts for the terminal login before opening that application. Leave a destination blank if you only want access through the node prompt or the web page.
 
+### Optional Convers peer links
+
+In **Packet Mail → Packet Chat**, enable Packet Chat and set a unique **Convers host** of up to ten characters. Enter one outbound `host port` per line under **Convers peers**, and one `channel topic` mapping per line under **Convers channel mappings**. Channels must be 0–32767 and mappings must be one-to-one. Enable Convers and save. The worker uses uncompressed JNOS-style host links; coordinate endpoints with the peer sysop. Configure topology without redundant paths to the same Convers hosts; the worker disconnects a duplicate remote host route.
+
+Copy `worker/cm-fido-convers.service` to the systemd configuration directory, edit `WP_ROOT`, `WP_SERVER_NAME`, and the installed plugin path for your installation, then enable and start the service when authorized. `/P` or **Chat links** shows worker and peer status; `journalctl -u cm-fido-convers.service` shows failures. Restart the Convers worker after changing its settings. If the optional BPQ bridge setting changes, also restart the AX/IP worker so it reads the new setting. Add the Convers unit to the installed worker-update restart helper when updating that helper.
+
+**Bridge Convers and BPQ Chat** is separately disabled by default. Enable it only for intended mappings and coordinated network topology. A ten-minute recent-message fingerprint suppresses reflected copies, which can also suppress identical repeated traffic during that interval; it cannot guarantee loop prevention for all external topologies. Directed messages require an unambiguous online identity. Convers host records have a 255-byte limit; message bodies over 200 bytes are not forwarded to Convers and are reported in the worker journal. The implementation targets JNOS 2.0k wire records; actual peer interoperability must be verified.
+
 ### Optional BPQ Chat peer link
 
 1. Configure **Chat destination** and **Chat alias** and select **Link to BPQ Chat**.

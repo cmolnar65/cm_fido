@@ -234,8 +234,25 @@ final class CM_FIDO_Packet_Chat
         $json = @file_get_contents($path, false, null, 0, 2097152);
         $status = is_string($json) ? json_decode($json, true) : null;
         $updated = strtotime((string) ($status['updated_at'] ?? ''));
-        return $updated !== false && time() - $updated <= 120 && is_array($status['chat_peers'] ?? null)
+        $links = $updated !== false && time() - $updated <= 120 && is_array($status['chat_peers'] ?? null)
             ? $status['chat_peers'] : null;
+        $config = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+        if (!empty($config['convers_enabled'])) {
+            $conversPath = getenv('CM_FIDO_CONVERS_STATUS') ?: '/var/lib/cm-fido-convers/status.json';
+            $conversJson = @file_get_contents($conversPath, false, null, 0, 65536);
+            $convers = is_string($conversJson) ? json_decode($conversJson, true) : null;
+            $seen = strtotime((string) ($convers['updated_at'] ?? ''));
+            $links ??= [];
+            if ($seen !== false && time() - $seen <= 45 && is_array($convers['peers'] ?? null)) {
+                foreach ($convers['peers'] as $peer => $state) {
+                    $links['Convers ' . $peer] = ['direction' => 'OUT', 'transport' => 'TCP', 'stage' => (string) ($state['state'] ?? 'unknown'),
+                        'last_failure' => (string) ($state['last_failure'] ?? ''), 'nodes' => []];
+                }
+            } else {
+                $links['Convers worker'] = ['direction' => 'OUT', 'transport' => 'TCP', 'stage' => 'Status unavailable', 'last_failure' => '', 'nodes' => []];
+            }
+        }
+        return $links;
     }
 
     public static function profile(string $actor): array
@@ -340,6 +357,23 @@ final class CM_FIDO_Packet_Chat
             $table, $after, $since, $topic, $actor, $actor, $limit
         ), ARRAY_A) ?: [];
         return $newestFirst ? array_reverse($rows) : $rows;
+    }
+
+    /** Suppress recent echoes at the optional BPQ/Convers network boundary. */
+    public static function bridgeFingerprint(string $from, string $topic, string $body, string $to = ''): string
+    {
+        return 'cm_fido_cb_' . substr(hash('sha256', strtolower($from) . "\0" . strtolower($topic)
+            . "\0" . $body . "\0" . strtolower($to)), 0, 35);
+    }
+
+    public static function bridgeSeen(string $from, string $topic, string $body, string $to = ''): bool
+    {
+        return get_transient(self::bridgeFingerprint($from, $topic, $body, $to)) !== false;
+    }
+
+    public static function bridgeMark(string $from, string $topic, string $body, string $to = ''): void
+    {
+        set_transient(self::bridgeFingerprint($from, $topic, $body, $to), 1, 600);
     }
 
     public static function linkCursor(): int

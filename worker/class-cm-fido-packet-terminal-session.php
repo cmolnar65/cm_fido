@@ -2280,6 +2280,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case '/HELP':
                 $this->printLine('/U topic users, /WHO all users, /T [topic], /S CALL text, /N [name], /Q [QTH]');
                 $this->printLine('/P or /LINKS peer status, /K known nodes, /B return to node, /QUIT disconnect');
+                $this->printLine('Mapped topics may link to Convers; direct messages require a unique online callsign.');
                 $this->printLine('/History minutes, /A join alerts, /C color, /E echo, /ShowNames, /Time');
                 $this->printLine('/UTF-8, /Auto, /Codepage CPnnnn, /Keepalive');
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {

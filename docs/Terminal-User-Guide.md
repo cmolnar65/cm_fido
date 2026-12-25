@@ -173,7 +173,7 @@ At the `CHAT>` prompt, type a message and press Enter to send it to the current 
 | `/B` | Return to the node prompt. |
 | `/QUIT` | Disconnect. |
 
-For example, enter `/T Colorado` to switch topics, then `/U` to see who is there. Enter `/S CALL text` to send to an online callsign. Direct messages are marked **[Direct]** and are visible in chat to the sender and recipient. Messages addressed to linked BPQ callsigns travel through the BPQ chat network.
+For example, enter `/T Colorado` to switch topics, then `/U` to see who is there. Enter `/S CALL text` to send to an online callsign. Direct messages are marked **[Direct]** and are visible in chat to the sender and recipient. Messages addressed to linked BPQ callsigns travel through the BPQ chat network. If the sysop configures Convers, mapped Chat topics also exchange messages and presence with the corresponding Convers channels. Use `/P` to inspect link status. Convers directed messages require an unambiguous online callsign.
 
 Chat display preferences apply to the current terminal session. If an administrator configures a separate Port 1 Chat callsign, connect to it and complete the terminal login to enter Chat directly. See the [Packet Chat setup guide](INSTALL.md#6-set-up-packet-chat) for station configuration.
 

@@ -507,6 +507,8 @@ Classic binary FBB uses the title from the transfer header. B2 uses the envelope
 
 #### Packet Chat
 
+Convers can link mapped Packet Chat topics to JNOS-compatible Convers channels through the optional PHP worker. The optional BPQ bridge is separately disabled by default; see the installation guide for setup, topology and interoperability limits.
+
 When enabled, **Communications → Chat** opens `/cm-fido/packet/chat/` for signed-in WordPress users. Choose a topic, send a message to that topic or to an online user, and scroll the conversation to read earlier messages. Terminal users can join the same topics with `CHAT [topic]` after signing in. **General** is the default topic.
 
 See [Packet Chat setup](docs/INSTALL.md#6-set-up-packet-chat) for enabling local chat, optional application callsigns, worker restarts, and optional BPQ peer linking. See the [Terminal User Guide](docs/Terminal-User-Guide.md#packet-chat) for chat commands.

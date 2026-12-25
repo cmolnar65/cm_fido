@@ -277,6 +277,7 @@ final class CM_FIDO_Browser_Help
                 'browser' => [
                     __('Open Packet Station for Nodes, Routes, and heard-station information. Use these views to identify a destination before connecting from the Node prompt.', 'anything-goes-bbs'),
                     __('Open Packet Chat from Packet Station when enabled. Select or enter a topic, then type your message.', 'anything-goes-bbs'),
+                    __('If configured by the sysop, mapped topics exchange messages and presence with Convers channels. Chat links shows connection status; directed messages require an unambiguous online recipient.', 'anything-goes-bbs'),
                     __('Replace XX9XXX with the actual destination callsign.', 'anything-goes-bbs'),
                 ],
                 'links' => ['packet/nodes/' => __('Browse Packet Nodes', 'anything-goes-bbs'),

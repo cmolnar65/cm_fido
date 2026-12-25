@@ -18,7 +18,7 @@ units=()
 for template in "${templates[@]}"; do
     unit=${template##*/}
     case "$unit" in
-        cm-fido-aprs-is.service|cm-fido-mail.service)
+        cm-fido-aprs-is.service|cm-fido-mail.service|cm-fido-convers.service)
             if ! "${systemctl[@]}" is-active --quiet "$unit" && ! "${systemctl[@]}" is-enabled --quiet "$unit"; then
                 continue
             fi

@@ -7,7 +7,7 @@ flock -x 9
 
 # Only this root-installed list can be restarted by the WordPress notification.
 units=(
-    cm-fido-aprs-is.service cm-fido-axip.service cm-fido-binkp.service
+    cm-fido-aprs-is.service cm-fido-axip.service cm-fido-binkp.service cm-fido-convers.service
     cm-fido-js8.service cm-fido-kiss.service cm-fido-mail.service
     cm-fido-nntp.service cm-fido-telnet.service cm-fido-vara.service
 )
