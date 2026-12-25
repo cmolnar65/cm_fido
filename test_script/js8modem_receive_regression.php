@@ -130,6 +130,19 @@ fixture_check($get('query')===null, 'disabled weather service does not queue a r
 $postQuery=fixture_action(fixture_events($api,'RX.INCOMPLETE',fixture_payload($now,'',31,'POST?'),$now),'JS8MODEM.COMPLETE_TEXT');
 $blog=CM_FIDO_JS8_Microblog::queryEvent($postQuery,'@BLOG','KO4YAW');
 fixture_check(($blog['call'] ?? '')==='XX9XXX' && ($blog['author'] ?? '')==='KO4YAW', 'complete observed POST? reaches the scoped microblog parser');
+$js8CallQuery = $postQuery; $js8CallQuery['type'] = 'RX.DIRECTED';
+fixture_check((CM_FIDO_JS8_Microblog::queryEvent($js8CallQuery, '@BLOG', 'KO4YAW')['call'] ?? '') === 'XX9XXX', 'JS8Call directed POST? remains supported');
+$wrongType = $postQuery; $wrongType['type'] = 'JS8MODEM.OBSERVATION';
+fixture_check(CM_FIDO_JS8_Microblog::queryEvent($wrongType, '@BLOG', 'KO4YAW') === null, 'raw modem observation cannot trigger microblog query');
+$wrongDestination = $postQuery; $wrongDestination['params']['TO'] = 'YY9YYY';
+fixture_check(CM_FIDO_JS8_Microblog::queryEvent($wrongDestination, '@BLOG', 'KO4YAW') === null, 'microblog query for another station is rejected');
+$set('microblogGroup','@BLOG'); $set('decodedCommands',[]); $set('blogQuery',null);
+$blogCard = array_replace($card, ['js8_response_owner'=>'bbs','microblog_area_enabled'=>true,'js8_microblog_receive'=>true,'js8_microblog_direct_reply'=>true,'js8_microblog_group'=>'@BLOG']);
+$set('serviceCard',$blogCard);
+$wpdb = new class { public string $options = 'options'; public function prepare(...$args) { return $args; } public function get_var($query) { return null; } };
+(new ReflectionMethod($worker,'handleModemText'))->invoke($worker,$postQuery,$now);
+fixture_check(($get('blogQuery')['call'] ?? '')==='XX9XXX', 'complete modem POST? reaches the worker reply queue');
+
 fixture_check(CM_FIDO_JS8_Port::formatQuery(['call'=>'XX9XXX','command'=>'INFO?'],$now,$card,'KO4YAW',[],[],null)==='XX9XXX INFO ANYTHING GOES BBS', 'JS8Modem INFO fallback is available');
 fixture_check(CM_FIDO_JS8_Port::formatQuery(['call'=>'XX9XXX','command'=>'STATUS?'],$now,$card,'KO4YAW',[],[],null)==='XX9XXX STATUS ONLINE', 'JS8Modem STATUS fallback is available');
 $buffer=fixture_payload($now,'HEARING?',3,'');

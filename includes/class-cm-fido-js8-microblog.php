@@ -266,7 +266,7 @@ final class CM_FIDO_JS8_Microblog
         }
         $from = $p['FROM'] ?? '';
         $to = $p['TO'] ?? '';
-        if (($event['type'] ?? '') !== 'RX.DIRECTED' || !is_string($from) || !preg_match(self::CALL, $from)
+        if (!in_array($event['type'] ?? '', ['RX.DIRECTED','JS8MODEM.COMPLETE_TEXT'], true) || !is_string($from) || !preg_match(self::CALL, $from)
             || $from === $station || !in_array($to, [$group, $station], true)
             || !is_string($p['CMD'] ?? null) || !in_array(trim($p['CMD']), ['', 'POST?'], true) || !is_string($p['TEXT'] ?? null)
             || !preg_match('~\A' . preg_quote($to, '~') . ' +POST\?(?: +([^ ]+))? +♢ *\z~uD', $p['TEXT'], $m)) {
