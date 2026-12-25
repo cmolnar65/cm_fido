@@ -110,6 +110,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private int $radioHoldSince = 0;
     private array $recovery = [];
     private int $recoveryNext = 0;
+    private string $recoveryNotice = '';
     private int $tuneUntil = 0;
     private int $tuneStopRetry = 0;
     private bool $tuneStopPending = false;
@@ -1251,6 +1252,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         if ($this->radioHold) {
             $this->record('BBS transmit hold restored: ' . $this->holdDescription(), time());
+            if (in_array($this->radioHoldReason, ['modem_tx_interrupted','worker_shutdown_tx'], true)) {
+                $this->recoveryNotice = $this->recoveryDescription();
+            }
         }
     }
 
@@ -1265,16 +1269,47 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         'worker_shutdown_tx'=>'worker stopped with TX outcome unknown', 'unknown'=>'unknown or legacy hold',
     ];
 
+    private function recoveryDescription(): string
+    {
+        if ($this->modem === null) {
+            return 'automatic recovery unavailable for this driver; manual resume required';
+        }
+        if (!$this->modem->ready()) {
+            return 'automatic recovery checking JS8Modem connection and capabilities';
+        }
+        if (!$this->modem->recoveryCapable()) {
+            return 'automatic recovery unavailable: modem does not advertise TX.GET_STATUS; manual resume required';
+        }
+        if (is_int($this->recovery['since'] ?? null) && $this->recovery['since'] > 0) {
+            return 'automatic recovery stable-idle checks started '
+                . gmdate('Y-m-d H:i:s', $this->recovery['since'])
+                . ' UTC; interrupted checks reset the delay';
+        }
+        return 'automatic recovery supported; waiting for eligible port, stable modem idle and rig PTT off';
+    }
+
     private function holdDescription(): string
     {
         if (!$this->radioHold) { return 'off'; }
         $reason = self::HOLD_REASONS[$this->radioHoldReason] ?? self::HOLD_REASONS['unknown'];
         return $reason . ($this->radioHoldSince > 0 ? ' since ' . gmdate('Y-m-d H:i:s', $this->radioHoldSince) . ' UTC' : '')
             . (in_array($this->radioHoldReason, ['modem_tx_interrupted','worker_shutdown_tx'], true)
-                ? ($this->modem !== null && $this->modem->recoveryCapable()
-                    ? '; automatic recovery requires stable modem idle and rig PTT off'
-                    : '; automatic recovery unavailable; manual resume required')
+                ? '; ' . $this->recoveryDescription()
                 : '; manual resume required');
+    }
+
+    /** Publish capability and recovery-check transitions once, without changing the hold. */
+    private function reportRecoveryStatus(int $now): void
+    {
+        if (!$this->radioHold || !in_array($this->radioHoldReason, ['modem_tx_interrupted','worker_shutdown_tx'], true)) {
+            $this->recoveryNotice = '';
+            return;
+        }
+        $description = $this->recoveryDescription();
+        if ($description !== $this->recoveryNotice) {
+            $this->recoveryNotice = $description;
+            $this->record('BBS transmit hold recovery: ' . $description, $now);
+        }
     }
 
     private function saveRadioHold(bool $hold, bool $tuning, ?string $reason = null, int $now = 0): bool
@@ -1904,6 +1939,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->queueHeld = CM_FIDO_JS8_Tx_Queue::held($this->number);
         $controlBusy = $this->radioControlTick($now, $saved, $endpointMatches, $radioCommand);
         $this->recoveryTick($now, $saved, $endpointMatches);
+        $this->reportRecoveryStatus($now);
         if ($this->listenOnly || empty($saved['js8_auto_reply']) || ($this->reply['expires'] ?? 0) < $now) {
             $this->reply = null;
         }
