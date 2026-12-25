@@ -342,7 +342,7 @@ check(str_contains($readerSession->output, 'BID: BID123') && str_contains($reade
     'Bulletin headers show BID and stored routing lines');
 $readerSession->output = '';
 $readerSession->receive("\x1b[27~");
-check(str_contains($readerSession->output, "\x1b[7m  1 ") && str_contains($readerSession->output, 'Second subject'),
+check(preg_match('/\\x1b\\[7m *1\\s+[^\\r\\n]*Second subject/', $readerSession->output) === 1,
     'Esc restores selected row in the unread snapshot even after marking it read');
 $readerSession->output = '';
 $readerSession->receive("\x1b[28~");
