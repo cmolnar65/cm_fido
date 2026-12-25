@@ -473,7 +473,7 @@ The mode does not enable any feature or change JS8Call settings. Local storage, 
 
 ### JS8 Received Map and caller queries
 
-Open **BBS → Packet Station → JS8 Received Map**. Its default path is `/cm-fido/packet/js8map/`; the first segment follows **BBS URL Slug**. The map shows the local Packet Mail locator and remote stations with grids decoded during the last 24 hours. A pin shows **Last Heard**, **Frequency** and **Local SNR** from reception. **Remote SNR** appears with its own UTC timestamp when the remote station reports how it heard the Anything Goes BBS station in a directed heartbeat or `SNR?` reply.
+Open **BBS → Packet Station → JS8 Received Map**. Its default path is `/cm-fido/packet/js8map/`; the first segment follows **BBS URL Slug**. The map shows the local Packet Mail locator and remote stations with grids decoded during the last 24 hours. The station list also includes callsigns from retained receive activity without a known grid, labeled Grid Unknown; map markers and distances require a valid grid. The per-port activity retention and bounded history still apply. A pin shows **Last Heard**, **Frequency** and **Local SNR** from reception. **Remote SNR** appears with its own UTC timestamp when the remote station reports how it heard the Anything Goes BBS station in a directed heartbeat or `SNR?` reply.
 
 Expand a callsign below the map to see raw and directed decodes, assembled fragments when available, and remote SNR reports. The page checks for fresh data about every 30 seconds and pauses updates while a query form is open. Collapse the station to close its query form as well.
 

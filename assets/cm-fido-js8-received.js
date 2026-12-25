@@ -221,8 +221,9 @@
         const locations = new Map();
         const groups = new Map();
         for (const row of results.querySelectorAll('.cm-fido-js8-station')) {
-            if (row.hidden) continue;
+            if (row.hidden || !row.dataset.grid || !row.dataset.lat || !row.dataset.lon) continue;
             const position = [Number(row.dataset.lat), Number(row.dataset.lon)];
+            if (!position.every(Number.isFinite)) continue;
             locations.set(row.dataset.band + '/' + row.dataset.call, position);
             const popup = document.createElement('div');
             const title = document.createElement('strong');

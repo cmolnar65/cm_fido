@@ -368,9 +368,11 @@ final class CM_FIDO_JS8_Received
         $activity = [];
         $now = time();
         $hearing = self::hearingReports($now, 'all', true);
+        $localCall = strtoupper(CM_FIDO_JS8_Queries::station());
         foreach (self::receivePorts() as $number => $port) {
             $cutoff = self::activityCutoff($port, $now);
-            foreach (self::readActivity((int) $number) as $row) {
+            $portActivity = self::readActivity((int) $number);
+            foreach ($portActivity as $row) {
                 if ($row['time'] >= $cutoff) {
                     $activity[$number . ':' . self::observationKey($row)][] = $row;
                 }
@@ -389,6 +391,25 @@ final class CM_FIDO_JS8_Received
                 $stations[$key] = $spot + ['center' => $center];
                 $stations[$key]['port'] = (int) $number;
             }
+            // Activity can identify a station even when no grid has been received.
+            // Keep any known same-band position and never infer a location.
+            foreach ($portActivity as $row) {
+                $call = strtoupper($row['call']);
+                if ($row['time'] < max($cutoff, $now - 86400) || $row['time'] > $now + 60
+                    || !self::hearingCall($call) || $call === $localCall) {
+                    continue;
+                }
+                $row['call'] = $call;
+                $key = $number . ':' . self::observationKey($row);
+                if (!empty($stations[$key]['grid']) || ($stations[$key]['time'] ?? 0) >= $row['time']) {
+                    continue;
+                }
+                $stations[$key] = [
+                    'call' => $call, 'port' => (int) $number, 'time' => $row['time'],
+                    'grid' => '', 'center' => null,
+                    'to' => '', 'snr' => null, 'dial' => $row['dial'], 'frequency' => $row['frequency'],
+                ];
+            }
         }
         uasort($stations, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
         echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content">';
@@ -396,7 +417,7 @@ final class CM_FIDO_JS8_Received
             . esc_html__('Return to Packet Station', 'anything-goes-bbs') . '</a></p>';
         echo '<h1>' . esc_html__('JS8 Received Map', 'anything-goes-bbs') . '</h1>';
         echo '<p><a href="' . esc_url(CM_FIDO_BBS_URL::url('help/js8/')) . '">' . esc_html__('JS8 help', 'anything-goes-bbs') . '</a></p>';
-        echo '<p>' . esc_html__('Markers show each station’s latest grid center per band and port within the selected time. Time and band filters apply to both local and PSK Reporter observations. Distances are approximate great-circle distances between reported Maidenhead grid centers.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Station cards include heard callsigns without a grid when retained activity is available. Markers require a known grid. Time and band filters apply to local stations and PSK Reporter observations. Distances are approximate great-circle distances between reported Maidenhead grid centers.', 'anything-goes-bbs') . '</p>';
         $user = get_current_user_id();
         $notice = $user > 0 ? get_transient('cm_fido_js8_query_notice_' . $user) : false;
         if (is_string($notice)) {
@@ -479,7 +500,7 @@ final class CM_FIDO_JS8_Received
             echo '<p>' . esc_html($reason) . '</p>';
         }
         if ($stations === []) {
-            echo '<p>' . esc_html__('No JS8 stations with a reported grid have been received yet.', 'anything-goes-bbs') . '</p></div></div></main>';
+            echo '<p>' . esc_html__('No JS8 station activity has been received yet.', 'anything-goes-bbs') . '</p></div></div></main>';
             return;
         }
         echo '<section class="cm-fido-js8-stations" aria-label="' . esc_attr__('Received stations', 'anything-goes-bbs') . '">';
@@ -527,7 +548,7 @@ final class CM_FIDO_JS8_Received
                 . ($report['dial'] === null ? '' : ' · ' . number_format_i18n($report['dial'] / 1000000, 3) . ' MHz') : '';
             echo '<details name="cm-fido-js8-station" class="cm-fido-js8-station" data-heard="' . esc_attr((string) $spot['time']) . '" data-call="' . esc_attr($spot['call'])
                 . '" data-key="' . esc_attr($key) . '" data-band="' . esc_attr($band) . '" data-grid="' . esc_attr($spot['grid']) . '" data-hearing="' . esc_attr($hearingLabel) . '" data-hearing-time="' . esc_attr($hearingTime)
-                . '" data-lat="' . esc_attr((string) $spot['center'][0]) . '" data-lon="' . esc_attr((string) $spot['center'][1])
+                . '" data-lat="' . esc_attr((string) ($spot['center'][0] ?? '')) . '" data-lon="' . esc_attr((string) ($spot['center'][1] ?? ''))
                 . '" data-last-heard="' . esc_attr($lastHeard) . '" data-frequency="' . esc_attr($frequencyLabel)
                 . '" data-distance="' . esc_attr(self::distanceLabel($distance))
                 . '" data-snr="' . esc_attr($snrLabel) . '" data-remote-snr="' . esc_attr($remoteLabel)
@@ -537,7 +558,7 @@ final class CM_FIDO_JS8_Received
             $facts = [
                 __('Band', 'anything-goes-bbs') => $band === 'unknown' ? __('Unknown / other', 'anything-goes-bbs') : $band,
                 __('Frequency', 'anything-goes-bbs') => $frequencyDisplay,
-                __('Grid', 'anything-goes-bbs') => $spot['grid'],
+                __('Grid', 'anything-goes-bbs') => $spot['grid'] !== '' ? $spot['grid'] : __('Unknown', 'anything-goes-bbs'),
                 __('Addressed to', 'anything-goes-bbs') => $spot['to'] ?: '—',
                 __('Port', 'anything-goes-bbs') => (string) $spot['port'],
             ];
