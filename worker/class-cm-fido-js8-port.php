@@ -366,15 +366,45 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $passive=$event;
             $passive['type']='RX.DIRECTED'; // Only the passive observer sees this candidate.
             $passive['observation_only']=true;
-            $this->observePassive($passive,$now);
+            $spot = $this->observePassive($passive,$now);
+            if (($params['OBS_TYPE'] ?? '') === 'RX.FRAME') {
+                $this->rememberHeard(strtoupper((string) ($params['FROM'] ?? '')), $params, $now);
+            }
+            // A station with a known grid remains on its existing band when
+            // later observations have no grid. Do not invent a new map position.
+            $call = strtoupper((string) ($params['FROM'] ?? ''));
+            $dial = $params['DIAL'] ?? null;
+            $band = CM_FIDO_JS8_Received::band(is_int($dial) ? $dial : null);
+            $key = $call . ':' . $band;
+            if ($spot === null && $band !== 'unknown' && isset($this->receivedStations[$key])
+                && CM_FIDO_JS8_Received::hearingCall($call)) {
+                $row = $this->receivedStations[$key];
+                $row['time'] = $now;
+                if (!is_int($params['FREQ'] ?? null)) { $row['frequency'] = null; }
+                foreach (['SNR'=>'snr', 'DIAL'=>'dial', 'FREQ'=>'frequency'] as $source => $field) {
+                    if (is_int($params[$source] ?? null)) { $row[$field] = $params[$source]; }
+                }
+                unset($this->receivedStations[$key]);
+                $this->receivedStations[$key] = $row;
+            }
             if (CM_FIDO_JS8_Received::hearingCall($params['FROM'] ?? '')) {
                 $this->rememberActivity($params['FROM'],'JS8Modem observation: '.self::monitorText($event['value'],600),$now,null,$params);
             }
             // Header evidence can protect receive slots, but cannot authorize a reply.
             $passive['type']='RX.ACTIVITY';
             if (($params['OBS_TYPE'] ?? '') === 'RX.FRAME') { $this->rxProtection->receive($passive,$this->localCall,$now); }
-            $this->archive->event('RX','RX.FRAME',$now,['local'=>$this->localCall,
-                'from'=>$params['FROM'],'to'=>$params['TO'],'text'=>$event['value'],'status'=>'observation_only'],true);
+            $observationType = in_array($params['OBS_TYPE'] ?? '', ['RX.FRAME','RX.INCOMPLETE','RX.DIRECTED','RX.SPOT','RX.BUFFER'], true)
+                ? $params['OBS_TYPE'] : 'RX.FRAME';
+            $archive = ['local'=>$this->localCall, 'from'=>$params['FROM'], 'to'=>$params['TO'],
+                'text'=>$event['value'], 'status'=>'observation_only',
+                'reason'=>$params['MODEM_REASON'] ?? '', 'dial_source'=>'recent_correlated_poll'];
+            foreach (['GRID'=>'grid', 'DIAL'=>'dial', 'FREQ'=>'frequency', 'OFFSET'=>'offset',
+                'SNR'=>'snr', 'SPEED'=>'speed', 'CMD'=>'command'] as $source => $field) {
+                if (isset($params[$source])) { $archive[$field] = $params[$source]; }
+            }
+            if (!isset($archive['dial'])) { unset($archive['dial_source']); }
+            $addressed = $this->localCall !== '' && strtoupper((string) $params['TO']) === strtoupper($this->localCall);
+            $this->archive->event('RX', $observationType, $now, $archive, !$addressed);
             $reason = ($params['OBS_TYPE'] ?? '') === 'RX.INCOMPLETE' ? '; ' . ($params['MODEM_REASON'] ?? 'unknown') : '';
             $details = [];
             // The dial comes from a recent correlated poll, not the RX frame itself.
@@ -526,7 +556,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 $data[$field] = $params[$key];
             }
         }
-        if (isset($data['dial'])) { $data['dial_source'] = 'api_event'; }
+        if (isset($data['dial'])) { $data['dial_source'] = $this->modem !== null ? 'recent_correlated_poll' : 'api_event'; }
         if (!isset($data['from']) && is_string($params['CALL'] ?? null)) {
             $data['from'] = $params['CALL'];
         }
@@ -943,9 +973,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                     'expires'=>$now + 90, 'trace_id'=>''];
                 $this->record('Bare QUERY MSGS observed; BBS mailbox query queued (no message checksum)', $now);
             }
-        } elseif (in_array($command, ['SNR?','INFO?','GRID?','STATUS?','HEARING?','AGN?'], true)) {
+        } elseif (in_array($command, ['SNR?','INFO?','GRID?','STATUS?','HEARING?','AGN?','QUERY CALL'], true)) {
             $this->rxProtection->receive($event, $this->localCall, $now);
             $this->logRxProtection($now);
+            if ($command === 'QUERY CALL') { $params['TEXT'] = $params['QUERY_TARGET'] ?? ''; }
             $this->receiveQuery($event, $params, $now);
         }
     }
@@ -2447,6 +2478,22 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
     }
 
+    /** Remember a decoded station for HEARING? without authorizing a reply. */
+    private function rememberHeard(string $call, array $params, int $now): bool
+    {
+        $snr = $params['SNR'] ?? null;
+        if ($call === $this->localCall || !preg_match('~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $call)
+            || !is_int($snr) || $snr < -60 || $snr > 60) {
+            return false;
+        }
+        $band = CM_FIDO_JS8_Received::band(is_int($params['DIAL'] ?? null) ? $params['DIAL'] : null);
+        $key = $call . ':' . $band;
+        unset($this->heard[$key]);
+        $this->heard[$key] = ['call' => $call, 'band' => $band, 'time' => $now, 'snr' => $snr];
+        if (count($this->heard) > 256) { array_shift($this->heard); }
+        return true;
+    }
+
     private function receiveQuery(array $message, array $params, int $now): void
     {
         $call = strtoupper(self::monitorText($params['FROM'] ?? '', 30));
@@ -2455,17 +2502,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $call = strtoupper($match[1]);
         }
         $snr = $params['SNR'] ?? null;
-        if ($call === $this->localCall || !preg_match('~\A(?=[A-Z0-9/]*[0-9])[A-Z0-9]{3,8}(?:/[A-Z0-9]{1,8}){0,2}\z~D', $call)
-            || !is_int($snr) || $snr < -60 || $snr > 60) {
+        if (!$this->rememberHeard($call, $params, $now)) {
             return;
         }
         $band = CM_FIDO_JS8_Received::band(is_int($params['DIAL'] ?? null) ? $params['DIAL'] : null);
-        $key = $call . ':' . $band;
-        unset($this->heard[$key]);
-        $this->heard[$key] = ['call' => $call, 'band' => $band, 'time' => $now, 'snr' => $snr];
-        if (count($this->heard) > 256) {
-            array_shift($this->heard);
-        }
         if (!$this->listenOnly && $this->microblogGroup !== null) {
             $blog = CM_FIDO_JS8_Microblog::queryEvent($message, $this->microblogGroup, $this->localCall);
             if ($blog !== null) {

@@ -2019,7 +2019,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine('JS8 Console sysops: TXQUEUE [ID] | TXQUEUE CANCEL ID | TXQUEUE HOLD/RESUME');
                     $this->printLine('RX STATUS | RX BUFFERS - Receive protection and incomplete assemblies.');
                     $this->printLine('Sysops: RIG STATUS in JS8 Console shows response ownership and AUTO.');
-                    $this->printLine('JS8 HEARD callsign [band] - Show its latest received HEARING report.');
+                    $this->printLine('JS8 HEARD callsign [band] - Show its latest HEARING report; partial is marked.');
                     $this->printLine('JS8 CONSOLE [port] - Open the JS8 activity and transmit console.');
                     $this->printLine('Console: SEND DESTCALL MSG TEXT (automatic) | RELAY RELAYCALL DESTCALL TEXT');
                     $this->printLine('OUTBOX | TRACK ID | CANCEL ID in Console. Relay permissions required.');
@@ -3416,6 +3416,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $heading = sprintf('%s reported hearing at %s UTC (Port %d, to %s)%s', $call,
             gmdate('Y-m-d H:i:s', $report['time']), $report['port'], $report['to'],
             $report['dial'] === null ? '' : sprintf(' %.3f MHz', $report['dial'] / 1000000));
+        if (!empty($report['partial'])) { $heading .= ' [partial, unverified]'; }
         return explode("\n", wordwrap($heading . "\n" . implode(' ', $report['heard']), max(16, $this->columns - 2)));
     }
 
@@ -3879,6 +3880,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('No cross-call GET, group TX, heartbeat or radio controls.', $port);
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN [BAND] | EXIT', $port);
+                $this->printMonitorLine('HEARD marks partial JS8Modem reports; only complete calls are retained.', $port);
                 $this->printMonitorLine('MSG TO:CALLSIGN MESSAGE - Local JS8 pickup only, no TX or Packet.', $port);
                 $this->printMonitorLine('Space after colon optional. Use up to 160 JS8 characters.', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);

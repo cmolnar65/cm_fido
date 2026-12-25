@@ -394,6 +394,8 @@ final class CM_FIDO_JS8Modem_API
         $params['CALL']=$from;
         $params['TEXT']=$to.' '.$cmd.' '.$body;
         $params['OBS_TYPE']=$type;
+        // Keep the raw boundary for partial HEARING reports; never reconstruct missing data.
+        $params['STRUCTURALLY_COMPLETE']=($p['structurally_complete'] ?? false) === true;
         // Show only bounded, machine-readable modem reasons; never echo arbitrary remote text.
         if ($type === 'RX.INCOMPLETE') {
             $reason = $p['reason'] ?? null;
@@ -438,7 +440,7 @@ final class CM_FIDO_JS8Modem_API
         // They never become verified RX.DIRECTED messages.
         $commandIds = ['SNR?'=>0, 'HEARING?'=>3, 'GRID?'=>4, 'STATUS?'=>6,
             'INFO?'=>16, 'AGN?'=>30, 'ACK'=>14, 'SNR'=>25, 'HEARTBEAT SNR'=>29,
-            'QUERY MSGS'=>12, 'QUERY MSGS?'=>12];
+            'QUERY MSGS'=>12, 'QUERY MSGS?'=>12, 'QUERY CALL'=>13];
         $frames = $p['frames'] ?? null;
         $utc = self::utc($p['last_slot_utc'] ?? null, $now);
         $firstUtc = self::utc($p['first_slot_utc'] ?? null, $now);
@@ -463,11 +465,15 @@ final class CM_FIDO_JS8Modem_API
             && count(array_filter($frames, static fn($frame): bool => !is_array($frame)
                 || !in_array($frame['classification'] ?? '', ['compound','directed','compound_directed'], true))) === 0;
         $commandBody = trim($body);
+        $queryTarget = $cmd === 'QUERY CALL' ? rtrim($commandBody, '?') : '';
         $bodyValid = in_array($cmd, ['SNR','HEARTBEAT SNR'], true)
             ? (is_int($p['reported_snr_db'] ?? null) && $p['reported_snr_db'] >= -30 && $p['reported_snr_db'] <= 32
                 && preg_match('/\\A[+-][0-9]{2}\\z/D', $commandBody)
                 && (int) $commandBody === $p['reported_snr_db'])
-            : $commandBody === '';
+            : ($cmd === 'QUERY CALL'
+                ? (CM_FIDO_JS8_Received::hearingCall($queryTarget)
+                    && ($commandBody === $queryTarget || $commandBody === $queryTarget . '?'))
+                : $commandBody === '');
         if (($bareQuery || ($completeUnverified && !in_array($cmd, ['QUERY MSGS','QUERY MSGS?'], true)))
             && isset($commandIds[$cmd]) && ($p['command_id'] ?? null) === $commandIds[$cmd]
             && CM_FIDO_JS8_Received::hearingCall($from)
@@ -486,6 +492,7 @@ final class CM_FIDO_JS8Modem_API
             $params['UTC'] = $utc;
             $params['SNR'] = $directedHeader['snr_db'];
             $params['TEXT'] = $to . ' ' . $cmd . ($commandBody === '' ? '' : ' ' . $commandBody);
+            if ($cmd === 'QUERY CALL') { $params['QUERY_TARGET'] = $queryTarget; }
             $params['FRAME_ID'] = hash('sha256', $from . ':' . $to . ':' . $cmd . ':' . $p['mode'] . ':' . $utc . ':' . $directedHeader['packed']);
             if (in_array($cmd, ['SNR','HEARTBEAT SNR'], true)) { $params['REPORTED_SNR'] = $p['reported_snr_db']; }
             if ($bareQuery) {

@@ -156,19 +156,40 @@ final class CM_FIDO_JS8_Received
             return null;
         }
 
-        // The pinned API appends the modem EOT to a finished directed event.
+        $modem = !empty($message['observation_only']) && isset($params['OBS_TYPE']);
+        $partial = false;
+        if ($modem) {
+            // Only assembled modem observations provide a reliable text boundary.
+            if ($params['OBS_TYPE'] !== 'RX.INCOMPLETE') { return null; }
+            $complete = !empty($params['STRUCTURALLY_COMPLETE'])
+                && ($params['MODEM_REASON'] ?? '') === 'integrity_not_available';
+            $partial = !$complete;
+            if ($partial && !in_array($params['MODEM_REASON'] ?? '', ['missing_slot', 'timeout', 'superseded', 'buffer_limit'], true)) {
+                return null;
+            }
+        }
         $prefix = '(?:' . preg_quote($call, '~') . ':\s+)?' . preg_quote($to, '~') . '\s+HEARING\s+';
         $end = !empty($message['observation_only']) ? '\s*\z' : '\s+♢\s*\z';
-        if (!preg_match('~\A' . $prefix . '(.+?)' . $end . '~uD', trim($text), $matches)) {
-            return null;
+        if ($partial) {
+            // Only whitespace-terminated calls are known to end before the
+            // missing part; a final unterminated token may be a fragment.
+            if (!preg_match('~\A' . $prefix . '(.*)\z~uD', ltrim($text), $matches)) { return null; }
+            preg_match_all('~(?:\A|\s)(' . self::CALL . ')(?=\s)~i', $matches[1], $calls);
+            $heard = array_map('strtoupper', $calls[1]);
+        } else {
+            if (!preg_match('~\A' . $prefix . '(.+?)' . $end . '~uD', trim($text), $matches)) {
+                return null;
+            }
+            $heard = preg_split('/\s+/', trim($matches[1]));
         }
-        $heard = preg_split('/\s+/', trim($matches[1]));
-        if (count($heard) > 64 || count(array_filter($heard, [self::class, 'hearingCall'])) !== count($heard)) {
+        if ($heard === [] || count($heard) > 64 || count(array_filter($heard, [self::class, 'hearingCall'])) !== count($heard)) {
             return null;
         }
         $dial = $params['DIAL'] ?? null;
-        return ['call' => $call, 'to' => $to, 'time' => $now, 'heard' => array_values(array_unique($heard)),
+        $report = ['call' => $call, 'to' => $to, 'time' => $now, 'heard' => array_values(array_unique($heard)),
             'dial' => is_int($dial) && $dial > 0 ? $dial : null];
+        if ($partial) { $report['partial'] = true; }
+        return $report;
     }
 
     public static function hearingCall(string $call): bool
@@ -498,7 +519,7 @@ final class CM_FIDO_JS8_Received
                     . (is_int($row['remote_snr'] ?? null) ? ' · ' . self::remoteSnrLabel($row['remote_snr']) : ''), self::band($row['dial'] ?? $row['frequency'] ?? null), $row['time']],
                 array_slice($recent, 0, 100));
             $report = $hearing[self::observationKey($spot)] ?? null;
-            $hearingLabel = $report ? __('Reported hearing:', 'anything-goes-bbs') . ' ' . implode(', ', $report['heard']) : '';
+            $hearingLabel = $report ? (!empty($report['partial']) ? __('Reported hearing (partial):', 'anything-goes-bbs') : __('Reported hearing:', 'anything-goes-bbs')) . ' ' . implode(', ', $report['heard']) : '';
             /* translators: %s: callsign to which the HEARING report was addressed. */
             $addressedTo = $report ? sprintf(__('Addressed to %s', 'anything-goes-bbs'), $report['to']) : '';
             $hearingTime = $report ? gmdate('Y-m-d H:i:s', $report['time']) . ' UTC'

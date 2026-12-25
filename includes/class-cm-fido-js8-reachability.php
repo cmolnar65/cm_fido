@@ -19,7 +19,7 @@ final class CM_FIDO_JS8_Reachability
         foreach ($reports as $key => $report) {
             $call = $report['call'] ?? $key;
             if (($band === 'all' || CM_FIDO_JS8_Received::band($report['dial']) === $band) && $call !== $local && $report['time'] >= $cutoff && in_array($local, $report['heard'], true)) {
-                $heard[$call][] = ['time' => $report['time'], 'frequency' => $report['dial'], 'source' => 'HEARING'];
+                $heard[$call][] = ['time' => $report['time'], 'frequency' => $report['dial'], 'source' => !empty($report['partial']) ? 'HEARING (partial)' : 'HEARING'];
             }
         }
         foreach ($cache['spots'] ?? [] as $spot) {
@@ -56,7 +56,8 @@ final class CM_FIDO_JS8_Reachability
                     && abs($back['dial'] - $destination['dial']) <= self::CHANNEL_MARGIN
                     && in_array($target, $back['heard'], true);
                 $candidates[$relay] = ['time' => min($destination['time'], $observation['time']),
-                    'frequency' => $destination['dial'], 'source' => $observation['source'], 'return_leg' => $returnLeg];
+                    'frequency' => $destination['dial'], 'source' => $observation['source'], 'return_leg' => $returnLeg,
+                    'partial_report' => !empty($destination['partial']), 'partial_return' => $returnLeg && !empty($back['partial'])];
                 break;
             }
         }
@@ -187,8 +188,8 @@ final class CM_FIDO_JS8_Reachability
         foreach (array_slice($candidates, 0, 10, true) as $candidate) {
             $relay = $candidate['relay'];
             $lines[] = $local . ' -> ' . $relay . ' -> ' . $target . ' / ' . self::evidence($candidate)
-                . ' / ' . $candidate['source'] . ' + HEARING';
-            $lines[] = $candidate['return_leg'] ? __('Destination-to-candidate evidence also heard.', 'anything-goes-bbs')
+                . ' / ' . $candidate['source'] . (!empty($candidate['partial_report']) ? ' + HEARING (partial)' : ' + HEARING');
+            $lines[] = $candidate['return_leg'] ? (!empty($candidate['partial_return']) ? __('Destination-to-candidate evidence also heard (partial report).', 'anything-goes-bbs') : __('Destination-to-candidate evidence also heard.', 'anything-goes-bbs'))
                 : __('Destination-to-candidate leg unobserved.', 'anything-goes-bbs');
         }
         if ($candidates === []) {
