@@ -394,6 +394,9 @@ final class CM_FIDO_JS8Modem_API
         $params['CALL']=$from;
         $params['TEXT']=$to.' '.$cmd.' '.$body;
         $params['OBS_TYPE']=$type;
+        if ($type === 'RX.BUFFER' && is_int($p['frame_count'] ?? null)) {
+            $params['BUFFER_FRAMES'] = max(0, min(32, $p['frame_count']));
+        }
         // Keep the raw boundary for partial HEARING reports; never reconstruct missing data.
         $params['STRUCTURALLY_COMPLETE']=($p['structurally_complete'] ?? false) === true;
         // Show only bounded, machine-readable modem reasons; never echo arbitrary remote text.
@@ -440,7 +443,7 @@ final class CM_FIDO_JS8Modem_API
         // They never become verified RX.DIRECTED messages.
         $commandIds = ['SNR?'=>0, 'HEARING?'=>3, 'GRID?'=>4, 'STATUS?'=>6,
             'INFO?'=>16, 'AGN?'=>30, 'ACK'=>14, 'SNR'=>25, 'HEARTBEAT SNR'=>29,
-            'QUERY MSGS'=>12, 'QUERY MSGS?'=>12, 'QUERY CALL'=>13];
+            'QUERY MSGS'=>12, 'QUERY MSGS?'=>12, 'YES'=>27, 'NO'=>26];
         $frames = $p['frames'] ?? null;
         $utc = self::utc($p['last_slot_utc'] ?? null, $now);
         $firstUtc = self::utc($p['first_slot_utc'] ?? null, $now);
@@ -465,14 +468,11 @@ final class CM_FIDO_JS8Modem_API
             && count(array_filter($frames, static fn($frame): bool => !is_array($frame)
                 || !in_array($frame['classification'] ?? '', ['compound','directed','compound_directed'], true))) === 0;
         $commandBody = trim($body);
-        $queryTarget = $cmd === 'QUERY CALL' ? rtrim($commandBody, '?') : '';
         $bodyValid = in_array($cmd, ['SNR','HEARTBEAT SNR'], true)
             ? (is_int($p['reported_snr_db'] ?? null) && $p['reported_snr_db'] >= -30 && $p['reported_snr_db'] <= 32
-                && preg_match('/\\A[+-][0-9]{2}\\z/D', $commandBody)
-                && (int) $commandBody === $p['reported_snr_db'])
-            : ($cmd === 'QUERY CALL'
-                ? (CM_FIDO_JS8_Received::hearingCall($queryTarget)
-                    && ($commandBody === $queryTarget || $commandBody === $queryTarget . '?'))
+                && preg_match('/\A([+-][0-9]{2})(?: +MSG(?: +ID +[1-9][0-9]{0,18}(?: +\+[0-9]+\)?)?)?)?\z/D', $commandBody, $snrBody)
+                && (int) $snrBody[1] === $p['reported_snr_db'])
+            : ($cmd === 'YES' ? (bool) preg_match('/\AMSG(?: ID [1-9][0-9]{0,18}(?: \+[0-9]+)?)?\z/D', $commandBody)
                 : $commandBody === '');
         if (($bareQuery || ($completeUnverified && !in_array($cmd, ['QUERY MSGS','QUERY MSGS?'], true)))
             && isset($commandIds[$cmd]) && ($p['command_id'] ?? null) === $commandIds[$cmd]
@@ -492,7 +492,6 @@ final class CM_FIDO_JS8Modem_API
             $params['UTC'] = $utc;
             $params['SNR'] = $directedHeader['snr_db'];
             $params['TEXT'] = $to . ' ' . $cmd . ($commandBody === '' ? '' : ' ' . $commandBody);
-            if ($cmd === 'QUERY CALL') { $params['QUERY_TARGET'] = $queryTarget; }
             $params['FRAME_ID'] = hash('sha256', $from . ':' . $to . ':' . $cmd . ':' . $p['mode'] . ':' . $utc . ':' . $directedHeader['packed']);
             if (in_array($cmd, ['SNR','HEARTBEAT SNR'], true)) { $params['REPORTED_SNR'] = $p['reported_snr_db']; }
             if ($bareQuery) {
@@ -500,6 +499,30 @@ final class CM_FIDO_JS8Modem_API
                 $events[0]['params']['REASON'] = 'bare query, unverified';
             }
             $events[] = self::event('JS8MODEM.COMMAND', $from . ': ' . $params['TEXT'], $params);
+        }
+        // Complete checksum-less free text is usable only by the explicitly
+        // selected BBS weather, bulletin and microblog handlers.
+        if ($completeUnverified && $cmd === '' && ($p['command_id'] ?? null) === 31
+            && ($p['command_form'] ?? '') === 'checksumless_command'
+            && CM_FIDO_JS8_Received::hearingCall($from)
+            && (CM_FIDO_JS8_Received::hearingCall($to) || CM_FIDO_JS8_Groups::validAddress($to))
+            && $from !== $to && $commandBody !== '' && strlen($commandBody) <= 512
+            && !preg_match('/[^\x20-\x7e]/D', $commandBody)
+            && preg_match('/\A(?:WX\?|BULL[ A-Z0-9?]*|POST\?(?: +[A-Z0-9\/]+)?|POST +[ -~]+)\z/D', $commandBody)
+            && is_array($directedHeader) && is_int($directedHeader['snr_db'] ?? null)
+            && $directedHeader['snr_db'] >= -60 && $directedHeader['snr_db'] <= 60
+            && is_int($p['mode'] ?? null) && in_array($p['mode'], [0,1,4], true)
+            && ($p['frame_count'] ?? null) === count($frames)
+            && ($frames[0]['first'] ?? null) === true && ($frames[count($frames)-1]['last'] ?? null) === true
+            && $utc !== null && $firstUtc !== null && $firstUtc <= $utc && $utc >= ($now - 45) * 1000
+            && is_string($directedHeader['packed'] ?? null) && strlen($directedHeader['packed']) > 0
+            && strlen($directedHeader['packed']) <= 128) {
+            $p2 = $params;
+            $p2['UTC'] = $utc;
+            $p2['SNR'] = $directedHeader['snr_db'];
+            $p2['TEXT'] = $to . ' ' . $commandBody . ' ♢';
+            $p2['FRAME_ID'] = hash('sha256', $from . ':' . $to . ':text:' . $p['mode'] . ':' . $utc . ':' . $directedHeader['packed']);
+            $events[] = self::event('JS8MODEM.COMPLETE_TEXT', $from . ': ' . $p2['TEXT'], $p2);
         }
         return ['', $events];
     }

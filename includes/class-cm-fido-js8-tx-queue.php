@@ -132,11 +132,13 @@ final class CM_FIDO_JS8_Tx_Queue
                     'RX protection ' . $q['rx'] . ' | reply peer ' . ($q['peer'] ?: 'none') . ' | buffers ' . count($q['buffers'])];
             }
             $lines = [];
-            foreach ($q['buffers'] as [$channel, $call, $start, $last, $bytes]) {
-                $lines[] = $call . ' dial:speed:offset ' . $channel . ' | ' . $bytes . ' bytes | age '
+            foreach ($q['buffers'] as $buffer) {
+                [$channel, $call, $start, $last, $amount] = $buffer;
+                $unit = $buffer[5] ?? 'bytes';
+                $lines[] = $call . ' dial:speed:offset ' . $channel . ' | ' . $amount . ' ' . $unit . ' | age '
                     . max(0, time() - $start) . 's | idle ' . max(0, time() - $last) . 's';
             }
-            return $lines ?: ['No active RX buffers.'];
+            return $lines ?: [($live['driver'] ?? '') === 'js8modem' ? 'No recent modem RX progress observed.' : 'No active RX buffers.'];
         }
         if (preg_match('/\ATXQUEUE (HOLD|RESUME|CANCEL [0-9]{7})\z/D', $line, $m)) {
             return [self::control($user, $port, $m[1])];

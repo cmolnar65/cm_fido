@@ -60,7 +60,7 @@ final class CM_FIDO_JS8_Microblog
     public static function event(array $event, string $group, string $local, int $now): ?array
     {
         $p = $event['params'] ?? null;
-        if (($event['type'] ?? '') !== 'RX.DIRECTED' || !is_array($p) || self::group($group) !== $group
+        if (!in_array($event['type'] ?? '', ['RX.DIRECTED','JS8MODEM.COMPLETE_TEXT'], true) || !is_array($p) || self::group($group) !== $group
             || !preg_match(self::CALL, $local)) {
             return null;
         }
@@ -184,6 +184,9 @@ final class CM_FIDO_JS8_Microblog
 
     public static function rfAllowed(array $card, int $port, string $flag): bool
     {
+        if (($card['driver'] ?? '') === 'js8modem' && ($card['listen_only'] ?? null) === 0) {
+            $card['listen_only'] = false;
+        }
         return !empty($card['microblog_area_enabled']) && !empty($card['js8_microblog_receive'])
             && !empty($card[$flag]) && ($card['listen_only'] ?? true) === false && !self::held($port);
     }

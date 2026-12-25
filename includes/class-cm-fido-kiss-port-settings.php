@@ -836,7 +836,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_mail]" value="1" <?php checked(!empty($port['js8_mail'])); ?>> <?php esc_html_e('JS8 Mail and RF Pickup', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_pickup]" value="1" <?php checked(!empty($port['js8_auto_pickup'])); ?>> <?php esc_html_e('Automatically pick up advertised JS8 mail', 'anything-goes-bbs'); ?></label>
-                        <span class="description"><?php esc_html_e('Retrieve mail advertised to this station and save it unread for its verified Personal Mail account.', 'anything-goes-bbs'); ?></span></p>
+                        <span class="description"><?php esc_html_e('Retrieve mail advertised to this station, including eligible heartbeat responses, and save it unread for its verified Personal Mail account. Checksum-less offers remain unverified.', 'anything-goes-bbs'); ?></span></p>
                     <details><summary><?php esc_html_e('JS8 group mail', 'anything-goes-bbs'); ?></summary>
                         <label><input type="checkbox" name="kiss_port[js8_group_mail][enabled]" value="1" <?php checked(!empty($port['js8_group_mail']['enabled'])); ?>>
                             <?php esc_html_e('Deliver group MSG copies to eligible Personal Mail subscribers', 'anything-goes-bbs'); ?></label>

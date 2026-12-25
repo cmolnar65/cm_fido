@@ -3846,7 +3846,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printMonitorLine('HB | HB STATUS | RIG STATUS | VERSION | FREE (sysop)', $port);
                     $this->printMonitorLine('TXQUEUE [ID] | TXQUEUE CANCEL ID - Pending work on this port (sysop).', $port);
                     $this->printMonitorLine('TXQUEUE HOLD | TXQUEUE RESUME - Pause new BBS TX. Expiry continues.', $port);
-                    $this->printMonitorLine('RX STATUS | RX BUFFERS - Protection and partial frames without text.', $port);
+                    $this->printMonitorLine('RX STATUS | RX BUFFERS - Protection and recent partial frames without text.', $port);
                     $this->printMonitorLine('RIG STATUS and HB STATUS show hold reasons; eligible JS8Modem interruption holds may recover after the configured delay.', $port);
                     if ((CM_FIDO_JS8_Received::receivePorts()[$port]['driver'] ?? '') === 'js8modem') {
                         $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/SLOW]', $port);
@@ -3881,6 +3881,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printMonitorLine('CALLSIGN SNR? | INFO? | GRID? | STATUS? | HEARING? | WX?', $port);
                 $this->printMonitorLine('CALLSIGN QUERY CALL OTHERCALL? | HEARD CALLSIGN [BAND] | EXIT', $port);
                 $this->printMonitorLine('HEARD marks partial JS8Modem reports; only complete calls are retained.', $port);
+                $this->printMonitorLine('JS8Modem: enabled auto pickup handles eligible heartbeat mail offers.', $port);
                 $this->printMonitorLine('MSG TO:CALLSIGN MESSAGE - Local JS8 pickup only, no TX or Packet.', $port);
                 $this->printMonitorLine('Space after colon optional. Use up to 160 JS8 characters.', $port);
                 $this->printMonitorLine('CALLSIGN MSG MESSAGE | CALLSIGN MSG TO:RECIPIENT MESSAGE', $port);

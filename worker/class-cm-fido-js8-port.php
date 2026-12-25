@@ -49,6 +49,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private int $sequence = 0;
     private array $events = [];
     private array $activityBuffers = [];
+    /** Recent modem assembly progress; these are observations, not a live inventory. */
+    private array $modemBuffers = [];
     private ?string $lastDecode = null;
     private array $checks = [];
     private array $preflightIds = [];
@@ -223,6 +225,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->socket = null;
         $this->buffer = '';
         $this->activityBuffers = [];
+        $this->modemBuffers = [];
         $this->rxProtection->clear();
         $this->modePollId = $this->modeTime = 0;
         $this->modeSpeed = null;
@@ -333,9 +336,38 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         return true;
     }
 
+    private function modemBufferObservation(string $type, array $params, int $now): void
+    {
+        $speed = $params['SPEED'] ?? null;
+        $offset = $params['OFFSET'] ?? null;
+        $dial = $params['DIAL'] ?? null;
+        if (!is_int($speed) || !is_int($offset)) { return; }
+        $this->modemBuffers = array_filter($this->modemBuffers, static fn(array $b): bool => $b['last'] >= $now - 120);
+        $key = (is_int($dial) ? $dial : 0) . ':' . $speed . ':' . $offset;
+        if (($params['OBS_TYPE'] ?? '') === 'RX.BUFFER') {
+            if (!isset($this->modemBuffers[$key]) && count($this->modemBuffers) >= 32) { array_shift($this->modemBuffers); }
+            $this->modemBuffers[$key] = ['call'=>self::monitorText($params['FROM'] ?? '', 30),
+                'started'=>$this->modemBuffers[$key]['started'] ?? $now, 'last'=>$now,
+                'frames'=>is_int($params['BUFFER_FRAMES'] ?? null) ? $params['BUFFER_FRAMES'] : 0];
+        } else {
+            foreach ($this->modemBuffers as $oldKey => $buffer) {
+                $channel = explode(':', $oldKey);
+                if ((int) ($channel[0] ?? 0) === (is_int($dial) ? $dial : 0)
+                    && (int) ($channel[1] ?? -1) === $speed && abs((int) ($channel[2] ?? 0) - $offset) <= 5) {
+                    unset($this->modemBuffers[$oldKey]);
+                }
+            }
+        }
+    }
+
     private function modemEvent(array $event, int $now): void
     {
         $type=$event['type']; $params=$event['params'];
+        if (($type === 'JS8MODEM.OBSERVATION' && ($params['OBS_TYPE'] ?? '') === 'RX.BUFFER')
+            || ($type === 'JS8MODEM.OBSERVATION' && ($params['OBS_TYPE'] ?? '') === 'RX.INCOMPLETE')
+            || $type === 'RX.DIRECTED') {
+            $this->modemBufferObservation($type, $params, $now);
+        }
         if ($type === 'JS8MODEM.RECOVERY_STATUS') {
             $id = $params['id'] ?? '';
             if ($this->recovery && $now < ($this->recovery['deadline'] ?? 0)
@@ -346,6 +378,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                     $this->recovery['responses'][$kind] = $params['status'] ?? [];
                 }
             }
+            return;
+        }
+        if ($type === 'JS8MODEM.COMPLETE_TEXT') {
+            $this->handleModemText($event, $now);
             return;
         }
         if ($type === 'JS8MODEM.COMMAND') {
@@ -962,6 +998,20 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         } elseif (in_array($command, ['SNR','HEARTBEAT SNR'], true)) {
             $this->rememberActivity($params['FROM'], 'Decoded SNR report: ' . $event['value'],
                 $now, $params['REPORTED_SNR'], $params);
+            if ($this->autoPickup) {
+                $offer = $params;
+                $offer['TEXT'] .= ' ♢'; // Internal parser boundary, not checksum verification.
+                $this->receivePickupOffer($offer, $now);
+            }
+        } elseif (in_array($command, ['YES','NO'], true)) {
+            $replyParams = $params;
+            $replyParams['TEXT'] .= ' ♢'; // Reuse only the correlated offer/no parser.
+            $mailbox = $this->mailboxReply($event, $replyParams, $now);
+            if ($mailbox !== null) {
+                $this->record('Mailbox response observed (unverified): ' . $event['value'], $now, $mailbox);
+            } elseif ($command === 'YES' && $this->autoPickup) {
+                $this->receivePickupOffer($replyParams, $now);
+            }
         } elseif (in_array($command, ['QUERY MSGS','QUERY MSGS?'], true)
             && ($params['COMMAND_FORM'] ?? '') === 'bare_query_msgs') {
             if (!$this->listenOnly && $this->mailEnabled && $this->mailCall === $this->localCall
@@ -973,11 +1023,54 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                     'expires'=>$now + 90, 'trace_id'=>''];
                 $this->record('Bare QUERY MSGS observed; BBS mailbox query queued (no message checksum)', $now);
             }
-        } elseif (in_array($command, ['SNR?','INFO?','GRID?','STATUS?','HEARING?','AGN?','QUERY CALL'], true)) {
+        } elseif (in_array($command, ['SNR?','INFO?','GRID?','STATUS?','HEARING?','AGN?'], true)) {
             $this->rxProtection->receive($event, $this->localCall, $now);
             $this->logRxProtection($now);
-            if ($command === 'QUERY CALL') { $params['TEXT'] = $params['QUERY_TARGET'] ?? ''; }
             $this->receiveQuery($event, $params, $now);
+        }
+    }
+
+    /** Handle only the adapter's narrowly scoped, structurally complete free text. */
+    private function handleModemText(array $event, int $now): void
+    {
+        $p = $event['params'] ?? [];
+        $id = $p['FRAME_ID'] ?? '';
+        $to = $p['TO'] ?? '';
+        if ($this->modem === null || !$this->endpointEnabled || !$this->modem->ready()
+            || $this->serviceCard === [] || $this->localCall === ''
+            || ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') !== $this->localCall
+            || ($this->serviceCard['station_query_callsign'] ?? '') !== $this->localCall
+            || !in_array($to, array_filter([$this->localCall, $this->microblogGroup]), true)
+            || ($p['FROM'] ?? '') === $this->localCall
+            || !is_string($id) || !preg_match('/\A[0-9a-f]{64}\z/D', $id)) { return; }
+        $this->decodedCommands = array_filter($this->decodedCommands, static fn(int $at): bool => $at > $now - 120);
+        if (isset($this->decodedCommands[$id])) { return; }
+        if (count($this->decodedCommands) >= 256) { array_shift($this->decodedCommands); }
+        $this->decodedCommands[$id] = $now;
+        if ($this->microblogGroup !== null) {
+            $post = CM_FIDO_JS8_Microblog::event($event, $this->microblogGroup, $this->localCall, $now);
+            if ($post !== null) {
+                $number = null;
+                $result = CM_FIDO_JS8_Microblog::store($post, $this->number, $now, 0, $number);
+                if ($result === 'stored' && $number && !$this->pendingRepost && !$this->radioHold
+                    && ($this->serviceCard['js8_repost']['mode'] ?? '') === 'auto') {
+                    $this->pendingRepost = CM_FIDO_JS8_Repost::automatic($this->serviceCard, $number, $this->localCall, $now);
+                    if ($this->pendingRepost) {
+                        $this->pendingRepost['queued'] = $now;
+                        $this->record('Microblog repost pending #' . $number, $now);
+                    }
+                }
+                if ($result !== 'duplicate') {
+                    $this->record('Microblog ' . $result . ': ' . $post['author'] . ' via ' . $post['sender'] . ' [' . $post['group'] . '] (unverified)', $now);
+                }
+            }
+        }
+        if (!$this->listenOnly) {
+            $protection = $event;
+            $protection['type'] = 'JS8MODEM.COMMAND';
+            $this->rxProtection->receive($protection, $this->localCall, $now);
+            $this->logRxProtection($now);
+            $this->receiveQuery($event, $p, $now);
         }
     }
 
@@ -2524,7 +2617,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $groupQuery = ($message['type'] ?? '') === 'JS8MODEM.COMMAND'
             && is_string($destination) && is_string($decodedCommand)
             && $this->modemGroupQueryAllowed($destination, $decodedCommand, $now);
-        if ($this->listenOnly || !in_array($message['type'] ?? '', ['RX.DIRECTED','JS8MODEM.COMMAND'], true)
+        if ($this->listenOnly || !in_array($message['type'] ?? '', ['RX.DIRECTED','JS8MODEM.COMMAND','JS8MODEM.COMPLETE_TEXT'], true)
             || ($destination !== $this->localCall && !$groupQuery)) {
             return;
         }
@@ -2552,6 +2645,16 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 $this->query = ['kind' => 'query', 'command' => 'WX?', 'call' => $call, 'queued'=>$now, 'expires' => $now + 45];
             }
             return;
+        }
+        if ($command === 'QUERY CALL' && is_string($text)) {
+            // JS8Call and the verified JS8Modem adapter supply destination and
+            // command in TEXT; keep only the explicitly validated target.
+            $prefix = '~\A' . $target . ' +QUERY CALL +([A-Z0-9/]+)\?? +♢ *\z~uD';
+            if (preg_match($prefix, $text, $match) && CM_FIDO_JS8_Received::hearingCall($match[1])) {
+                $params['TEXT'] = $match[1];
+            } elseif (!CM_FIDO_JS8_Received::hearingCall(rtrim($text, '? '))) {
+                return;
+            }
         }
         if ($this->query === null && $this->autoQueries && in_array($command, ['SNR?', 'INFO?', 'GRID?', 'STATUS?', 'HEARING?', 'QUERY CALL', 'AGN?'], true)) {
             $this->query = ['kind' => 'query', 'command' => $command, 'call' => $call, 'snr' => $snr,
@@ -2614,6 +2717,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             ? self::monitorText($saved['js8_station_' . strtolower($label)] ?? '', 120) : '';
         $value = strtoupper($configured !== '' ? $configured
             : self::monitorText($checks['STATION.' . $label]['value'] ?? '', 120));
+        if ($value === '' && ($saved['driver'] ?? '') === 'js8modem') {
+            $value = $label === 'INFO' ? 'ANYTHING GOES BBS' : ($label === 'STATUS' ? 'ONLINE' : '');
+        }
         if ($label === 'GRID' && !preg_match('/\A[A-R]{2}[0-9]{2}(?:[A-X]{2}(?:[0-9]{2})?)?\z/D', $value)) {
             return '';
         }
@@ -2704,6 +2810,11 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         foreach ($this->activityBuffers as $key => $part) {
             if ($part['last'] >= $now - 60) {
                 $buffers[] = [$key, $part['call'], $part['started'] ?? $part['last'], $part['last'], strlen($part['text'])];
+            }
+        }
+        foreach ($this->modemBuffers as $key => $part) {
+            if ($part['last'] >= $now - 120) {
+                $buffers[] = [$key, $part['call'] ?: '?', $part['started'], $part['last'], $part['frames'], 'frames observed'];
             }
         }
         $staged = $this->outboundQuery ?? $job;
