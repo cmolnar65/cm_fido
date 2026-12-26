@@ -177,6 +177,16 @@ final class CM_FIDO_AXIP_FBB_Service
         if ($this->peers[$peer]['failed'] !== null) ($this->peers[$peer]['failed'])();
     }
 
+    public function recycleIdle(string $peer): bool
+    {
+        $entry = $this->peers[$peer] ?? null;
+        if (!$entry || $entry['stopping'] || $entry['complete'] || $entry['netrom']
+            || $entry['current'] !== null || $entry['queue'] || $entry['phase'] === 'active'
+            || $this->coordinator->status($peer)['outstanding']) return false;
+        $this->stop($peer);
+        return true;
+    }
+
     public function stop(string $peer): void
     {
         unset($this->reverse[$peer]);

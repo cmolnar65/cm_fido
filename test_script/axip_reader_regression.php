@@ -60,7 +60,7 @@ try {
     reader_check($result===null && !$select->errors(),'real database reports an empty outbound queue for the synthetic station');
     $row = ['message_type'=>'P','bid_key'=>$bid,'state'=>'ready_route','route_peer'=>$partner,'route_target'=>$partner,
         'authored_route'=>$partner,'area_tag'=>'SYSTEM-NONDELIVERY','to_callsign'=>$partner,'from_callsign'=>'K0BBS',
-        'from_user_id'=>0,'route_lines'=>'','raw_headers'=>'','raw_message'=>'reader test','last_error'=>'',
+        'from_user_id'=>0,'route_lines'=>'','raw_headers'=>'','raw_message'=>"reader\xff\x00test" ,'last_error'=>'',
         'created_at'=>gmdate('Y-m-d H:i:s'),'updated_at'=>gmdate('Y-m-d H:i:s')];
     reader_check($wpdb->insert($table,$row)===1,'isolated synthetic outbound message inserted');
     $select->select($partner,$peer,$routes);
@@ -70,7 +70,7 @@ try {
         $result=$select->select($partner,$peer,$routes);
         usleep(10000);
     } while ($result===false && !$select->errors() && microtime(true)<$deadline);
-    reader_check(($result->bid_key ?? '')===$bid && $wpdb->get_var($wpdb->prepare(
+    reader_check(($result->bid_key ?? '')===$bid && $result->raw_message===$row['raw_message'] && $wpdb->get_var($wpdb->prepare(
         "SELECT state FROM %i WHERE bid_key=%s",$table,$bid))==='ready_route','reader selects the message and leaves the claim to the parent');
     file_put_contents("$dir/routes",serialize([]));
     $select->select($partner,$peer,$routes);

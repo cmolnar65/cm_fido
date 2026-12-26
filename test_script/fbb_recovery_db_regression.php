@@ -152,7 +152,11 @@ try {
     recovery_db_check($wpdb->insert($quarantineTable, ['message_type'=>'B','bid'=>$bidStored,'reason'=>'test','detail'=>'isolated regression','message_metadata'=>'{}','raw_headers'=>'','raw_message'=>'test','source_map_peer'=>$peer,'source_bbs'=>'TEST','received_at'=>gmdate('Y-m-d H:i:s')]) === 1, 'synthetic quarantine record inserted');
     recovery_db_check(!CM_FIDO_FBB_Recovery_DB::resolveReceivingBid($peer, $bidStored, 'authorize_retry', 'Storage exists, so retry must be refused.', get_current_user_id() ?: 1), 'retry is rejected when matching storage exists');
     recovery_db_check(CM_FIDO_FBB_Recovery_DB::resolveReceivingBid($peer, $bidStored, 'confirm_existing_storage', 'Verified matching quarantine record.', get_current_user_id() ?: 1), 'BID ledger reconciles to verified existing storage');
-    $intentResolution = proc_open([PHP_BINARY, __FILE__, '--resolve-intent-probe', $intentRecord, '1'], [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']], $pipes);
+    recovery_db_check(CM_FIDO_FBB_Recovery_DB::resolve($intentRecord,1,'do_not_retry','Awaiting evidence',1), 'operator can hold an unknown send');
+    recovery_db_check(!CM_FIDO_FBB_Recovery_DB::resolve($record,1,'retry_authorized','No evidence',1)
+        && !CM_FIDO_FBB_Recovery_DB::resolve($intentRecord,1,'confirmed_not_sent','stale',1)
+        && !CM_FIDO_FBB_Recovery_DB::canStartReceiver($peer), 'hold gates claims, stale decisions and receiver restart');
+    $intentResolution = proc_open([PHP_BINARY, __FILE__, '--resolve-intent-probe', $intentRecord, '2'], [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']], $pipes);
     if (!is_resource($intentResolution)) throw new RuntimeException('Could not launch intent resolution subprocess.');
     fclose($pipes[0]); $intentOutput = trim((string) stream_get_contents($pipes[1])); fclose($pipes[1]);
     stream_get_contents($pipes[2]); fclose($pipes[2]);

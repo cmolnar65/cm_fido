@@ -49,6 +49,13 @@ final class CM_FIDO_AXIP_Selection
             if ($result['row'] !== null) {
                 if (!is_array($result['row']) || empty($result['row']['id'])) { ++$this->errors; continue; }
                 $row = (object) $result['row'];
+                foreach (['raw_message','raw_headers','subject'] as $field) {
+                    if (!isset($row->$field)) continue;
+                    if (!is_string($row->$field) || ($row->$field = base64_decode($row->$field,true)) === false) {
+                        ++$this->errors;
+                        continue 2;
+                    }
+                }
             }
             $this->ready[$key] = ['row'=>$row,'expires'=>$now+7];
         }

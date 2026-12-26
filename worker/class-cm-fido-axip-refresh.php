@@ -7,28 +7,54 @@ final class CM_FIDO_AXIP_Refresh
 {
     private $process = null;
     private $output;
+    private $input;
+    private string $writing = '';
+    private string $pending = '';
     private string $bytes = '';
     private float $started = 0;
     private float $next = 0;
     private bool $aborted = false;
     private const LIMIT = 4194304;
 
-    public function __construct(private array $command, private bool $selection = false) {}
+    public function __construct(private array $command, private bool $selection = false,
+        private bool $publisher = false) {}
+
+    public function publish(array $snapshot): bool
+    {
+        $bytes = json_encode($snapshot, JSON_INVALID_UTF8_SUBSTITUTE);
+        if (!$this->publisher || !$bytes || strlen($bytes)>self::LIMIT) return false;
+        $this->pending = $bytes;
+        return true;
+    }
 
     public function tick(float $now): ?array
     {
         if (!$this->process) {
             if ($now < $this->next) return null;
-            $this->next = $now + 10;
+            $this->next = $now + ($this->publisher ? 2 : 10);
             $this->process = function_exists('proc_open') ? @proc_open($this->command,
-                [0=>['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','a']], $pipes) : false;
+                [0=>$this->publisher ? ['pipe','r'] : ['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','a']], $pipes) : false;
             if (!$this->process) return ['error'=>'reader_unavailable'];
+            if ($this->publisher) {
+                $this->input = $pipes[0];
+                stream_set_blocking($this->input,false);
+                $this->writing = $this->pending;
+                $this->pending = '';
+            }
             $this->output = $pipes[1];
             stream_set_blocking($this->output, false);
             $this->started = $now;
             $this->aborted = false;
             $this->bytes = '';
             return null;
+        }
+        if (is_resource($this->input)) {
+            if ($this->writing !== '') {
+                $written = @fwrite($this->input,$this->writing,131072);
+                if ($written === false) $this->aborted = true;
+                else $this->writing = substr($this->writing,$written);
+            }
+            if ($this->aborted || $this->writing === '') fclose($this->input);
         }
         $this->bytes .= (string) stream_get_contents($this->output, 131072);
         if ($now - $this->started > 15 || strlen($this->bytes) > self::LIMIT) {
@@ -42,6 +68,7 @@ final class CM_FIDO_AXIP_Refresh
         if ($this->aborted || strlen($this->bytes) > self::LIMIT) return ['error'=>'reader_limit'];
         if ($status['exitcode'] !== 0) return ['error'=>'reader_failed'];
         $value = json_decode($this->bytes, true);
+        if ($this->publisher) return is_bool($value['requested'] ?? null) ? $value : ['error'=>'publisher_failed'];
         if ($this->selection) return is_array($value) ? $value : ['error'=>'selection_failed'];
         if (!is_array($value) || !isset($value['config'],$value['routes'],$value['startup'])
             || !is_array($value['config']) || !is_array($value['routes']) || !is_array($value['pending'] ?? null)
@@ -54,6 +81,7 @@ final class CM_FIDO_AXIP_Refresh
     {
         if (!$this->process) return;
         if (proc_get_status($this->process)['running']) proc_terminate($this->process, 9);
+        if (is_resource($this->input)) fclose($this->input);
         fclose($this->output);
         proc_close($this->process);
         $this->process = null;
@@ -107,6 +135,9 @@ final class CM_FIDO_AXIP_Refresh
     public static function apply(array &$config, array &$peers, array &$sockets, array $next, array $reserved,
         array $chat, bool $startupChanged, bool $restartEnabled, callable $disconnected, callable $changed): string
     {
+        if (!is_bool($next['enabled'] ?? null) || ($next['enabled'] &&
+            (!is_array($next['peers'] ?? null) || !is_array($next['listeners'] ?? null)
+             || empty($next['nodecall'])))) return 'invalid_config';
         if (empty($next['enabled'])) return $reserved ? 'disabled_pending_stop' : 'disabled';
         $global = array_flip(['peers','listeners']);
         $restart = $startupChanged || array_diff_key($config,$global) !== array_diff_key($next,$global);

@@ -188,9 +188,9 @@ journal. Resolve ambiguous outcomes only after checking both mailboxes.
 Set CM_FIDO_TEST_WP_ROOT to a disposable WordPress installation. The
 axip_reconciliation, axip_refresh, axip_reader and axip_endurance regression
 scripts exercise interrupted cleanup, bind rollback, WordPress reads and
-concurrent receiver turnover. Set CM_FIDO_AXIP_LOAD_CYCLES from 3 through 100
-for the endurance script. It runs eight receivers per round and holds one
-queue until the other seven make progress. The measured receiver tick excludes
+concurrent receiver turnover. Set `CM_FIDO_AXIP_LOAD_CYCLES` from 3 through 100000 and
+`CM_FIDO_AXIP_LOAD_PEERS` from 8 through 32. Each round holds one queue until
+the other receivers make progress. The measured receiver tick excludes
 socket polling, frame staging and unrelated worker tasks.
 
 Run the PHP regressions on a native Linux PHP installation, including actual
@@ -207,3 +207,60 @@ uses a connection-scoped database lock for active peer ownership. Database
 server durability settings and the underlying storage still determine what a
 committed transaction survives. A subprocess gets its own WordPress/database
 connection and does not share the parent’s AX.25 link state.
+
+## Delivery and recovery on Port 1
+
+The parent reserves an outgoing row or an individual bulletin delivery before
+offering it. Each attempt has a random token, transport peer, partner, BID and
+body digest. The reservation and recovery row commit together. A database
+connection lock prevents concurrent review. The parent checks ownership and
+the selected message again before submitting the complete payload.
+
+| Attempt state | Meaning |
+| --- | --- |
+| offered | Reserved for a proposal. A crash can precede the write. |
+| payload | Remote requested the message. Payload submission may have begun. |
+| queued | Local queue accepted the complete write. |
+| link_ack | The parent observed the connected link and any forwarding circuit drain. |
+| remote_ack | FBB accepted the message or reported a duplicate. Only the matching WordPress update remains. |
+| resolved | The recorded outcome and outbox change committed together. |
+
+A rapid remote response can precede observation of link drain. Startup retries
+only the database update for a matching remote receipt. A missing final response
+leaves the token in place even after the normal stale-transfer interval. A
+refused local write that accepted zero bytes can return to ready_route. The
+worker does not replay an old AX.25 sequence. Review pre-upgrade in-flight
+rows separately because they lack attempt tokens.
+
+The supervised worker publishes health and polls for pending sysop actions
+through a separate PHP process. It rereads real requests before acting. NTS
+alert batches run in their own bounded helper. Mail beacon recipients come
+from the configuration reader. The scheduled reader encodes binary columns
+for JSON transport. A failed reader leaves the last valid MAP configuration
+in place. Outbound reservations, delivery writes, some in-session searches,
+login checks, scheduled maintenance and filesystem operations can still block
+the parent. Measure full-loop latency separately from receiver service time.
+
+## Repeating the isolated tests
+
+Use a disposable WordPress database with an administrator at user ID 1. Run
+the following commands from the repository with CM_FIDO_TEST_WP_ROOT set.
+
+```sh
+php test_script/axip_outbound_recovery_regression.php
+php test_script/axip_review_regression.php
+php test_script/axip_transport_fault_regression.php
+CM_FIDO_AXIP_LOAD_PEERS=32 CM_FIDO_AXIP_LOAD_CYCLES=313 php test_script/axip_endurance_regression.php
+```
+
+The last command exercises 10,016 receiver sessions. It starts a fresh PHP
+receiver for each session and uses staged BBS and FF frames. It does not
+exercise 10,016 socket reconnects. Run a separate continuous 24-hour soak
+including network loss, multiple mailbox payload types and storage faults
+before claiming long-duration reliability. The transport test uses loopback
+TCP and synthetic raw MAP checks. It advances idle timers in one-minute steps
+over a virtual day with 32 peers, drops validation responses and performs
+11,520 synthetic link reconnects. The outbound test kills a sender holding a
+database lock at the offer, payload, local queue and link drain boundaries.
+Raw socket and external interoperability verification remain separate
+operational tests.

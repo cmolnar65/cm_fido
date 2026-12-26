@@ -93,13 +93,13 @@ final class CM_FIDO_Packet_Bulletins
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i SET state='ready_route',state_detail='transfer_claim_expired',claim_token='',updated_at=%s
-             WHERE state='in_transfer' AND updated_at<%s",
+             WHERE state='in_transfer' AND LEFT(state_detail,5)<>'axip_' AND updated_at<%s",
             $deliveries, current_time('mysql', true), $stale));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $wpdb->query($wpdb->prepare(
             "UPDATE %i SET state='ready_route' WHERE (message_type='B' OR (message_type='P' AND from_user_id=0
                AND (area_tag='SYSTEM-WP-TRANSIT' OR area_tag LIKE %s)))
-               AND state='in_transfer' AND updated_at<%s",
+               AND state='in_transfer' AND LEFT(state_detail,5)<>'axip_' AND updated_at<%s",
             $table, 'SYSTEM-WP:%', $stale));
         if (!$all) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
@@ -844,6 +844,12 @@ final class CM_FIDO_Packet_Bulletins
             $result['error'] = 'spool_unavailable';
             return $result;
         }
+        try {
+            $claims = CM_FIDO_FBB_Recovery_DB::frameInventory();
+        } catch (Throwable $error) {
+            $result['error'] = 'inventory_unavailable';
+            return $result;
+        }
         $session_protection = self::axip_session_protection($directory . '/.fbb-sessions');
         $entries = @scandir($directory);
         if (!is_array($entries)) {
@@ -860,6 +866,7 @@ final class CM_FIDO_Packet_Bulletins
             if (!is_array($stat) || is_link($path) || (($stat['mode'] & 0170000) !== 0100000)) {
                 continue;
             }
+            if (isset($claims[explode('.', $name, 2)[0]])) continue;
             $mtime = (int) ($stat['mtime'] ?? 0);
             $remove = false;
             if (substr($name, -4) === '.tmp') {

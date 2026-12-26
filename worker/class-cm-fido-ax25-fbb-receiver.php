@@ -1767,6 +1767,8 @@ final class CM_FIDO_AX25_FBB_Receiver
             return '';
         }
         $path = $this->sessionPath($peerCall) . '.restart';
+        if ($this->useDatabaseCheckpoint) return CM_FIDO_FBB_Recovery_DB::restartPrefix($peerCall,$key);
+        if (is_link($path) || !is_file($path)) return '';
         $mtime = @filemtime($path);
         if ($mtime === false || time() - $mtime > 2 * 86400) {
             return '';
@@ -1808,6 +1810,10 @@ final class CM_FIDO_AX25_FBB_Receiver
 
     private function forgetRestart(string $peerCall, array $proposal): void
     {
+        if ($this->useDatabaseCheckpoint) {
+            CM_FIDO_FBB_Recovery_DB::restartPrefix($peerCall,$this->restartKey($proposal),true);
+            return;
+        }
         if ($this->loadRestart($peerCall, $proposal) !== '') {
             // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve local FBB spool and checkpoint atomicity and permissions.
             @unlink($this->sessionPath($peerCall) . '.restart');

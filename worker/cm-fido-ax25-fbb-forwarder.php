@@ -41,7 +41,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private const QUEUED_RETRY_BASE = 30;
     private const QUEUED_RETRY_MAX = 300;
 
-    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '', private bool $queuedRetryBackoff = false, private int $transportPort = 1, private string $transport = 'ax25')
+    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '', private bool $queuedRetryBackoff = false, private int $transportPort = 1, private string $transport = 'ax25', private bool $journal = false)
     {
         $this->bbsCall = strtoupper(trim($bbsCall));
         $this->sendText = $sendText;
@@ -188,10 +188,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
 
     private function deferConnectionRetry(string $peer, string $reason): void
     {
-        $this->connectionRetry[$peer] = time() + self::CONNECTION_RETRY_SECONDS;
+        $seconds = max(30,min(86400,(int)($this->sessions[$peer]['partner']['retry_cooldown'] ?? self::CONNECTION_RETRY_SECONDS)));
+        $this->connectionRetry[$peer] = time() + $seconds;
         ($this->log)(['event' => 'packet_fbb_connection_retry_backoff', 'peer' => $peer,
             'port' => $this->transportPort, 'reason' => $reason,
-            'retry_after_seconds' => self::CONNECTION_RETRY_SECONDS,
+            'retry_after_seconds' => $seconds,
             'retry_at' => $this->connectionRetry[$peer]]);
     }
 
@@ -406,7 +407,22 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 unset($this->sessions[$peer]);
                 continue;
             }
+            if (!empty($session['await_link']) && isset($session['message']->attempt)
+                && $links instanceof CM_FIDO_AX25_Link_Engine && $links->transitWindowReady($peer)
+                && (!$this->usesNetrom($peer) || (isset($this->netrom[$peer]) && $this->netrom[$peer]['pending'] === ''
+                    && $this->netrom[$peer]['circuit']->ready()))) {
+                $session['message']->attempt->advance('queued','link_ack');
+                $this->sessions[$peer]['await_link'] = false;
+            }
             $sessionTimeout = max(30, (int) ($session['partner']['incoming_timeout'] ?? 120));
+            $field = match ($session['phase']) {
+                'waiting_idmsg','waiting_prompt','script_prompt','mbl_ready' => 'prompt_timeout',
+                'reverse_receive','waiting_reverse_sid_ack' => 'reverse_timeout',
+                default => '',
+            };
+            if ($field && !empty($session['partner'][$field])) {
+                $sessionTimeout = max(30,min(3600,(int)$session['partner'][$field]));
+            }
             if (!empty($session['sent_payload'])) {
                 // Large blocked transfers can take longer than the connect
                 // timeout; allow time for the remote FBB final acknowledgement.
@@ -468,11 +484,32 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return isset($this->netrom[$peer]) || !empty($this->sessions[$peer]['partner']['netrom_mailbox']);
     }
 
+    private ?CM_FIDO_AXIP_Pressure $pressure = null;
+
+    public function setPressure(CM_FIDO_AXIP_Pressure $pressure): void { $this->pressure = $pressure; }
+
+    public function pendingBytes(): array
+    {
+        return array_map(static fn($entry) => strlen($entry['pending']), $this->netrom);
+    }
+
+    public function diagnostics(string $peer): array
+    {
+        $state = $this->sessions[$peer] ?? [];
+        $sid = (string)($state['remote_sid'] ?? '');
+        return ['phase'=>$state['phase'] ?? 'idle','mode'=>$state['mode'] ?? '',
+            'sid'=>preg_match('/^[a-zA-Z0-9._+$-]{1,120}$/D',$sid) ? $sid : '',
+            'retry'=>$this->automaticRetryAfter($peer),'pending'=>strlen($this->netrom[$peer]['pending'] ?? ''),
+            'age'=>empty($this->netrom[$peer]['pending']) ? 0 : time()-($this->netrom[$peer]['since'] ?? time())];
+    }
+
     public function queueNetromText(string $peer, string $bytes): bool
     {
         if (!isset($this->netrom[$peer]) || $this->netrom[$peer]['circuit']->closed) {
             return false;
         }
+        if ($this->pressure && !$this->pressure->admit($peer,strlen($bytes))) return false;
+        if ($this->netrom[$peer]['pending'] === '') $this->netrom[$peer]['since'] = time();
         $this->netrom[$peer]['pending'] .= $bytes;
         return true;
     }
@@ -797,6 +834,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     return true;
                 }
                 if (isset($state['message'])) {
+                    if (isset($state['message']->attempt)) $state['message']->attempt->finish('ready_route','offer_interrupted');
                     $this->deferQueuedRetry($peer, 'remote_quit_before_offer');
                     $this->deferConnectionRetry($peer, 'remote_quit_before_offer');
                 } else {
@@ -854,6 +892,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     return true;
                 }
                 $state['sent_payload'] = true;
+                if (isset($state['message']->attempt)) {
+                    $state['await_link'] = $state['message']->attempt->advance('payload','queued');
+                }
                 $state['phase'] = 'mbl_ack';
             } elseif (preg_match('/^NO(?:\s|$)/i', $line)) {
                 if (preg_match('/\b(?:BID|DUPLICATE)\b/i', $line)) {
@@ -1002,7 +1043,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $state['mbl_body'] = $type === 'B'
                 ? $body . "\r"
                 : $routing . "\r" . (str_starts_with($body, 'R:') ? '' : "\r") . $body . "\r";
-            if (!(($this->sendText)($peer, "S$type $to @ $proposalAt < $from \$$bid\r"))) {
+            if (!$this->reserveOffer($peer,$row) || !(($this->sendText)($peer, "S$type $to @ $proposalAt < $from \$$bid\r"))) {
                 $this->fail($peer, 'mbl_proposal_send_failed');
                 return;
             }
@@ -1030,7 +1071,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $state['phase'] = 'finished';
             return;
         }
-        if (!$this->sendEncoded($peer, $line, $encoded)) {
+        if (!$this->reserveOffer($peer,$row) || !$this->sendEncoded($peer, $line, $encoded)) {
             $this->fail($peer, 'proposal_send_failed');
             return;
         }
@@ -1109,6 +1150,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return;
         }
         $state['sent_payload'] = true;
+        if (isset($state['message']->attempt)) {
+            $state['await_link'] = $state['message']->attempt->advance('payload','queued');
+        }
         $state['phase'] = 'message_sent';
         $state['started_at'] = microtime(true);
     }
@@ -1562,6 +1606,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
 
     private function markRemoteDuplicate(string $peer, object $row): void
     {
+        if (isset($row->attempt)) {
+            if ($row->attempt->finish('sent','remote_duplicate')) unset($this->queuedRetry[$peer]);
+            else ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer]);
+            return;
+        }
         global $wpdb;
         $now = current_time('mysql', true);
         $changes = ['state' => 'sent', 'state_detail' => 'remote_duplicate', 'sent_at' => $now, 'updated_at' => $now];
@@ -1578,8 +1627,16 @@ final class CM_FIDO_AX25_FBB_Forwarder
         ($this->log)(['event' => 'packet_fbb_outbound_duplicate_skipped', 'peer' => $peer, 'bid' => (string) $row->bid_key]);
     }
 
+    private function reserveOffer(string $peer, object $row): bool
+    {
+        if (!$this->journal) return true;
+        $row->attempt = CM_FIDO_AXIP_Outbound::reserve($peer,$row);
+        return $row->attempt !== null;
+    }
+
     private function markInTransfer(object $row): bool
     {
+        if ($this->journal) return isset($row->attempt) && $row->attempt->advance('offered','payload');
         global $wpdb;
         if (isset($row->delivery_peer)) {
             $claim = wp_generate_uuid4();
@@ -1607,13 +1664,18 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         global $wpdb;
         $row = $state['message'];
+        if (isset($row->attempt)) {
+            if ($row->attempt->finish('sent',$detail)) unset($this->queuedRetry[$peer]);
+            else ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer]);
+            return;
+        }
         $now = current_time('mysql', true);
         $changes = ['state' => 'sent', 'state_detail' => $detail, 'sent_at' => $now, 'updated_at' => $now];
         if (isset($row->delivery_peer)) {
             $updated = $this->updateBulletinDelivery($row, $changes, 'in_transfer');
         } else {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
-            $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer']);
+            $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer', 'state_detail'=>'fbb_transfer_started']);
         }
         if ($updated === 1 && (string) $detail === 'forwarded'
             && !((string) $row->message_type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0)) {
@@ -1629,12 +1691,17 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private function deferMessage(object $row, string $reason): void
     {
         global $wpdb;
+        if (isset($row->attempt)) {
+            $row->attempt->finish($reason === 'remote_refused' ? 'held' : 'deferred',$reason);
+            return;
+        }
         $changes = ['state' => $reason === 'remote_refused' ? 'held' : 'deferred',
             'state_detail' => $reason, 'updated_at' => current_time('mysql', true)];
         if (isset($row->delivery_peer)) {
             $this->updateBulletinDelivery($row, $changes, isset($row->delivery_claim) ? 'in_transfer' : 'ready_route');
         } else {
             $where = ['id' => (int) $row->id];
+            if ($this->journal) $where += ['state'=>'ready_route','bid_key'=>$row->bid_key,'route_peer'=>$row->route_peer];
             if (($row->message_type ?? '') === 'T') {
                 $where['state'] = !empty($row->nts_claimed) ? 'in_transfer' : 'ready_route';
                 $where['route_peer'] = (string) $row->route_peer;
@@ -1672,7 +1739,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (!$this->usesNetrom($peer)) {
             $this->disconnectWhenIdle[$peer] = true;
         }
-        if (!empty($state['sent_payload']) && isset($state['message']) && is_object($state['message'])
+        if ($this->journal) {
+            $attempt = $state['message']->attempt ?? null;
+            if ($attempt && (!empty($state['sent_payload']) || !$attempt->finish('ready_route','offer_interrupted'))) {
+                $attempt->release();
+                ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer,'reason'=>$reason]);
+            }
+        } elseif (!empty($state['sent_payload']) && isset($state['message']) && is_object($state['message'])
             && (!in_array($state['wire_format'] ?? '', ['FA', 'FC'], true)
                 || !in_array($reason, ['session_timeout', 'link_disconnected', 'remote_quit_before_ack'], true))) {
             $this->deferMessage($state['message'], 'fbb_' . $reason);
@@ -1686,7 +1759,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 }
             } else {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
-                $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer']);
+                $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer', 'state_detail'=>'fbb_transfer_started']);
             }
         }
         unset($this->sessions[$peer]);

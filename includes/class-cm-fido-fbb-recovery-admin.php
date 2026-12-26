@@ -9,9 +9,67 @@ final class CM_FIDO_FBB_Recovery_Admin
 {
     public static function init(): void
     {
+        add_action('admin_post_cm_fido_axip_control', [self::class, 'control']);
+        add_action('admin_post_cm_fido_axip_summary', [self::class, 'download']);
         add_action('admin_menu', [self::class, 'menu']);
         add_action('admin_post_cm_fido_fbb_recovery_resolve', [self::class, 'resolve']);
         add_action('admin_post_cm_fido_fbb_bid_resolve', [self::class, 'resolveBid']);
+    }
+
+    /** Export only numeric counters. Omit peers, addresses, routes, messages and notes. */
+    public static function summary(array $snapshot): array
+    {
+        $data = $snapshot['axip'] ?? [];
+        $summary = ['published_at'=>(int)($snapshot['published_at'] ?? 0)];
+        foreach (['memory','uptime','pressure','loop_peak_ms','reader_ms','udp_drops','cpu_seconds',
+            'publisher_errors','maintenance_errors','selection_errors','storage_errors','free_bytes'] as $key) {
+            $summary[$key] = is_numeric($data[$key] ?? null) ? (float)$data[$key] : null;
+        }
+        foreach (['files','bytes'] as $key) $summary['spool_'.$key] = (int)($data['spool'][$key] ?? 0);
+        foreach (['starts','failures'] as $key) $summary['receiver_'.$key] = (int)($data['receiver'][$key] ?? 0);
+        return $summary;
+    }
+
+    public static function download(): void
+    {
+        if (!current_user_can('manage_options')) wp_die(esc_html__('Administrator access required.', 'anything-goes-bbs'));
+        check_admin_referer('cm_fido_axip_summary');
+        nocache_headers();
+        header('Content-Type: application/json');
+        header('Content-Disposition: attachment; filename="axip-health.json"');
+        echo wp_json_encode(self::summary((array)get_option('cm_fido_packet_forwarding_status',[])));
+        exit;
+    }
+
+    public static function control(): void
+    {
+        if (!current_user_can('manage_options')) wp_die(esc_html__('Administrator access required.', 'anything-goes-bbs'));
+        check_admin_referer('cm_fido_axip_control');
+        require_once dirname(__DIR__) . '/worker/class-cm-fido-packet-terminal-data.php';
+        $ok = CM_FIDO_Packet_Sysop::dashboardAction(sanitize_key($_POST['operation'] ?? ''),
+            strtoupper(sanitize_text_field(wp_unslash($_POST['peer'] ?? ''))),get_current_user_id());
+        wp_safe_redirect(add_query_arg(['page'=>'cm-fido-fbb-recovery','queued'=>(int)$ok],admin_url('tools.php')));
+        exit;
+    }
+
+    private static function controls(): void
+    {
+        if (isset($_GET['queued'])) {
+            echo '<p>' . esc_html(!empty($_GET['queued']) ? __('Requested. Refresh for the worker result.', 'anything-goes-bbs')
+                : __('Request rejected. Check sysop access, callsign, pending actions and restart policy.', 'anything-goes-bbs')) . '</p>';
+        }
+        $result = get_option('cm_fido_packet_node_result',[]);
+        if (!empty($result['message'])) echo '<p>' . esc_html__('Last Port 1 action', 'anything-goes-bbs') . ' '
+            . esc_html(gmdate('c',(int)$result['time']) . ' ' . $result['message']) . '</p>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cm_fido_axip_control">';
+        wp_nonce_field('cm_fido_axip_control');
+        echo '<label>' . esc_html__('MAP callsign or poll partner', 'anything-goes-bbs') . ' <input name="peer" maxlength="9"></label> <select name="operation">';
+        foreach (['refresh_dns'=>'Refresh DNS','forward_now'=>'Poll partner','disconnect_idle'=>'Disconnect idle link',
+            'connect_idle'=>'Connect idle link','recycle_receiver'=>'Recycle idle direct receiver','stoproute'=>'Suspend MAP and disconnect',
+            'startroute'=>'Resume MAP','restart_axip'=>'Restart worker when idle'] as $key=>$label) {
+            echo '<option value="' . esc_attr($key) . '">' . esc_html($label) . '</option>';
+        }
+        echo '</select> <button class="button">' . esc_html__('Request action', 'anything-goes-bbs') . '</button></form>';
     }
 
     public static function menu(): void
@@ -70,7 +128,18 @@ final class CM_FIDO_FBB_Recovery_Admin
         $pending = $data['pending'];
         $recovery = $data['recovery'];
         $date = static fn($value) => $value ? gmdate('Y-m-d H:i:s', (int) $value) : '—';
+        self::controls();
+        echo '<p><a class="button" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=cm_fido_axip_summary'),
+            'cm_fido_axip_summary')) . '">' . esc_html__('Download anonymous counters', 'anything-goes-bbs') . '</a></p>';
         $stats = [
+            __('Plugin version / uptime in seconds', 'anything-goes-bbs') => ($data['version'] ?? '—') . ' / ' . ($data['uptime'] ?? '—'),
+            __('Parent memory / blocked queue writes', 'anything-goes-bbs') => size_format($data['memory'] ?? 0) . ' / ' . ($data['pressure'] ?? 0),
+            __('Outbound attempts awaiting completion', 'anything-goes-bbs') => $pending['outbound'] ?? 0,
+            __('Parent CPU seconds / kernel UDP drops', 'anything-goes-bbs') => ($data['cpu_seconds'] ?? '—') . ' / ' . ($data['udp_drops'] ?? '—'),
+            __('Maintenance errors', 'anything-goes-bbs') => $data['maintenance_errors'] ?? 0,
+            __('Status publisher errors', 'anything-goes-bbs') => $data['publisher_errors'] ?? 0,
+            __('Recovered outbound receipts / archived frames', 'anything-goes-bbs') => ($recovery['outbound_repaired'] ?? 0) . ' / ' . ($recovery['archived'] ?? 0),
+            __('Configuration reader duration (ms)', 'anything-goes-bbs') => $data['reader_ms'] ?? '—',
             __('Configuration', 'anything-goes-bbs') => $data['configuration'],
             __('Last heartbeat (UTC)', 'anything-goes-bbs') => $date($snapshot['published_at']),
             __('Receiver mode', 'anything-goes-bbs') => $pool ? 'supervised' : 'in-process',
@@ -91,12 +160,13 @@ final class CM_FIDO_FBB_Recovery_Admin
         }
         echo '<table class="widefat striped">';
         foreach ($stats as $label => $value) echo '<tr><th>' . esc_html($label) . '</th><td>' . esc_html((string) $value) . '</td></tr>';
-        echo '</table><table class="widefat striped"><tr>';
-        foreach (['Peer','DNS','Retry UTC','Role','Queued','Outstanding','Last receive UTC','Last send UTC'] as $header) {
+        echo '</table><div style="overflow-x:auto"><table class="widefat striped"><tr>';
+        foreach (['Peer','DNS','Retry UTC','Role','Queued','Outstanding','Last receive UTC','Last send UTC','Link','VS / VA / VR','ACK pending','Queued bytes / age (s)','FBB phase / mode','Remote SID','Cooldown UTC'] as $header) {
             echo '<th>' . esc_html($header) . '</th>';
         }
         echo '</tr>';
-        foreach ($data['dns'] + ($pool['active'] ?? []) as $peer => $_) {
+        foreach (($data['stations'] ?? []) + $data['dns'] + ($pool['active'] ?? []) as $peer => $_) {
+            $station = $data['stations'][$peer] ?? [];
             $active = $pool['active'][$peer] ?? [];
             $dns = $data['dns'][$peer] ?? [];
             $history = $snapshot['history'][$peer] ?? [];
@@ -104,12 +174,17 @@ final class CM_FIDO_FBB_Recovery_Admin
             if (isset($history['direction'])) $times[$history['direction']] ??= $history['transferred_at'] ?? 0;
             echo '<tr>';
             foreach ([$peer,$dns['state'] ?? '—',$date($dns['retry_at'] ?? 0),$active['role'] ?? '—',
-                $active['queued'] ?? 0,$active['outstanding'] ?? 0,$date($times['received'] ?? 0),$date($times['sent'] ?? 0)] as $value) {
+                $active['queued'] ?? 0,$active['outstanding'] ?? 0,$date($times['received'] ?? 0),$date($times['sent'] ?? 0),
+                !empty($station['suspended']) ? 'suspended' : ($station['state'] ?? '—'),
+                sprintf('%d / %d / %d',$station['vs'] ?? 0,$station['va'] ?? 0,$station['vr'] ?? 0),
+                !empty($station['ack_pending']) ? 'yes' : 'no',
+                (($station['application_bytes'] ?? 0)+($station['pending'] ?? 0)) . ' / ' . max($station['age'] ?? 0,$station['queue_age'] ?? 0),
+                ($station['phase'] ?? '') . ' ' . ($station['mode'] ?? ''),$station['sid'] ?? '',$date($station['retry'] ?? 0)] as $value) {
                 echo '<td>' . esc_html((string) $value) . '</td>';
             }
             echo '</tr>';
         }
-        echo '</table>';
+        echo '</table></div>';
     }
 
     public static function render(): void
@@ -122,7 +197,21 @@ final class CM_FIDO_FBB_Recovery_Admin
                 : '<div class="notice notice-error"><p>' . esc_html__('The record changed, is active, or could not be resolved. Refresh the review and inspect it again.', 'anything-goes-bbs') . '</p></div>';
         }
         self::health();
-        try { $rows = CM_FIDO_FBB_Recovery_DB::listRecent(); $bids = CM_FIDO_FBB_Recovery_DB::listReceivingBids(); }
+        $page = max(1,min(100000,absint($_GET['paged'] ?? 1)));
+        $peer = strtoupper(sanitize_text_field(wp_unslash($_GET['peer'] ?? '')));
+        $bid = strtoupper(sanitize_text_field(wp_unslash($_GET['bid'] ?? '')));
+        $pending = !empty($_GET['pending']);
+        echo '<form method="get"><input type="hidden" name="page" value="cm-fido-fbb-recovery"><label>Peer <input name="peer" value="' . esc_attr($peer) . '"></label> '
+            . '<label>BID <input name="bid" value="' . esc_attr($bid) . '"></label> <label><input type="checkbox" name="pending" value="1" '
+            . checked($pending,true,false) . '>Pending only</label> <button class="button">Filter</button></form>';
+        try {
+            $rows = CM_FIDO_FBB_Recovery_DB::listRecent(51,50*($page-1),$peer,$bid,$pending);
+            $bids = CM_FIDO_FBB_Recovery_DB::listReceivingBids(51,50*($page-1),$peer,$bid);
+            if ($page > 1) echo '<a href="' . esc_url(add_query_arg('paged',$page-1)) . '">Previous</a> ';
+            if (max(count($rows),count($bids)) > 50) echo '<a href="' . esc_url(add_query_arg('paged',$page+1)) . '">Next</a>';
+            $rows = array_slice($rows,0,50);
+            $bids = array_slice($bids,0,50);
+        }
         catch (Throwable $error) { $rows = null; $bids = null; }
         if (!is_array($rows) || !is_array($bids)) {
             echo '<p>' . esc_html__('FBB recovery records are unavailable. Check the database schema and worker log.', 'anything-goes-bbs') . '</p></div>';
@@ -136,9 +225,11 @@ final class CM_FIDO_FBB_Recovery_Admin
             $type = (string) ($row['record_type'] ?? '');
             $state = (string) ($row['state'] ?? '');
             echo '<tr><td><strong>' . esc_html((string) ($row['peer'] ?? '')) . '</strong><br>' . esc_html($type) . '<br>';
-            if (($row['frame_id'] ?? '') !== '') echo esc_html__('Frame: ', 'anything-goes-bbs') . esc_html((string) $row['frame_id']) . '<br>';
+            if (($row['frame_id'] ?? '') !== '') echo ($type === 'outbound' ? 'BID ' : esc_html__('Frame: ', 'anything-goes-bbs')) . esc_html((string) $row['frame_id']) . '<br>';
             if (($row['owner_session'] ?? '') !== '') echo esc_html__('Session: ', 'anything-goes-bbs') . esc_html((string) $row['owner_session']) . '<br>';
             if ((int) ($row['sequence_no'] ?? 0) > 0) echo esc_html__('Send sequence: ', 'anything-goes-bbs') . (int) $row['sequence_no'] . '<br>';
+            if (!empty($row['bid_key'])) echo 'BID ' . esc_html($row['bid_key']) . '<br>';
+            if (!empty($row['resolved_by'])) echo 'Operator #' . (int)$row['resolved_by'] . '<br>';
             if (isset($row['checkpoint_phase'])) echo esc_html__('Checkpoint phase: ', 'anything-goes-bbs') . esc_html((string) $row['checkpoint_phase']) . '<br>' . esc_html__('Pending frames: ', 'anything-goes-bbs') . (int) ($row['checkpoint_pending_frames'] ?? 0) . '<br>';
             if (isset($row['intent_frame_count'])) echo esc_html__('Frames in intent snapshot: ', 'anything-goes-bbs') . (int) $row['intent_frame_count'] . '<br>';
             if (!empty($row['record_corrupt'])) echo '<strong>' . esc_html__('Record is corrupt; it remains blocked.', 'anything-goes-bbs') . '</strong><br>';
@@ -167,17 +258,28 @@ final class CM_FIDO_FBB_Recovery_Admin
     {
         $type = (string) ($row['record_type'] ?? '');
         $choices = [
+            'spool'=>['archive_frame'=>__('Archive this exact unclaimed file on worker restart. No replay.', 'anything-goes-bbs')],
+            'outbound'=>['confirmed_delivered'=>__('Independent evidence confirms remote delivery.', 'anything-goes-bbs'),
+                'retry_authorized'=>__('Verified no remote delivery. Release this attempt for retry.', 'anything-goes-bbs')],
             'claim'=>['confirmed_stored'=>__('Confirm message already stored; keep frame from replay.', 'anything-goes-bbs'), 'retry_authorized'=>__('Authorize a later retry after confirming no storage occurred.', 'anything-goes-bbs')],
             'intent'=>['confirmed_not_sent'=>__('Confirm the send was not accepted; a later retry remains explicit.', 'anything-goes-bbs'), 'do_not_retry'=>__('Keep blocking further sends while the outcome is unknown.', 'anything-goes-bbs')],
+            'restart'=>['checkpoint_discarded'=>__('Retire this retained binary prefix.', 'anything-goes-bbs')],
             'checkpoint'=>['checkpoint_discarded'=>__('Discard this checkpoint after reviewing related claims and BIDs.', 'anything-goes-bbs')],
         ][$type] ?? [];
+        if ($type === 'outbound' && $row['state'] === 'remote_ack') {
+            echo esc_html__('Remote acceptance recorded. Check the WordPress claim before restarting for reconciliation.', 'anything-goes-bbs');
+            return;
+        }
+        if ($type === 'checkpoint' && !empty($row['restart_eligible'])) {
+            $choices['keep_prefix'] = __('Retain binary prefix for a matching B1 or B2 proposal and retire this checkpoint.', 'anything-goes-bbs');
+        }
         if ($type === 'intent' && in_array(($row['resolution'] ?? ''), ['do_not_retry','accepted_by_link_queue'], true)) {
             $choices = ['confirmed_not_sent'=>__('Independent evidence confirms the remote message was not accepted; permit future retry.', 'anything-goes-bbs')];
         }
         if ($choices === []) { echo esc_html__('No resolution is available for this record type.', 'anything-goes-bbs'); return; }
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '"><input type="hidden" name="action" value="cm_fido_fbb_recovery_resolve"><input type="hidden" name="record_id" value="' . esc_attr((string) $row['record_id']) . '"><input type="hidden" name="record_version" value="' . (int) $row['version'] . '">';
         wp_nonce_field('cm_fido_fbb_recovery_resolve');
-        echo '<label>' . esc_html__('Decision', 'anything-goes-bbs') . ' <select required name="resolution">';
+        echo '<label>' . esc_html__('Decision', 'anything-goes-bbs') . ' <select required name="resolution"><option value="">Choose a decision</option>';
         foreach ($choices as $value => $label) echo '<option value="' . esc_attr($value) . '">' . esc_html($label) . '</option>';
         echo '</select></label><br><label>' . esc_html__('Operator note', 'anything-goes-bbs') . '<br><textarea name="resolution_note" rows="2" maxlength="2000" required></textarea></label><br><button class="button button-secondary" type="submit">' . esc_html__('Record resolution', 'anything-goes-bbs') . '</button></form>';
     }

@@ -573,6 +573,35 @@ function cm_fido_axip_atomic_write(string $path, string $bytes): bool
     }
 }
 
+function cm_fido_axip_resources(array $sockets): array
+{
+    $usage = function_exists('getrusage') ? getrusage() : [];
+    $cpu = null;
+    if ($usage) {
+        $cpu = $usage['ru_utime.tv_sec'] + $usage['ru_stime.tv_sec']
+            + ($usage['ru_utime.tv_usec'] + $usage['ru_stime.tv_usec']) / 1e6;
+    }
+    $inodes = [];
+    $drops = null;
+    foreach ($sockets as $entry) {
+        if (isset($entry['raw_socket']) || !is_resource($entry['socket'])) continue;
+        $stat = @fstat($entry['socket']);
+        if (!empty($stat['ino'])) $inodes[$stat['ino']] = true;
+    }
+    foreach (['/proc/net/udp','/proc/net/udp6'] as $path) {
+        $file = @fopen($path,'r');
+        if (!$file) continue;
+        while (($line = fgets($file)) !== false) {
+            $fields = preg_split('/\s+/',trim($line));
+            if (isset($fields[12],$inodes[$fields[9]]) && is_numeric($fields[12])) {
+                $drops = ($drops ?? 0) + (int)$fields[12];
+            }
+        }
+        fclose($file);
+    }
+    return ['cpu_seconds'=>$cpu === null ? null : round($cpu,2),'udp_drops'=>$drops];
+}
+
 function cm_fido_axip_spool(string $spool, array &$spool_usage, array $frame, array $peer, array $remote, string $socket_port): string
 {
     $id = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
@@ -772,7 +801,7 @@ function cm_fido_axip_sweep(string $spool, string $local_call, int $now, int $re
         'empty_fbb_sessions' => CM_FIDO_AX25_FBB_Receiver::cleanupEmptySessions($spool, $now)];
     foreach (glob($spool . '/*.tmp') ?: [] as $path) {
         yield;
-        if (is_link($path) || !is_file($path) || isset($protected[basename($path,'.json')])) continue;
+        if (is_link($path) || !is_file($path) || isset($protected[explode('.',basename($path),2)[0]])) continue;
         $modified = @filemtime($path);
         // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Delete only the eligible, non-symlink temporary spool record.
         if (!is_link($path) && $modified !== false && $now - $modified >= ($retention ?: 3600) && @unlink($path)) {
@@ -781,7 +810,7 @@ function cm_fido_axip_sweep(string $spool, string $local_call, int $now, int $re
     }
     foreach (glob($spool . '/*.processed.json') ?: [] as $path) {
         yield;
-        if (is_link($path) || !is_file($path) || isset($protected[basename($path,'.json')])) continue;
+        if (is_link($path) || !is_file($path) || isset($protected[explode('.',basename($path),2)[0]])) continue;
         $bytes = @file_get_contents($path, false, null, 0, 65537);
         $record = is_string($bytes) ? json_decode($bytes, true) : null;
         $processedAt = is_array($record) ? strtotime((string) ($record['processed_at'] ?? '')) : false;
@@ -792,7 +821,7 @@ function cm_fido_axip_sweep(string $spool, string $local_call, int $now, int $re
     }
     foreach (glob($spool . '/*.json') ?: [] as $path) {
         yield;
-        if (is_link($path) || !is_file($path) || isset($protected[basename($path,'.json')])) continue;
+        if (is_link($path) || !is_file($path) || isset($protected[explode('.',basename($path),2)[0]])) continue;
         if (!preg_match('/^[0-9]{14}-[a-f0-9]{16}\.json$/D', basename($path))
             || is_link($path) || !is_file($path)) {
             continue;
@@ -866,16 +895,23 @@ function cm_fido_axip_run(array $options): int
         $recovery = CM_FIDO_FBB_Recovery_DB::reconcile($spool, static function (string $id) use ($spool, &$spool_usage, $options): bool {
             return cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool']);
         });
+        $recovery['outbound_repaired'] = CM_FIDO_AXIP_Outbound::recover();
         $recovery['unclaimed'] = 0;
-        $claims = CM_FIDO_FBB_Recovery_DB::frameInventory();
+        $claims = CM_FIDO_FBB_Recovery_DB::frameInventory(false);
+        $recovery['archived'] = 0;
         foreach (glob($spool . '/*.json', GLOB_NOSORT) ?: [] as $path) {
             $id = basename($path, '.json');
             if (!preg_match('/^\d{14}-[a-f0-9]{16}$/D', $id) || isset($claims[$id])) continue;
             $row = is_link($path) ? null : json_decode((string) @file_get_contents($path,false,null,0,65537),true);
-            if (empty($row['frame_base64']) || !is_string($row['frame_base64']) || base64_decode($row['frame_base64'],true) === false) {
-                ++$recovery['corrupt'];
-            } elseif (empty($row['processed_at'])) ++$recovery['unclaimed'];
+            $corrupt = empty($row['frame_base64']) || !is_string($row['frame_base64'])
+                || base64_decode($row['frame_base64'],true) === false || !is_int($row['control'] ?? null);
+            if (!$corrupt && (!empty($row['processed_at']) || cm_fido_axip_legacy_record_is_handled($row,$config['nodecall']))) continue;
+            $claims[$id] = true;
+            $peer = is_string($row['peer_callsign'] ?? null) ? $row['peer_callsign'] : 'UNKN';
+            if (CM_FIDO_FBB_Recovery_DB::quarantine($spool,$id,$peer,$corrupt)) ++$recovery['archived'];
+            else ++$recovery[$corrupt ? 'corrupt' : 'unclaimed'];
         }
+        if ($recovery['archived']) $spool_usage = cm_fido_axip_spool_usage($spool);
         unset($row);
         cm_fido_axip_log(['event'=>'axip_recovery_inventory'] + $recovery, $log_path, $options['syslog']);
     }
@@ -1248,8 +1284,12 @@ function cm_fido_axip_run(array $options): int
         },
         [$fbb_receiver, 'onLinkConnected'],
         (string) $config['nodecall'],
-        $queued_retry_backoff
+        $queued_retry_backoff, journal: true
     );
+    $pressure = new CM_FIDO_AXIP_Pressure(fn()=>$link_engine->pendingBytes(),fn()=>$fbb_forwarder->pendingBytes());
+    $link_engine->setPressure($pressure);
+    $fbb_forwarder->setPressure($pressure);
+    $worker_started = time();
     $forwarding_routes = class_exists('CM_FIDO_Packet_Mail_Settings')
         ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
             CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners())
@@ -1341,6 +1381,9 @@ function cm_fido_axip_run(array $options): int
     $mail_for_interval = min(1440, max(0, (int) ($packet_config['beacon_mail_interval'] ?? 10))) * 60;
     $next_mail_for = time();
     $nts_alert_cursor = 0;
+    $maintenance = null;
+    $recipients = null;
+    $maintenance_errors = 0;
     $next_nodes_poll_reply = 0;
     $terminate = false;
     if (!$options['once'] && function_exists('pcntl_async_signals') && function_exists('pcntl_signal')) {
@@ -1353,6 +1396,10 @@ function cm_fido_axip_run(array $options): int
     $selection = $fbb_service ? new CM_FIDO_AXIP_Selection($wp_root, (string) $options['server_name']) : null;
     $refresh = new CM_FIDO_AXIP_Refresh([PHP_BINARY, __DIR__ . '/cm-fido-axip-refresh.php',
         $wp_root, (string) $options['server_name'], $batch_queue_lookup ? '1' : '0', $spool]);
+    $publisher = $fbb_service ? new CM_FIDO_AXIP_Refresh([PHP_BINARY,__DIR__.'/cm-fido-axip-refresh.php',
+        $wp_root,(string)$options['server_name'],'status','-'],publisher:true) : null;
+    $action_waiting = false;
+    $publisher_errors = 0;
     $config_state = 'applied';
     $queue_snapshot = null;
     $draining = $pending = [];
@@ -1583,7 +1630,7 @@ function cm_fido_axip_run(array $options): int
                                 cm_fido_axip_fail('Forwarding partner already has an active conversation.');
                             }
                             $map = $peers[$callsign];
-                            $open_forwarding = static function () use ($callsign, $source_call, $frame, $route, $spool, &$spool_usage, $map, $remote_address, $remote_port, $listener, $options, $log_link_event, $fbb_service): CM_FIDO_AXIP_Inbound_FBB {
+                            $open_forwarding = static function () use ($callsign, $source_call, $frame, $route, $spool, &$spool_usage, $map, $remote_address, $remote_port, $listener, $options, $log_link_event, $fbb_service, $pressure): CM_FIDO_AXIP_Inbound_FBB {
                                 return new CM_FIDO_AXIP_Inbound_FBB(
                                     $callsign, (string) $frame['destination'], $route, $spool,
                                     static function (array $incoming) use ($spool, &$spool_usage, $map, $remote_address, $remote_port, $listener): string {
@@ -1595,7 +1642,7 @@ function cm_fido_axip_run(array $options): int
                                         }
                                     },
                                     $log_link_event,
-                                    $source_call, 'inbound-application:', $fbb_service
+                                    $source_call, 'inbound-application:', $fbb_service, $pressure
                                 );
                             };
                         }
@@ -1835,7 +1882,7 @@ function cm_fido_axip_run(array $options): int
                         ? $source_call : '';
                     $open_mailbox = static function (string $destination, string $source) use (
                         $callsign, $terminal_bridge, $fbb_forwarder, $fbb_receiver, $application_logins,
-                        $forwarding_routes, $spool, &$spool_usage, $options, $log_link_event, $packet_config, $config, $fbb_service
+                        $forwarding_routes, $spool, &$spool_usage, $options, $log_link_event, $packet_config, $config, $fbb_service, $pressure
                     ): ?CM_FIDO_AXIP_Inbound_FBB {
                         $direct = $application_logins[$packet_config['bbs_appl_call'] ?? ''] ?? null;
                         if (($terminal_bridge !== null && isset($terminal_bridge->reservedPeers()[$callsign]))
@@ -1857,7 +1904,7 @@ function cm_fido_axip_run(array $options): int
                                 }
                             },
                             static fn(array $event) => $log_link_event($event + ['transport' => 'netrom']),
-                            $source, 'inbound-netrom:', $fbb_service
+                            $source, 'inbound-netrom:', $fbb_service, $pressure
                         );
                     };
                     $on_netrom = static function (string $peer_call, string $information) use (
@@ -1956,14 +2003,20 @@ function cm_fido_axip_run(array $options): int
 
         $now = time();
         $monotonic_now = microtime(true);
+        $published = $publisher?->tick($tick_start/1e9);
+        if (isset($published['error'])) ++$publisher_errors;
+        if (!empty($published['requested'])) $action_waiting = true;
         $snapshot = $options['once'] ? null : $refresh->tick($tick_start / 1e9);
         if ($snapshot !== null) {
             $prior_state = $config_state;
-            $draining = [];
             if (isset($snapshot['error'])) {
+                $recipients = null;
                 $config_state = $snapshot['error'];
                 $queue_snapshot = null;
             } else {
+                $draining = [];
+                $recipients = $snapshot['recipients'] ?? null;
+                $reader_ms = $snapshot['reader_ms'] ?? 0;
                 $pending = $snapshot['pending'];
                 $space = $snapshot['space'];
                 $reserved = $fbb_forwarder->activePeers() + $netrom_inbound->peers()
@@ -2020,6 +2073,7 @@ function cm_fido_axip_run(array $options): int
             }
             if ($prior_state !== $config_state) $log_link_event(['event'=>'axip_configuration','state'=>$config_state]);
             if (in_array($config_state, ['restart_ready','disabled'], true)) {
+                $publisher?->close();
                 $restart_requested = $config_state === 'restart_ready';
                 $status = (array) get_option('cm_fido_packet_forwarding_status', []);
                 $status['axip']['configuration'] = $config_state;
@@ -2109,15 +2163,23 @@ function cm_fido_axip_run(array $options): int
             $transit->tick($route_engine, $link_engine, $transit_peers, $busy, $scheduled_peers, $send_link_frame);
         }
         if ($now - $last_forwarding_status >= 10) {
-            update_option('cm_fido_packet_forwarding_status', [
+            $stations = [];
+            foreach ($peer_calls as $call) {
+                $stations[$call] = $link_engine->diagnostics($call) + $fbb_forwarder->diagnostics($call);
+                $stations[$call]['suspended'] = isset($stopped_maps[$call]);
+            }
+            $health = [
                 'published_at' => $now,
-                'axip'=>['configuration'=>$config_state,'transfers'=>$transfers,'selection_errors'=>$selection?->errors() ?? 0,'spool'=>$spool_usage,'free_bytes'=>$space,
+                'axip'=>cm_fido_axip_resources($sockets) + ['stations'=>$stations,'uptime'=>$now-$worker_started,'memory'=>memory_get_usage(true),
+                    'maintenance_errors'=>$maintenance_errors,'publisher_errors'=>$publisher_errors,'reader_ms'=>$reader_ms ?? null,'pressure'=>$pressure->refused(),'version'=>CM_FIDO_VERSION,'configuration'=>$config_state,'transfers'=>$transfers,'selection_errors'=>$selection?->errors() ?? 0,'spool'=>$spool_usage,'free_bytes'=>$space,
                     'storage_errors'=>$storage_errors,'loop_peak_ms'=>$loop_peak,'dns'=>$resolver->health($peers),
                     'receiver'=>$fbb_service?->health(),'pending'=>$pending,'recovery'=>$recovery],
                 'history' => $forwarding_history,
                 'diagnostics' => $forwarding_diagnostics,
                 'partners' => $fbb_forwarder->partnerStatus($forwarding_routes, $peer_calls, $link_engine, $fbb_receiver, $now),
-            ], false);
+            ];
+            if (!$publisher) update_option('cm_fido_packet_forwarding_status',$health,false);
+            elseif (!$publisher->publish($health)) ++$publisher_errors;
             $last_forwarding_status = $now;
         }
         if ($nodes_pacer !== null) {
@@ -2180,7 +2242,8 @@ function cm_fido_axip_run(array $options): int
             }
         }
         if ($now - $last_snapshot >= 2) {
-            $request = CM_FIDO_Packet_Sysop::pendingNodeAction();
+            $request = !$publisher || $action_waiting ? CM_FIDO_Packet_Sysop::pendingNodeAction() : null;
+            $action_waiting = false;
             if (is_array($request)) {
                 $actor = (int) ($request['user'] ?? 0);
                 $action = (string) ($request['action'] ?? '');
@@ -2211,7 +2274,8 @@ function cm_fido_axip_run(array $options): int
                                     $busy[(string) $call] = true;
                                 }
                             }
-                            if ($busy || $fbb_service?->busy() || $now - (int) $request['time'] < 2) {
+                            if ($busy || $fbb_service?->busy() || $transit?->busy() || $tcp->hasPendingOutput()
+                                || $interactive_login->busy() || $terminal_bridge?->reservedPeers() || $now - (int) $request['time'] < 2) {
                                 // Leave the one-shot request queued until idle or expiry.
                                 $request = null;
                             } elseif (CM_FIDO_Packet_Sysop::beginAxipRestart($request, $now)) {
@@ -2222,7 +2286,20 @@ function cm_fido_axip_run(array $options): int
                                 $result = 'Could not save restart status. The worker was left running.';
                             }
                         }
-                    } elseif ($action === 'reset') {
+                    } elseif ($action === 'refresh_dns' && isset($peers[$peer])) {
+                        $failed = $resolver->schedule($peers,microtime(true),[$peer=>true]);
+                        $result = $failed ? 'Resolver unavailable.' : "DNS refresh requested for $peer.";
+                    } elseif ($action === 'recycle_receiver' && isset($peers[$peer])) {
+                        $result = $fbb_service?->recycleIdle($peer) ? 'Idle receiver retiring.' : 'Receiver busy or unavailable.';
+                    } elseif ($action === 'connect_idle' && isset($peers[$peer])) {
+                        $result = !$port_stopped && !isset($stopped_maps[$peer]) && !isset($draining[$peer])
+                            && !isset($unavailable_tcp[$peer]) && !isset($terminal_bridge?->reservedPeers()[$peer])
+                            && !isset($fbb_forwarder->autoConnectReservations()[$peer]) && !$fbb_receiver->hasActiveConversation($peer)
+                            && !isset($fbb_forwarder->activePeers()[$peer]) && !$link_engine->isConnected($peer)
+                            && !$link_engine->isDisconnecting($peer) && !$link_engine->isConnecting($peer)
+                            && $link_engine->connectPeer($peer,$send_link_frame,$log_link_event)
+                            ? "Connect requested for $peer." : 'MAP unavailable or busy.';
+                    } elseif ($action === 'reset' || $action === 'disconnect_idle') {
                         $busy = $fbb_forwarder->activePeers() + $netrom_inbound->peers() + $unavailable_tcp;
                         if ($terminal_bridge !== null) {
                             $busy += $terminal_bridge->reservedPeers();
@@ -2233,6 +2310,8 @@ function cm_fido_axip_run(array $options): int
                         $reset = 0;
                         $skipped = 0;
                         foreach ($peer_calls as $call) {
+                            if ($action === 'disconnect_idle' && ($call !== $peer || $interactive_login->busy()
+                                || $transit?->busy() || isset($chat_maps[$call]))) continue;
                             if (!$link_engine->isConnected($call)) {
                                 continue;
                             }
@@ -2393,12 +2472,12 @@ function cm_fido_axip_run(array $options): int
             $spool_usage = cm_fido_axip_spool_usage($spool);
             $last_spool_cleanup = $now;
         }
-        if (!$port_stopped && !empty($packet_config['beacon_mail_port1']) && $mail_for_interval > 0 && $now >= $next_mail_for) {
+        if ((!$fbb_service || is_array($recipients)) && !$port_stopped && !empty($packet_config['beacon_mail_port1']) && $mail_for_interval > 0 && $now >= $next_mail_for) {
             $next_mail_for = $now + $mail_for_interval;
             $targets = array_filter(array_diff_key($peers, $stopped_maps), static fn(array $map): bool => !empty($map['broadcast']));
             $sent = 0;
             if ($targets) {
-                foreach (CM_FIDO_Mail_For::frames((string) $config['nodecall'], CM_FIDO_Mail_For::pendingRecipients()) as $frame) {
+                foreach (CM_FIDO_Mail_For::frames((string) $config['nodecall'], $recipients ?? CM_FIDO_Mail_For::pendingRecipients()) as $frame) {
                     $datagram = $frame . pack('v', (~cm_fido_axip_crc($frame)) & 0xffff);
                     foreach (array_keys($targets) as $peer) {
                         $sent += (int) $send_link_frame((string) $peer, $datagram);
@@ -2423,10 +2502,25 @@ function cm_fido_axip_run(array $options): int
                 $log_link_event(['event' => 'packet_aprs_mail_notice_sent', 'port' => 1]);
             }
         }
+        $batch = $maintenance?->tick($tick_start/1e9);
+        if ($batch !== null) {
+            $maintenance = null;
+            if (!is_int($batch['cursor'] ?? null) || !is_array($batch['alerts'] ?? null)) {
+                ++$maintenance_errors;
+            } else {
+                $nts_alert_cursor = $batch['cursor'];
+                foreach ($batch['alerts'] as $alert) $log_link_event($alert);
+            }
+        }
         $tick = intdiv($now, 10);
         if ($tick > $last_maintenance_tick) {
             $last_maintenance_tick = $tick;
-            CM_FIDO_Packet_NTS_Operations::alertBatch($nts_alert_cursor, $now, $log_link_event);
+            if (!$fbb_service) {
+                CM_FIDO_Packet_NTS_Operations::alertBatch($nts_alert_cursor, $now, $log_link_event);
+            } elseif (!$maintenance) {
+                $maintenance = new CM_FIDO_AXIP_Refresh([PHP_BINARY,__DIR__.'/cm-fido-axip-refresh.php',
+                    $wp_root,(string)$options['server_name'],'maintenance',(string)$nts_alert_cursor],true);
+            }
             foreach ($peers as $callsign => &$peer) {
                 if ($port_stopped || isset($stopped_maps[$callsign]) || $peer['keepalive'] < 1 || $peer['endpoint'] === null || $now - $peer['last_keepalive'] < $peer['keepalive']) {
                     continue;
@@ -2456,7 +2550,9 @@ function cm_fido_axip_run(array $options): int
         }
     }
 
+    $maintenance?->close();
     $selection?->close();
+    $publisher?->close();
     $refresh->close();
     $fbb_service?->shutdown();
     $route_engine->expire();

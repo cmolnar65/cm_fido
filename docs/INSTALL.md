@@ -1761,3 +1761,15 @@ Use a secret of at least 16 characters, not the example value. Do not commit or 
 Use `PORTS`, `MON 8`, `JS8 CONSOLE 8`, `TRACK`, and sysop `RIG STATUS`, `FREQ`, `BAND`, `OFFSET`, `SPEED` (Normal/Fast/Slow), `HALT` and `RIG RESUME`, substituting the configured logical port. JS8Modem API v1 has no native TUNE, FILTER, FREE text or group subscription controls. HALT requests cancellation of the correlated BBS request and holds BBS TX. After connection loss during a request, eligible interruption holds can recover automatically as described above when the modem supports TX.GET_STATUS. Otherwise reconcile or cancel the request and verify the modem before manual resume. A terminal event or absent request does not prove delivery. No automatic retransmission occurs.
 
 For JS8Modem, `SPEED NORMAL` (A/0), `SPEED FAST` (B/1) and `SPEED SLOW` (E/4) set the BBS transmit speed only. All three supported receive modes (Normal/A, Fast/B and Slow/E) remain enabled concurrently, independent of the selected TX speed. `SPEED` and `RIG STATUS` show the selected TX speed and confirmed RX modes. The BBS starts with Normal TX on each worker start, retains the per-port selection across API reconnects, and sends the selected mode in each `TX.SEND`; a speed change does not retune the receive decoder or alter an already queued transmission. After authentication, the adapter enables all supported receive modes if needed and verifies the modem readback before becoming ready. If later status reports a restricted mask, the connection is closed and the receive modes restored on reconnect; existing uncertainty/hold protections still apply. No upstream code or dependency change is required.
+
+### Port 1 application queue limits
+
+The PHP worker admits whole writes before fragmentation. By default it allows
+2 MiB per station and 16 MiB across direct and NET/ROM forwarding queues.
+Set `CM_FIDO_AXIP_PEER_BYTES` (4096–16777216),
+`CM_FIDO_AXIP_TOTAL_BYTES` (at least the peer limit, up to 67108864) and
+`CM_FIDO_AXIP_LOW_PERCENT` (10–95, default 60) in the service environment to
+change these limits. Allow space for encoded messages and frame overhead.
+A write larger than the peer limit cannot be queued. Existing separate child,
+terminal, TCP and transport control limits still apply. These limits cover
+queued bytes, excluding PHP object overhead and in-flight frames.

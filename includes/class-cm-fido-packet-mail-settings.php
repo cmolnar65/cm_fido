@@ -568,7 +568,7 @@ final class CM_FIDO_Packet_Mail_Settings
             'interval' => 3600, 'request_reverse' => 0, 'reverse_interval' => 2400,
             'send_new_without_poll' => 1, 'netrom_mailbox' => 0, 'fbb_blocked' => 1, 'max_block' => 1000,
             'personal_only' => 0, 'bulletins_by_distribution' => 0, 'forward_received_bulletins' => 0, 'forward_nts' => 0, 'nts_pickup_only' => 0, 'delivery_retention_days' => '', 'allow_binary' => 1, 'use_b1' => 1, 'use_b2' => 1,
-            'ctrl_z' => 0, 'incoming_timeout' => 120, 'wp_send' => 0, 'wp_destination' => '', 'wp_callsigns' => '',
+            'ctrl_z' => 0, 'incoming_timeout' => 120, 'prompt_timeout'=>0, 'reverse_timeout'=>0, 'retry_cooldown'=>300, 'wp_send' => 0, 'wp_destination' => '', 'wp_callsigns' => '',
         ];
     }
 
@@ -603,6 +603,9 @@ final class CM_FIDO_Packet_Mail_Settings
             'interval' => [__('Forwarding interval (seconds)', 'anything-goes-bbs'), 60, 604800],
             'reverse_interval' => [__('Request reverse interval (seconds)', 'anything-goes-bbs'), 60, 604800],
             'max_block' => [__('FBB maximum block size', 'anything-goes-bbs'), 1, 65535],
+            'prompt_timeout' => [__('Mailbox prompt timeout in seconds (0 inherits incoming timeout)', 'anything-goes-bbs'), 0, 3600],
+            'reverse_timeout' => [__('Reverse timeout in seconds (0 inherits incoming timeout)', 'anything-goes-bbs'), 0, 3600],
+            'retry_cooldown' => [__('Connection retry cooldown in seconds', 'anything-goes-bbs'), 30, 86400],
             'incoming_timeout' => [__('Incoming connect timeout (seconds)', 'anything-goes-bbs'), 1, 3600],
         ] as $key => [$label, $min, $max]) {
             printf('<tr><th scope="row"><label for="cm-fido-forward-%1$s-%2$s">%3$s</label></th><td><input class="small-text" type="number" min="%4$d" max="%5$d" id="cm-fido-forward-%1$s-%2$s" name="%6$s[%2$s]" value="%7$d" /></td></tr>', esc_attr($id_key), esc_attr($key), esc_html($label), (int) $min, (int) $max, esc_attr($base), (int) $row[$key]);
@@ -661,7 +664,7 @@ final class CM_FIDO_Packet_Mail_Settings
             $valid_times[] = $window;
         }
         $clean['times'] = implode("\n", $valid_times ?: ['0100-2359']);
-        foreach (['interval' => [60,604800], 'reverse_interval' => [60,604800], 'max_block' => [1,65535], 'incoming_timeout' => [1,3600]] as $field => $limits) {
+        foreach (['interval' => [60,604800], 'reverse_interval' => [60,604800], 'max_block' => [1,65535], 'prompt_timeout'=>[0,3600], 'reverse_timeout'=>[0,3600], 'retry_cooldown'=>[30,86400], 'incoming_timeout' => [1,3600]] as $field => $limits) {
             $value = self::bounded_integer($submitted[$field] ?? null, $limits[0], $limits[1]);
             if ($value !== null) { $clean[$field] = $value; }
         }

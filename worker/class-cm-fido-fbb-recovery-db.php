@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
 require_once __DIR__ . '/class-cm-fido-fbb-ipc-codec.php';
+require_once __DIR__ . '/class-cm-fido-axip-outbound.php';
 
 /**
  * PHP 8.0-compatible durable FBB recovery records backed by WordPress's DB.
@@ -199,11 +200,46 @@ final class CM_FIDO_FBB_Recovery_DB
         return hash('sha256', json_encode($record, JSON_THROW_ON_ERROR));
     }
 
-    public static function frameInventory(): array
+    /** Log orphan application data for review. An approved discard archives the
+     * exact bytes privately at next startup. The web process never edits the spool.
+     */
+    public static function quarantine(string $spool, string $id, string $peer, bool $corrupt): bool
+    {
+        self::validateFrameId($id);
+        $peer = strtoupper($peer);
+        if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D',$peer)) $peer = 'UNKN';
+        $path = "$spool/$id.json";
+        if (is_link($path) || !is_file($path) || filesize($path)>65536) return false;
+        $digest = @hash_file('sha256',$path);
+        if (!$digest) return false;
+        $key = hash('sha256',"spool:$spool:$id:$digest");
+        $row = self::get($key);
+        if (!$row) {
+            self::insert($key,'spool',$peer,'',0,$id,$corrupt ? 'corrupt' : 'unclaimed',$digest);
+            return false;
+        }
+        if ($row['resolution'] !== 'archive_frame' || $row['peer'] !== $peer || $row['payload'] !== $digest
+            || !self::acquireMaintenance($peer)) return false;
+        try {
+            $claim = self::get(hash('sha256','claim:'.$id));
+            $checkpoint = self::loadCheckpoint($peer,true);
+            if (($claim && $claim['state'] !== 'resolved') || !self::canStartReceiver($peer)
+                || in_array($id,(array)($checkpoint['pending_queue_ids'] ?? []),true)) return false;
+            $archive = "$spool/.quarantine";
+            if (is_link($archive) || (!is_dir($archive) && !@mkdir($archive,0700))
+                || (fileperms($archive) & 0077) || file_exists("$archive/$id.json") || is_link("$archive/$id.json")
+                || is_link($path) || @hash_file('sha256',$path) !== $digest || !self::ownerIsHeld($peer)) return false;
+            return @rename($path,"$archive/$id.json");
+        } finally {
+            self::releaseOwner($peer);
+        }
+    }
+
+    public static function frameInventory(bool $includeSpool = true): array
     {
         global $wpdb;
         $ids = $wpdb->get_col($wpdb->prepare(
-            "SELECT frame_id FROM %i WHERE record_type='claim' AND state='claimed' LIMIT 10000", self::table()));
+            "SELECT frame_id FROM %i WHERE (record_type='claim' AND state='claimed') OR (%d=1 AND record_type='spool')", self::table(),(int)$includeSpool));
         if ($wpdb->last_error !== '') throw new RuntimeException('Cannot list pending frames.');
         return array_fill_keys($ids, true);
     }
@@ -215,7 +251,7 @@ final class CM_FIDO_FBB_Recovery_DB
         global $wpdb;
         $table = self::table();
         $summary = ['bids_repaired'=>0,'claims_repaired'=>0,'review'=>0,'corrupt'=>0];
-        foreach (self::listReceivingBids(200) as $bid) {
+        foreach (self::listReceivingBids(0) as $bid) {
             $peer = (string) $bid['source_map_peer'];
             if ($peer === '') continue;
             try {
@@ -225,7 +261,7 @@ final class CM_FIDO_FBB_Recovery_DB
         }
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT peer,owner_session,frame_id,payload,resolution FROM %i WHERE record_type='claim' AND state='claimed'
-             ORDER BY (resolution='cleanup_ready') DESC,updated_at LIMIT 10000", $table), ARRAY_A);
+             ORDER BY (resolution='cleanup_ready') DESC,updated_at", $table), ARRAY_A);
         if ($wpdb->last_error !== '' || !is_array($rows)) throw new RuntimeException('Recovery inventory unavailable.');
         foreach ($rows as $row) {
             $peer = $row['peer'];
@@ -290,7 +326,7 @@ final class CM_FIDO_FBB_Recovery_DB
         if (is_array($row) && $row['record_type'] === 'claim' && $row['peer'] === $peer
             && $row['owner_session'] === $session && $row['frame_id'] === $frameId && $row['state'] === 'claimed') return true;
         if (is_array($row) && $row['record_type'] === 'claim' && $row['frame_id'] === $frameId
-            && $row['state'] === 'resolved' && $row['resolution'] === 'retry_authorized') {
+            && $row['peer'] === $peer && $row['state'] === 'resolved' && $row['resolution'] === 'retry_authorized') {
             global $wpdb;
             $table = self::table();
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Consume only an explicit sysop retry authorization.
@@ -391,6 +427,43 @@ final class CM_FIDO_FBB_Recovery_DB
         return $value;
     }
 
+    /** Operator-approved restart is tied to this peer and exact compressed proposal. */
+    public static function restartPrefix(string $peer, string $key, bool $consume = false): string
+    {
+        global $wpdb;
+        if (!self::ownerIsHeld($peer)) throw new RuntimeException('Lost FBB restart owner.');
+        $id = hash('sha256','restart:' . $peer);
+        $row = self::get($id);
+        if (!$row || $row['record_type'] !== 'restart' || $row['peer'] !== $peer || $row['state'] !== 'available'
+            || strtotime($row['updated_at'].' UTC') < time()-172800) return '';
+        $data = json_decode($row['payload'],true);
+        if (($data['key'] ?? null) !== $key || !is_string($data['bytes'] ?? null)) return '';
+        $bytes = base64_decode($data['bytes'],true);
+        if ($bytes === false || hash('sha256',$bytes) !== ($data['digest'] ?? null)) return '';
+        if ($consume && $wpdb->delete(self::table(),['record_id'=>$id,'version'=>$row['version']]) !== 1) {
+            throw new RuntimeException('Cannot retire restart prefix.');
+        }
+        return $bytes;
+    }
+
+    private static function preservePrefix(array $row): bool
+    {
+        global $wpdb;
+        $state = json_decode($row['payload'],true);
+        $proposal = $state['current_proposal'] ?? [];
+        if (($state['peer'] ?? null) !== $row['peer'] || empty($state['receiving']) || empty($proposal['b1_crc'])
+            || empty($proposal['bid_key']) || !is_string($state['binary_payload_base64'] ?? null)) return false;
+        $bytes = base64_decode($state['binary_payload_base64'],true);
+        if (!$bytes || strlen($bytes)<6 || strlen($bytes)>999999
+            || (isset($proposal['compressed_size']) && strlen($bytes)>$proposal['compressed_size']+6)) return false;
+        unset($proposal['restart_offset']);
+        $payload = json_encode(['key'=>hash('sha256',serialize($proposal)), 'bytes'=>base64_encode($bytes),
+            'digest'=>hash('sha256',$bytes)], JSON_THROW_ON_ERROR);
+        $id = hash('sha256','restart:'.$row['peer']);
+        if ($wpdb->delete(self::table(),['record_id'=>$id,'state'=>'resolved']) === false) return false;
+        return self::insert($id,'restart',$row['peer'],'',0,'','available',$payload);
+    }
+
     public static function listPeer(string $peer): array
     {
         self::ready();
@@ -403,7 +476,7 @@ final class CM_FIDO_FBB_Recovery_DB
         return self::summarizeRows(is_array($rows) ? $rows : []);
     }
 
-    public static function listRecent(int $limit = 200): array
+    public static function listRecent(int $limit = 200, int $offset = 0, string $peer = '', string $bid = '', bool $pending = false): array
     {
         self::ready();
         global $wpdb;
@@ -411,7 +484,11 @@ final class CM_FIDO_FBB_Recovery_DB
         $limit = max(1, min(500, $limit));
         // Do not return checkpoint contents or message bytes to the admin renderer.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Sysop recovery view.
-        $rows = $wpdb->get_results($wpdb->prepare('SELECT record_id,record_type,peer,owner_session,sequence_no,frame_id,state,payload,version,resolution,resolution_note,resolved_by,created_at,updated_at FROM %i ORDER BY (state IN (\'claimed\',\'uncertain\') OR resolution=\'do_not_retry\') DESC,updated_at DESC LIMIT %d', $table, $limit), ARRAY_A);
+        $rows = $wpdb->get_results($wpdb->prepare('SELECT record_id,record_type,peer,owner_session,sequence_no,frame_id,state,payload,version,resolution,resolution_note,resolved_by,created_at,updated_at FROM %i
+            WHERE (%s=\'\' OR peer=%s) AND (%s=\'\' OR frame_id=%s OR (record_type=\'bid\' AND payload LIKE %s))
+            AND (%d=0 OR state IN (\'claimed\',\'uncertain\',\'offered\',\'payload\',\'queued\',\'link_ack\',\'remote_ack\',\'corrupt\',\'unclaimed\') OR resolution=\'do_not_retry\')
+            ORDER BY (state IN (\'claimed\',\'uncertain\') OR resolution=\'do_not_retry\') DESC,updated_at DESC,record_id LIMIT %d OFFSET %d', $table,
+            $peer,$peer,$bid,$bid,'%' . $wpdb->esc_like('"bid":"' . $bid . '"') . '%',(int)$pending,$limit,max(0,$offset)), ARRAY_A);
         if ($wpdb->last_error !== '') throw new RuntimeException('Cannot read FBB recovery records.');
         return self::summarizeRows(is_array($rows) ? $rows : []);
     }
@@ -427,6 +504,8 @@ final class CM_FIDO_FBB_Recovery_DB
                 else {
                     $row['checkpoint_phase'] = (string) ($checkpoint['phase'] ?? 'unknown');
                     $row['checkpoint_active'] = !empty($checkpoint['active']);
+                    $row['restart_eligible'] = !empty($checkpoint['receiving']) && !empty($checkpoint['current_proposal']['b1_crc'])
+                        && !empty($checkpoint['binary_payload_base64']);
                     $row['checkpoint_receiving'] = !empty($checkpoint['receiving']);
                     $row['checkpoint_pending_frames'] = count((array) ($checkpoint['pending_queue_ids'] ?? []));
                 }
@@ -445,14 +524,16 @@ final class CM_FIDO_FBB_Recovery_DB
         return $rows;
     }
 
-    public static function listReceivingBids(int $limit = 200): array
+    public static function listReceivingBids(int $limit = 200, int $offset = 0, string $peer = '', string $bid = ''): array
     {
         self::ready();
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::bids_table();
-        $limit = max(1, min(500, $limit));
+        $limit = $limit === 0 ? PHP_INT_MAX : max(1, min(500, $limit));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Sysop review of retained BID reservations.
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT bid_key,message_type,storage_type,storage_id,source_map_peer,source_bbs,received_at,updated_at FROM %i WHERE state='receiving' ORDER BY received_at ASC LIMIT %d", $table, $limit), ARRAY_A);
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT bid_key,message_type,storage_type,storage_id,source_map_peer,source_bbs,received_at,updated_at FROM %i WHERE state='receiving'
+            AND (%s='' OR source_map_peer=%s) AND (%s='' OR bid_key=%s)
+            ORDER BY received_at,bid_key LIMIT %d OFFSET %d", $table,$peer,$peer,$bid,$bid,$limit,max(0,$offset)), ARRAY_A);
         if ($wpdb->last_error !== '') throw new RuntimeException('Cannot read pending FBB BIDs.');
         return is_array($rows) ? $rows : [];
     }
@@ -506,7 +587,7 @@ final class CM_FIDO_FBB_Recovery_DB
                 if ($wpdb->last_error !== '') return false;
                 if (is_array($storage)) { $stored = ['type'=>$item['type'],'id'=>(int) $storage['id']]; break; }
             }
-            if ($userId === 0 && !self::ownerIsHeld($peer)) return false;
+            if (!self::ownerIsHeld($peer)) return false;
             if ($decision === 'confirm_existing_storage' && $stored === null) return false;
             if ($decision === 'authorize_retry' && $stored !== null) return false;
 
@@ -547,17 +628,22 @@ final class CM_FIDO_FBB_Recovery_DB
     {
         self::ready();
         if (!preg_match('/\A[a-f0-9]{64}\z/D', $recordId) || $expectedVersion < 1 || $userId < 1
-            || !in_array($resolution, ['confirmed_stored','confirmed_not_sent','retry_authorized','checkpoint_discarded'], true)
+            || !in_array($resolution, ['confirmed_stored','confirmed_not_sent','retry_authorized','checkpoint_discarded','do_not_retry','confirmed_delivered','archive_frame','keep_prefix'], true)
             || trim($note) === '' || strlen($note) > 2000) throw new InvalidArgumentException('Invalid FBB operator resolution.');
         global $wpdb;
         $row = self::get($recordId);
         if (!is_array($row) || (int) $row['version'] !== $expectedVersion) return false;
+        $note = trim(sanitize_textarea_field($note));
+        if ($note === '') return false;
+        if ($row['record_type'] === 'outbound') {
+            return CM_FIDO_AXIP_Outbound::review($row,$resolution,$note,$userId);
+        }
         $isUnknownSendHold = $row['record_type'] === 'intent' && $row['state'] === 'resolved'
             && in_array($row['resolution'], ['do_not_retry','accepted_by_link_queue'], true);
-        if ($row['state'] === 'resolved' && !$isUnknownSendHold) return false;
+        if ($row['state'] === 'resolved' && (!$isUnknownSendHold || $resolution !== 'confirmed_not_sent')) return false;
         if (!self::acquireMaintenance((string) $row['peer'])) return false;
         try {
-            $allowed = ['claim'=>['confirmed_stored','retry_authorized'], 'intent'=>['confirmed_not_sent','do_not_retry'], 'checkpoint'=>['checkpoint_discarded']];
+            $allowed = ['restart'=>['checkpoint_discarded'], 'spool'=>['archive_frame'], 'claim'=>['confirmed_stored','retry_authorized'], 'intent'=>['confirmed_not_sent','do_not_retry'], 'checkpoint'=>['checkpoint_discarded','keep_prefix']];
             if (!in_array($resolution, $allowed[$row['record_type']] ?? [], true)) return false;
             if ($row['record_type'] === 'claim') {
                 $bidTable = CM_FIDO_Packet_Bulletins::bids_table();
@@ -565,18 +651,14 @@ final class CM_FIDO_FBB_Recovery_DB
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Gate frame resolution behind BID review.
                 $pendingBid = $wpdb->get_var($wpdb->prepare("SELECT bid_key FROM %i WHERE source_map_peer=%s AND state='receiving' LIMIT 1", $bidTable, $row['peer']));
                 if ($wpdb->last_error !== '' || $pendingBid !== null) return false;
-                // A claim associated with an uncertain send remains gated until
-                // the corresponding intent has an explicit operator outcome.
-                $table = self::table();
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check unresolved intent records before claim resolution.
-                $intents = $wpdb->get_results($wpdb->prepare("SELECT payload FROM %i WHERE peer=%s AND record_type='intent' AND state='uncertain'", $table, $row['peer']), ARRAY_A);
-                if ($wpdb->last_error !== '') return false;
-                foreach ((array) $intents as $intent) {
-                    $ids = json_decode((string) ($intent['payload'] ?? ''), true);
-                    if (is_array($ids) && in_array((string) $row['frame_id'], $ids, true)) return false;
-                }
             }
-            if ($row['record_type'] === 'checkpoint') {
+            if (in_array($row['record_type'], ['claim','checkpoint','spool'], true)) {
+                $blocked = $wpdb->get_var($wpdb->prepare(
+                    "SELECT 1 FROM %i WHERE peer=%s AND record_type='intent' AND (state='uncertain' OR resolution='do_not_retry') LIMIT 1",
+                    self::table(), $row['peer']));
+                if ($wpdb->last_error !== '' || $blocked !== null) return false;
+            }
+            if (in_array($row['record_type'],['checkpoint','restart'],true)) {
                 $bidTable = CM_FIDO_Packet_Bulletins::bids_table();
                 $claimTable = self::table();
                 // A checkpoint may be discarded only after both related durable ledgers are reconciled.
@@ -587,19 +669,27 @@ final class CM_FIDO_FBB_Recovery_DB
                 $pendingClaim = $wpdb->get_var($wpdb->prepare("SELECT record_id FROM %i WHERE peer=%s AND record_type='claim' AND state='claimed' LIMIT 1", $claimTable, $row['peer']));
                 if ($wpdb->last_error !== '' || $pendingClaim !== null) return false;
             }
-            if ($row['record_type'] === 'intent' && $resolution === 'confirmed_not_sent') {
-                $ids = json_decode((string) $row['payload'], true);
+            if ($row['record_type'] === 'intent') {
+                $ids = json_decode((string) $row['payload']);
                 if (!is_array($ids) || array_values($ids) !== $ids) return false;
                 foreach ($ids as $id) if (!is_string($id) || !preg_match('/\A[0-9]{14}-[a-f0-9]{16}\z/D', $id)) return false;
             }
             $table = self::table();
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Explicit sysop resolution with optimistic version check.
+            if (!self::ownerIsHeld($row['peer']) || $wpdb->query('START TRANSACTION') === false) return false;
+            $started = true;
             $resolved = $wpdb->query($wpdb->prepare("UPDATE %i SET state='resolved',resolution=%s,resolution_note=%s,resolved_by=%d,version=version+1,updated_at=UTC_TIMESTAMP() WHERE record_id=%s AND version=%d AND (state<>'resolved' OR resolution IN ('do_not_retry','accepted_by_link_queue'))", $table, $resolution, sanitize_textarea_field($note), $userId, $recordId, $expectedVersion)) === 1;
-            if ($resolved && $row['record_type'] === 'claim' && $resolution === 'retry_authorized') {
-                // The spool record remains untouched; the worker may re-stage it after this explicit decision.
-            }
-            return $resolved;
+            if ($resolved && $resolution === 'keep_prefix' && !self::preservePrefix($row)) return false;
+            if (!$resolved || !self::ownerIsHeld($row['peer'])) return false;
+            $audit = array_intersect_key($row, array_flip(['peer','owner_session','sequence_no','frame_id']));
+            if ($wpdb->insert($table, $audit + [
+                'record_id'=>hash('sha256', "audit:$recordId:$expectedVersion"), 'record_type'=>'audit',
+                'state'=>'resolved','payload'=>$recordId,'resolution'=>$resolution,'resolution_note'=>$note,
+                'resolved_by'=>$userId,'created_at'=>gmdate('Y-m-d H:i:s'),'updated_at'=>gmdate('Y-m-d H:i:s')
+            ]) !== 1 || $wpdb->query('COMMIT') === false) return false;
+            $started = false;
+            return true;
         } finally {
+            if (!empty($started)) $wpdb->query('ROLLBACK');
             self::releaseOwner((string) $row['peer']);
         }
     }

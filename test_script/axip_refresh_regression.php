@@ -69,3 +69,17 @@ exit($first['state']==='stale' && $first['retry_at']===10 && $second['retry_at']
 CHILD;
 $process = proc_open([PHP_BINARY,'-d','disable_functions=proc_open','-r',$code],[], $pipes,dirname(__DIR__));
 refresh_check(proc_close($process)===0,'resolver launch failure retains the last address with increasing retry delay');
+
+$prior = $config;
+refresh_check($apply(['enabled'=>true])==='invalid_config' && $config===$prior,'partial configuration cannot drop working maps');
+$publisher = new CM_FIDO_AXIP_Refresh([PHP_BINARY,'-r',
+    '$data=json_decode(stream_get_contents(STDIN),true);echo json_encode(["requested"=>strlen($data["blob"])===300000]);'],publisher:true);
+refresh_check(!$publisher->publish(['blob'=>str_repeat('x',4194305)]) && $publisher->publish(['blob'=>str_repeat('x',300000)]),
+    'publisher bounds status payloads');
+$deadline = microtime(true)+6;
+do {
+    $result = $publisher->tick(hrtime(true)/1e9);
+    usleep(1000);
+} while ($result===null && microtime(true)<$deadline);
+$publisher->close();
+refresh_check(!empty($result['requested']),'nonblocking status publisher completes partial pipe writes');

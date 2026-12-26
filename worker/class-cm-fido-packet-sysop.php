@@ -46,6 +46,17 @@ final class CM_FIDO_Packet_Sysop
         )) !== false;
     }
 
+    public static function dashboardAction(string $action, string $peer, int $user): bool
+    {
+        if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) return false;
+        if ($action === 'restart_axip') {
+            if (!self::axipRestartAllowed()) return false;
+            $peer = '';
+        } elseif (!in_array($action,['forward_now','startroute','stoproute','refresh_dns','disconnect_idle','connect_idle','recycle_receiver'],true)
+            || !preg_match('/^'.self::CALL.'$/D',$peer)) return false;
+        return self::write(self::NODE_REQUEST,['action'=>$action,'peer'=>$peer,'user'=>$user,'time'=>time()],true);
+    }
+
     public static function pendingNodeAction(): ?array
     {
         $request = self::read(self::NODE_REQUEST);

@@ -9,6 +9,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/class-cm-fido-ax25-kiss-window.php';
+require_once __DIR__ . '/class-cm-fido-axip-pressure.php';
 
 /**
  * AX.25 connected-mode engine for direct AX/IP and TCP KISS circuits.
@@ -206,6 +207,7 @@ final class CM_FIDO_AX25_Link_Engine
             $link['netrom_frames_received'] = 0;
             $link['queued_information'] = null;
             $link['application_queue'] = [];
+            $link['application_bytes'] = 0;
             $link['srtt'] = null;
             $link['inp3_rtt_at'] = 0;
             $link['remote_srtt'] = null;
@@ -467,6 +469,8 @@ final class CM_FIDO_AX25_Link_Engine
         if (!$this->terminalQueueReady($peerCall) || strlen($packet) > 179) {
             return false;
         }
+        if (!$this->links[$peerCall]['application_queue']) $this->links[$peerCall]['queue_since'] = time();
+        $this->links[$peerCall]['application_bytes'] += strlen($packet)+1;
         $this->links[$peerCall]['application_queue'][] = "\xCF" . $packet;
         return true;
     }
@@ -492,6 +496,7 @@ final class CM_FIDO_AX25_Link_Engine
         $this->links[$peerCall]['connect_sent_at'] = null;
         $this->links[$peerCall]['next_connect_at'] = microtime(true) + $this->reconnectDelay;
         $this->links[$peerCall]['application_queue'] = [];
+        $this->links[$peerCall]['application_bytes'] = 0;
         $log(['event' => 'ax25_terminal_link_released', 'peer' => $peerCall]);
     }
 
@@ -521,6 +526,23 @@ final class CM_FIDO_AX25_Link_Engine
         return ($this->links[$peerCall]['state'] ?? '') === 'connecting';
     }
 
+    private ?CM_FIDO_AXIP_Pressure $pressure = null;
+
+    public function setPressure(CM_FIDO_AXIP_Pressure $pressure): void { $this->pressure = $pressure; }
+
+    public function pendingBytes(): array
+    {
+        return array_map(static fn($link) => $link['application_bytes'] ?? 0, $this->links);
+    }
+
+    public function diagnostics(string $peer): array
+    {
+        $link = $this->links[$peer] ?? [];
+        return array_intersect_key($link,array_flip(['state','vs','va','vr','remote_busy','application_bytes']))
+            + ['ack_pending'=>!empty($link['pending_i_frame']),
+                'queue_age'=>empty($link['application_queue']) ? 0 : time()-($link['queue_since'] ?? time())];
+    }
+
     /** Queue PID 0xF0 application bytes on an established AX.25 link. */
     public function sendApplication(string $peerCall, string $bytes): bool
     {
@@ -531,6 +553,10 @@ final class CM_FIDO_AX25_Link_Engine
         if ($this->kiss !== []) {
             return $this->links[$peerCall]['kiss_window']->queue($bytes);
         }
+        $size = strlen($bytes) + (int)ceil(strlen($bytes)/180);
+        if ($this->pressure && !$this->pressure->admit($peerCall,$size)) return false;
+        if (!$this->links[$peerCall]['application_queue']) $this->links[$peerCall]['queue_since'] = time();
+        $this->links[$peerCall]['application_bytes'] += $size;
         foreach (str_split($bytes, 180) as $chunk) {
             $this->links[$peerCall]['application_queue'][] = "\xF0" . $chunk;
         }
@@ -749,6 +775,8 @@ final class CM_FIDO_AX25_Link_Engine
                 $queuedApplication = (string) array_shift($link['application_queue']);
                 if (!$this->sendInformation((string) $peerCall, $link, $queuedApplication, $send, $log)) {
                     array_unshift($link['application_queue'], $queuedApplication);
+                } else {
+                    $link['application_bytes'] -= strlen($queuedApplication);
                 }
             }
             // Keep node discovery traffic off a direct BBS forwarding link.
@@ -929,6 +957,7 @@ final class CM_FIDO_AX25_Link_Engine
         $link['pending_i_retries'] = 0;
         $link['queued_information'] = null;
         $link['application_queue'] = [];
+        $link['application_bytes'] = 0;
         $link['connect_sent_at'] = null;
         $link['next_connect_at'] = null;
         if ($this->kiss !== []) {
@@ -1301,7 +1330,7 @@ final class CM_FIDO_AX25_Link_Engine
             'pending_i_ns' => null,
             'pending_i_retries' => 0,
             'queued_information' => null,
-            'application_queue' => [],
+            'application_queue' => [], 'application_bytes'=>0,
             'connect_attempts' => 0,
             'connect_retries' => 0,
             'connect_sent_at' => null,

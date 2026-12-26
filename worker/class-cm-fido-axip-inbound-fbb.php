@@ -38,7 +38,8 @@ final class CM_FIDO_AXIP_Inbound_FBB
         callable $log,
         private string $transportCall,
         string $sessionNamespace = 'inbound-application:',
-        private ?CM_FIDO_AXIP_FBB_Service $service = null
+        private ?CM_FIDO_AXIP_FBB_Service $service = null,
+        private ?CM_FIDO_AXIP_Pressure $pressure = null
     ) {
         $this->spool = Closure::fromCallable($spool);
         $this->finish = Closure::fromCallable($finish);
@@ -48,12 +49,13 @@ final class CM_FIDO_AXIP_Inbound_FBB
         $text = !empty($script['mbl']);
         $this->reverse = !$text && (empty($route['forward_nts']) || empty($route['nts_pickup_only'])) ? null : function () use ($destination, $log): bool {
             $sender = new CM_FIDO_AX25_FBB_Forwarder($destination, function (string $peer, string $bytes): bool {
+                if ($this->pressure && !$this->pressure->admit($peer,strlen($bytes))) return false;
                 $this->output .= $bytes;
                 if ($bytes === "FQ\r" || $bytes === "*** DONE\r") {
                     $this->closing = true;
                 }
                 return true;
-            }, $log);
+            }, $log, journal: $this->pressure !== null);
             $routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes();
             $started = $this->mode === 'MBL-IN'
                 ? $sender->beginMblPickup($this->peer, $this->route, $routes)
@@ -80,6 +82,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
         $flags .= $binary && !empty($route['use_b2']) ? '2' : '';
         $sid = '[ANYGO-' . CM_FIDO_VERSION . '-' . ($text ? 'HM$]' : $flags . 'FHIM$]');
         $this->output = $sid . "\rde " . explode('-', $destination, 2)[0] . ">\r";
+        $this->pressure?->watch($this);
         $log(['event' => 'packet_fbb_inbound_mailbox_opened', 'peer' => $peer,
             'destination' => $destination, 'local_sid' => $sid]);
     }
@@ -169,6 +172,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
                     $this->service->mailbox($this->peer, $this->destination,
                         function (string $peer, string $bytes): bool {
                             if ($this->closing || strlen($this->output) + strlen($bytes) > 262144) return false;
+                            if ($this->pressure && !$this->pressure->admit($peer,strlen($bytes))) return false;
                             $this->output .= $bytes;
                             return true;
                         },
