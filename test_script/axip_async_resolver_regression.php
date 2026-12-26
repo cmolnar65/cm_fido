@@ -46,6 +46,8 @@ if (!defined('CM_FIDO_TEST_SKIP_PROCESS') && function_exists('proc_open')) {
         usleep(10000);
     }
     check_resolver(!empty($peers['LOCAL']['resolved']), 'hostname resolves through child process');
+} else {
+    echo "SKIP: native child-process check requires proc_open\n";
 }
 $resolver->close();
 echo "PASS: AX/IP resolver checks\n";
