@@ -26,6 +26,12 @@ if ($mode === '--lock-probe') {
     if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
     exit(0);
 }
+if ($mode === '--lock-crash-probe') {
+    $peer = (string) ($argv[2] ?? '');
+    echo CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer) ? "LOCKED\\n" : "BUSY\\n";
+    // Exit without RELEASE_LOCK: closing this helper's DB connection must release ownership.
+    exit(0);
+}
 if ($mode === '--resolve-probe') {
     $peer = (string) ($argv[2] ?? '');
     $record = (string) ($argv[3] ?? '');
@@ -43,6 +49,17 @@ if ($mode === '--resolve-intent-probe') {
 }
 
 if (!CM_FIDO_FBB_Recovery_DB::install()) throw new RuntimeException('Could not install recovery table.');
+require_once dirname(__DIR__) . '/includes/class-cm-fido-fbb-recovery-admin.php';
+function recovery_db_wp_die_handler($message): void { throw new RuntimeException('wp_die'); }
+$previousUser = get_current_user_id();
+wp_set_current_user(0);
+add_filter('wp_die_handler', 'recovery_db_wp_die_handler');
+$authorizationBlocked = false;
+try { CM_FIDO_FBB_Recovery_Admin::resolve(); }
+catch (RuntimeException $error) { $authorizationBlocked = $error->getMessage() === 'wp_die'; }
+remove_filter('wp_die_handler', 'recovery_db_wp_die_handler');
+wp_set_current_user($previousUser);
+recovery_db_check($authorizationBlocked, 'unauthorized WordPress user cannot invoke recovery resolution');
 $peer = 'FBBTEST-1';
 $peer2 = 'FBBTEST-2';
 $otherSession = bin2hex(random_bytes(16));
@@ -69,6 +86,13 @@ try {
     fclose($pipes[0]); $otherPeerOutput = trim((string) stream_get_contents($pipes[1])); fclose($pipes[1]);
     stream_get_contents($pipes[2]); fclose($pipes[2]);
     recovery_db_check(proc_close($otherPeerProbe) === 0 && $otherPeerOutput === 'LOCKED', 'a different peer can acquire its independent owner lock');
+    $crashProbe = proc_open([PHP_BINARY, __FILE__, '--lock-crash-probe', $peer2], [0=>['pipe','r'],1=>['pipe','w'],2=>['pipe','w']], $pipes);
+    if (!is_resource($crashProbe)) throw new RuntimeException('Could not launch owner-exit subprocess.');
+    fclose($pipes[0]); $crashOutput = trim((string) stream_get_contents($pipes[1])); fclose($pipes[1]);
+    stream_get_contents($pipes[2]); fclose($pipes[2]);
+    recovery_db_check(proc_close($crashProbe) === 0 && $crashOutput === 'LOCKED', 'helper process can acquire an independent peer owner');
+    recovery_db_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($peer2), 'database connection exit releases a helper owner lock');
+    CM_FIDO_FBB_Recovery_DB::releaseOwner($peer2);
     $otherFrame = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
     recovery_db_check(CM_FIDO_FBB_Recovery_DB::claim($peer2, $session2, $otherFrame), 'a different peer can claim concurrently');
     recovery_db_check(CM_FIDO_FBB_Recovery_DB::beginIntent($peer2, $session2, 1, []), 'independent peer can record a send intent');

@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
-require_once __DIR__ . '/class-cm-fido-fbb-recovery-db.php';
+require_once dirname(__DIR__) . '/worker/class-cm-fido-fbb-recovery-db.php';
 
 /** Authorized WordPress view and explicit resolution for retained FBB records. */
 final class CM_FIDO_FBB_Recovery_Admin
