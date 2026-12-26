@@ -59,6 +59,9 @@ The **Packet Station → Routes** page separates connected-mode session state fr
 
 After a direct Port 1 FBB exchange, the worker waits for that peer's queued and unacknowledged application data before requesting an idle link disconnect. A different peer can drain or disconnect independently. This does not keep an FBB session or AX.25 neighbor link permanently open; see the [AX/IP persistence and isolation stages](AXIP-Persistence-and-Isolation.md).
 
+When a direct FBB poll needs to close an idle Port 1 link first, that peer is reserved through the disconnect and the handoff to the poll; another peer remains free to reconnect. The worker logs `packet_fbb_link_reservation_acquired` and `packet_fbb_link_reservation_released`. Reservations are cleared when their route or peer becomes unavailable, the poll is no longer due, or the session takes ownership. NET/ROM mailbox sessions do not reserve their neighbor's automatic connection. This coordination does not enable persistent neighbor links.
+
+
 
 Port 1 resolves hostname MAPs in separate short-lived processes. A slow lookup for one peer can time out without waiting for other peers. If the worker cannot start a resolver process, it logs `map_resolver_start_failed` and `map_resolver_fallback` and uses the previous synchronous lookup. `map_resolve_timeout` identifies a lookup that exceeded 15 seconds. A learned UDP endpoint is retained while it is recent; after 15 minutes without that peer, a changed DNS address can replace it.
 

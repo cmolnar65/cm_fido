@@ -1945,7 +1945,8 @@ function cm_fido_axip_run(array $options): int
             static fn(array $session): bool => empty($session['partner']['netrom_mailbox'])
         );
         $connected_direct_peers = array_filter(array_keys($direct_forwarding_peers), [$link_engine, 'isConnected']);
-        $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $scheduled_peers + $unavailable_tcp, $direct_forwarding_peers);
+        $auto_connect_exclusions = $scheduled_peers + $unavailable_tcp + $fbb_forwarder->autoConnectReservations();
+        $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $auto_connect_exclusions, $direct_forwarding_peers);
         foreach ($connected_direct_peers as $peer_call) {
             if (!$link_engine->isConnected($peer_call)) {
                 $fbb_forwarder->onLinkDisconnected($peer_call, 'link_disconnected');

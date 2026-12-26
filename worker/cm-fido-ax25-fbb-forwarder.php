@@ -27,6 +27,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private $prepareIncoming;
     private $abandonIncoming;
     private array $pollDeferrals = [];
+    /** Direct polls retain ownership while an idle link is being recycled. */
+    private array $pollHandoffs = [];
     private bool $queueBatchErrorLogged = false;
     private array $manualPolls = [];
     private array $beaconPolls = [];
@@ -72,6 +74,40 @@ final class CM_FIDO_AX25_FBB_Forwarder
     public function activePeers(): array
     {
         return $this->sessions;
+    }
+
+    /**
+     * Peers reserved for direct FBB work must not be automatically connected.
+     * NET/ROM sessions keep their neighbor link under the normal node policy.
+     *
+     * @return array<string, bool> Peer callsigns reserved from auto-connect.
+     */
+    public function autoConnectReservations(): array
+    {
+        $reserved = [];
+        foreach ($this->pollHandoffs as $peer => $_partner) {
+            $reserved[(string) $peer] = true;
+        }
+        foreach ($this->sessions as $peer => $session) {
+            if (empty($session['partner']['netrom_mailbox'])) {
+                $reserved[(string) $peer] = true;
+            }
+        }
+        foreach ($this->disconnectWhenIdle as $peer => $_pending) {
+            if (!isset($this->netrom[$peer])) {
+                $reserved[(string) $peer] = true;
+            }
+        }
+        return $reserved;
+    }
+
+    private function releasePollHandoff(string $peer, string $reason): void
+    {
+        if (!isset($this->pollHandoffs[$peer])) {
+            return;
+        }
+        unset($this->pollHandoffs[$peer]);
+        ($this->log)(['event' => 'packet_fbb_link_reservation_released', 'peer' => $peer, 'reason' => $reason]);
     }
 
     public function reverseMode(string $peer): ?string
@@ -199,6 +235,29 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
         }
         $now = time();
+        // A pending direct-link handoff must not outlive its configured route,
+        // allowed window, or a terminal/inbound reservation for that peer.
+        if ($this->pollHandoffs !== []) {
+            $eligible = [];
+            foreach ($routes as $route) {
+                if (!is_array($route) || empty($route['enabled']) || empty($route['fbb_blocked'])
+                    || !empty($route['netrom_mailbox'])
+                    || !$this->withinTimes((string) ($route['times'] ?? ''), $now)) {
+                    continue;
+                }
+                $routePeer = strtoupper(trim((string) ($route['callsign'] ?? '')));
+                $mapped = $this->routeTransportPeer($route, $peerCalls);
+                if ($routePeer !== '' && $mapped !== '') {
+                    $eligible[$mapped][$routePeer] = true;
+                }
+            }
+            foreach ($this->pollHandoffs as $peer => $partner) {
+                if (empty($eligible[$peer][$partner]) || isset($terminalPeers[$peer])
+                    || ($hasInboundConversation !== null && $hasInboundConversation((string) $peer))) {
+                    $this->releasePollHandoff((string) $peer, 'route_or_peer_unavailable');
+                }
+            }
+        }
         foreach ($this->manualPolls as $call => $expires) {
             if ($expires <= $now) {
                 unset($this->manualPolls[$call]);
@@ -229,6 +288,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             $peer = $this->routeTransportPeer($route, $peerCalls, $script);
             $route['script_types'] = $script['types'];
+            // A different partner sharing this MAP must not steal a handoff.
+            if (isset($this->pollHandoffs[$peer]) && $this->pollHandoffs[$peer] !== $routePeer) {
+                continue;
+            }
             if ($routePeer === '' || $peer === '' || $links->isDisconnecting($peer)
                 || isset($this->sessions[$peer]) || isset($this->netrom[$peer])
                 || ($this->transportPort > 1 && $links->isConnecting($peer))) {
@@ -246,6 +309,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             // A sysop's explicit one-shot poll may override the automatic cooldown,
             // but still respects allowed times, reservations and live session checks.
             if (!$manual && $now < $this->automaticRetryAfter($peer)) {
+                if (($this->pollHandoffs[$peer] ?? '') === $routePeer) {
+                    $this->releasePollHandoff($peer, 'retry_backoff');
+                }
                 continue;
             }
             $lookForMail = $forwardDue || !empty($route['send_new_without_poll']);
@@ -258,6 +324,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             $message = $lookForMail ? $this->nextMessage($routePeer, $route, $routes, $peer) : null;
             if (!$forwardDue && !$reverseDue && !$message) {
+                if (($this->pollHandoffs[$peer] ?? '') === $routePeer) {
+                    $this->releasePollHandoff($peer, 'poll_no_longer_due');
+                }
                 continue;
             }
 
@@ -270,7 +339,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 if ($hasInboundConversation === null || !$links->disconnectPeer($peer, $sendFrame, $this->log, true)) {
                     $deferred = 'connected_link_not_ready';
                 } else {
-                    // Start on the next scheduler pass so the peer can process DISC.
+                    // Reserve the peer until the poll has taken ownership of
+                    // its fresh connection, including the DISC/UA handoff.
+                    $this->pollHandoffs[$peer] = $routePeer;
+                    ($this->log)(['event' => 'packet_fbb_link_reservation_acquired', 'peer' => $peer, 'partner' => $routePeer]);
                     ($this->log)(['event' => 'packet_fbb_idle_link_closed_for_poll', 'peer' => $peer]);
                     $deferred = 'reconnecting_idle_link';
                 }
@@ -296,6 +368,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 'sent_payload' => false,
                 'remote_sid' => '',
             ];
+            $this->releasePollHandoff($peer, 'session_started');
             if (!$links->isConnected($peer) && !$links->connectPeer($peer, $sendFrame, $this->log, empty($route['netrom_mailbox']))) {
                 if (is_object($message)) {
                     $this->deferQueuedRetry($peer, 'connect_rejected');
@@ -735,6 +808,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
 
     public function onLinkDisconnected(string $peer, string $reason): void
     {
+        if ($reason === 'operator_stopped') {
+            $this->releasePollHandoff($peer, 'operator_stopped');
+        }
         if (($this->sessions[$peer]['phase'] ?? '') === 'finished') {
             unset($this->sessions[$peer]);
         } elseif (isset($this->sessions[$peer])) {

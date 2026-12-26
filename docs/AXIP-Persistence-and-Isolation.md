@@ -16,8 +16,31 @@ and does not create an FBB subprocess.
 
 ## 2. Maintain and validate neighbor links
 
+### 2a. Reserve direct FBB handoffs — implemented
+
+When a due direct FBB poll closes an idle link, reserve that MAP through the
+DISC/UA transition until its forwarding session takes ownership. The worker
+excludes reserved peers from fresh automatic connection attempts. A different
+partner sharing the MAP cannot take over the handoff. Active direct sessions
+and pending direct cleanup are also reserved; NET/ROM mailbox circuits do not
+reserve their neighbor's auto-connect.
+
+Remove a pending handoff if its route becomes unavailable, the poll is no
+longer due, its peer is stopped or taken by another application, or the
+connection attempt transfers to the FBB session. Existing forwarding schedules
+and default link behavior remain unchanged. The reservation is an in-memory
+coordination mechanism, not persistent-link management. Any later persistent
+link controller must continue applying these exclusions separately from the
+existing scheduled-forwarding exclusions.
+
+### 2b. Per-peer policy — outstanding
+
 Add an explicit per-peer persistence policy and clear ownership of AX.25 link
-state. Implement idle supervisory validation and independent reconnect timers.
+state.
+
+### 2c. Idle validation and independent recovery — outstanding
+
+Implement idle supervisory validation and independent reconnect timers.
 Account for inbound and outbound links, operator stops, peer configuration,
 scheduled direct forwarding, and remote disconnects. An FBB application session
 and a neighbor link are separate: direct FBB peers may require a fresh AX.25
