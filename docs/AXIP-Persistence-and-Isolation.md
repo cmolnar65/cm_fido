@@ -63,16 +63,39 @@ necessary before relying on the new policy operationally.
 
 ## 3. Isolate FBB application sessions
 
-Define a bounded, ordered local protocol between the link owner and supervised
-FBB session processes. Carry peer and session identities, receive-frame
-references, output requests, delivery results, and disconnect reasons.
-Preserve spool ownership and durable acceptance rules across process failure.
-Do not assume that a link-layer acknowledgment confirms message delivery.
+### 3a. Bounded IPC framing — implemented
 
-Test concurrent sessions, slow and crashed children, restart, duplicate
-observations, partial input, backpressure, and cleanup. Introduce the process
-path with a controlled rollout and retain a documented recovery path until it
-has passed the existing direct, reverse, and NET/ROM FBB regressions.
+The new FBB IPC codec frames binary-safe events for one peer and one
+process-session identity. It limits event and buffer sizes, checks strict
+per-direction sequence numbers, and detects truncated input. The codec is not
+connected to the live worker and does not start child processes or retire
+spool records. See [FBB IPC protocol](FBB-IPC-Protocol.md).
+
+### 3b. Per-peer process supervision — outstanding
+
+Implement supervised child lifecycle and nonblocking local streams, with
+bounded outgoing queues, backpressure, process-exit handling, and a fresh
+session identity for every child restart. A failed or slow child must not stop
+other peers or the AX/IP event loop. Do not share inherited live WordPress
+database connections across processes.
+
+### 3c. FBB session and spool integration — outstanding
+
+Move FBB application session work behind the child boundary while keeping
+AX.25 link state and transmission ownership in the AX/IP worker. Define event
+types and application-level replies for direct, reverse, and NET/ROM paths.
+Retain each staged frame until the child reports a durable outcome, and define
+what happens if either process exits before a reply. Prevent stale responses,
+replays, duplicate message storage, and unbounded queues.
+
+### 3d. Recovery and operational rollout — outstanding
+
+Test concurrent peers, slow and crashed children, restart, partial frames,
+output backpressure, stale child replies, spool recovery, and duplicate BIDs.
+Run the existing direct, reverse, and NET/ROM FBB regressions alongside native
+process/socket tests. Introduce the process path with a controlled rollout and
+retain a documented recovery path. Do not infer remote message acceptance
+from an AX.25 acknowledgment.
 
 ## 4. Apply saved configuration automatically
 
