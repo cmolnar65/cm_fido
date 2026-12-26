@@ -1556,7 +1556,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 ($this->log)(['event'=>'packet_fbb_send_outcome_uncertain','peer'=>$peerCall]);
                 return;
             }
-            if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall) && CM_FIDO_FBB_Recovery_DB::finishIntent($peerCall, $this->recoverySession, $sequence, $accepted)) {
+            if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall) || !CM_FIDO_FBB_Recovery_DB::finishIntent($peerCall, $this->recoverySession, $sequence, $accepted)) {
                 ($this->log)(['event'=>'packet_fbb_send_outcome_uncertain','peer'=>$peerCall]);
             }
         } catch (Throwable $error) {

@@ -71,6 +71,13 @@ try {
     recovery_db_check(proc_close($otherPeerProbe) === 0 && $otherPeerOutput === 'LOCKED', 'a different peer can acquire its independent owner lock');
     $otherFrame = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
     recovery_db_check(CM_FIDO_FBB_Recovery_DB::claim($peer2, $session2, $otherFrame), 'a different peer can claim concurrently');
+    recovery_db_check(CM_FIDO_FBB_Recovery_DB::beginIntent($peer2, $session2, 1, []), 'independent peer can record a send intent');
+    recovery_db_check(CM_FIDO_FBB_Recovery_DB::finishIntent($peer2, $session2, 1, true), 'successful local send callback finalizes its intent while owner remains held');
+    $sentIntent = null;
+    foreach (CM_FIDO_FBB_Recovery_DB::listPeer($peer2) as $candidate) {
+        if (($candidate['record_type'] ?? '') === 'intent' && (int) ($candidate['sequence_no'] ?? 0) === 1) $sentIntent = $candidate;
+    }
+    recovery_db_check(is_array($sentIntent) && $sentIntent['state'] === 'resolved' && $sentIntent['resolution'] === 'accepted_by_link_queue', 'successful callback is recorded as local queue acceptance, not remote delivery');
     $failedFrame = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
     $wpdb->query('START TRANSACTION READ ONLY');
     try { $writeFailedClosed = !CM_FIDO_FBB_Recovery_DB::claim($peer2, $session2, $failedFrame); }
