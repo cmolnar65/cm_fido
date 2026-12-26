@@ -249,6 +249,7 @@ final class CM_FIDO_Packet_Report
     {
         global $wpdb;
         echo '<h2>' . esc_html__('AX/IP inbound spool', 'anything-goes-bbs') . '</h2>';
+        echo '<p><a href="' . esc_url(admin_url('tools.php?page=cm-fido-axip-spool')) . '">' . esc_html__('Review spool and archive', 'anything-goes-bbs') . '</a></p>';
         $directory = @opendir(self::SPOOL);
         if ($directory === false) {
             echo '<p>' . esc_html__('The AX/IP spool directory is unavailable.', 'anything-goes-bbs') . '</p>';
@@ -390,13 +391,19 @@ final class CM_FIDO_Packet_Report
             /* translators: Packet transport name. */
             return sprintf(__('%s information data', 'anything-goes-bbs'), $transport);
         }
-        if (preg_match('/(?:^|[\r\n])(?:\[[^\]\r\n]+-[A-Z0-9]+\$?\](?=[\r\n]|$)|(?:Welcome|Hello)\b|de [A-Z0-9-]+>)/i', $payload)) {
-            /* translators: Packet transport name. */
-            return sprintf(__('%s mailbox SID, greeting, or prompt', 'anything-goes-bbs'), $transport);
-        }
         if (preg_match('/(?:^|[\r\n])(?:F[ABCSFQ](?=[ \r\n]|$)|F>)/i', $payload)) {
             /* translators: Packet transport name. */
             return sprintf(__('%s FBB command', 'anything-goes-bbs'), $transport);
+        }
+        if (preg_match('/^(?:\[BPQChatServer-|ERCHAT\s)/i',$payload)) {
+            return sprintf(__('%s Chat traffic', 'anything-goes-bbs'), $transport);
+        }
+        if (preg_match('/^(?:i|\?|ro)\r$/iD',$payload)) {
+            return sprintf(__('%s terminal command or fragment', 'anything-goes-bbs'), $transport);
+        }
+        if (preg_match('/(?:^|[\r\n])(?:\[[^\]\r\n]+-[A-Z0-9]+\$?\](?=[\r\n]|$)|(?:Welcome|Hello)\b|de [A-Z0-9-]+>)/i', $payload)) {
+            /* translators: Packet transport name. */
+            return sprintf(__('%s mailbox SID, greeting, or prompt', 'anything-goes-bbs'), $transport);
         }
         /* translators: Packet transport name. */
         return sprintf(__('%s application text', 'anything-goes-bbs'), $transport);

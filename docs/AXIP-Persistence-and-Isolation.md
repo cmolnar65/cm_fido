@@ -298,3 +298,57 @@ unshare --user --map-root-user --net sh -c 'ip link set lo up && php test_script
 ```
 
 Loopback cannot establish external interoperability or long-duration behavior.
+
+## 6. Mixed forwarding turns and inbound spool maintenance
+
+A partner can return FS and start a new proposal in the same information
+frame. The supervised sender commits the outbound reply and returns the
+unconsumed suffix. The parent passes it and any queued frames to the reverse
+receiver in order. It sends no redundant FF when the partner has started
+sending. The mixed frame keeps its original queue ID until receiver cleanup.
+Reverse reception requires an eligible reverse route. The parent retires
+MBL sign-on IDs only after accepting its local SID write. A recognized node
+banner from an abandoned sign-on goes to the private archive.
+
+Configured application calls are checked before unused local SSIDs.
+An empty SABM to an unused local SSID produces an
+`axip_unassigned_application` event. A separately verified UDP or raw MAP
+alias can use a terminal session without resetting the configured node link.
+Inspect `axip_unowned_netrom` and `axip_netrom_control_retained` for unmatched
+circuits, unusual ACK bytes or short RTT signatures. Recognition alone does
+not authorize discarding network data.
+
+### Reviewing a historical queue
+
+Use **Tools → AX/IP spool** with administrator access. The page reads the
+default directory `/var/lib/cm-fido-packet/ax25-inbound`. It shows frame age,
+MAP and wire calls, classification, recovery holds and the number of proposal
+BIDs with matching storage. A stored BID does not certify a whole frame.
+The worker still reconciles certified claims and interrupted stored BIDs at
+startup. Use **Tools → FBB Recovery** for unresolved delivery decisions.
+
+For a read-only inventory run the following as the worker account from the
+plugin directory. Adjust both paths for a custom installation. Standard
+output contains one JSON object per frame and standard error reports counts.
+Protect the report because it contains callsigns and queue IDs.
+
+```sh
+umask 077
+php worker/cm-fido-axip-inventory.php --wp-path=/var/www/wordpress \
+  --spool=/var/lib/cm-fido-packet/ax25-inbound > "$HOME/axip-review.jsonl"
+```
+
+Stop the AX/IP worker before archive or restore. Make a backup of the spool
+and database first. For an individual frame, use **Archive** or **Restore**.
+For reviewed bulk maintenance, run the same CLI command with
+`--archive-candidates --actor=ID` using an administrator's numeric user ID.
+Only unclaimed node banners and empty SABM records at least one day old are
+candidates. A restored frame stays out of subsequent bulk selections.
+Recheck all statuses against the actual site database. A separate test
+database cannot know whether a production owner or transaction exists.
+
+Moves recheck the digest, ownership, checkpoints, recovery barriers and
+pending BIDs. The archive is the private `.quarantine` directory inside the
+spool. Existing targets are never replaced. Restoring a frame returns it
+for inspection without transmitting it. Archived evidence is retained until
+reviewed separately. There is no automatic purge of ambiguous traffic.

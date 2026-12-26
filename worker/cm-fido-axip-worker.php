@@ -29,7 +29,7 @@ require_once __DIR__ . '/class-cm-fido-aprs-receiver.php';
 require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
 require_once __DIR__ . '/class-cm-fido-aprs-messenger.php';
 require_once __DIR__ . '/class-cm-fido-aprs-mail-notice.php';
-require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-spool-control.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-inventory.php';
 require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-axip-tcp.php';
@@ -870,8 +870,13 @@ function cm_fido_axip_dispatch_fbb(CM_FIDO_AX25_FBB_Forwarder $forwarder,
     $signon = $forwarder->isWaitingForMailboxPrompt($peer);
     $deferred = $forwarder->applicationActive($peer);
     if ($forwarder->handleInformation($peer, $text, $id, $handled)) {
-        if (!$deferred && !$signon && preg_match('/[\r\n]$/D', $text)) $handled[] = $id;
+        if (!$deferred && !$signon && !$forwarder->applicationActive($peer) && preg_match('/[\r\n]$/D', $text)) $handled[] = $id;
         return;
+    }
+    $remaining=$forwarder->takeHandoff($peer);
+    if ($remaining!==null) {
+        $text=$remaining;
+        $mode=$forwarder->reverseMode($peer);
     }
     if ($receiver instanceof CM_FIDO_AXIP_FBB_Service) {
         $receiver->handleInformation($peer, $text, $id, $mode, $netrom);
@@ -885,6 +890,7 @@ function cm_fido_axip_run(array $options): int
     $wp_root = cm_fido_axip_load_wordpress($options['wp_path'], (string) $options['server_name']);
     $log_path = cm_fido_axip_prepare_path((string) $options['log'], $wp_root, false);
     $spool = cm_fido_axip_prepare_path((string) $options['spool'], $wp_root, true);
+    $spool_lock = CM_FIDO_AXIP_Inventory::lock($spool,true);
     $status_path = cm_fido_axip_prepare_path((string) $options['status'], $wp_root, false);
     $config = cm_fido_axip_load_config();
     if (empty($config['enabled'])) {
@@ -1292,6 +1298,14 @@ function cm_fido_axip_run(array $options): int
             if (!cm_fido_axip_finish_spool($spool,$spool_usage,$id,(bool)$options['debug_spool'])) {
                 $log_link_event(['event'=>'spool_processed_record_cleanup_failed','queue_id'=>$id]);
             }
+        },
+        archiveBanner:static function (string $peer,string $id) use ($spool,&$spool_usage,$log_link_event): void {
+            $size=CM_FIDO_AXIP_Inventory::abandon($spool,$id,$peer);
+            if ($size>0) {
+                --$spool_usage['files'];
+                $spool_usage['bytes']-=$size;
+                $log_link_event(['event'=>'axip_abandoned_banner_archived','peer'=>$peer,'queue_id'=>$id]);
+            }
         }
     );
     $pressure = new CM_FIDO_AXIP_Pressure(fn()=>$link_engine->pendingBytes(),fn()=>$fbb_forwarder->pendingBytes());
@@ -1688,6 +1702,13 @@ function cm_fido_axip_run(array $options): int
                     }
                     continue;
                 }
+                // Configured applications had first refusal. Never reset the node
+                // sequence space for another local SSID or spool its empty SABM.
+                if (CM_FIDO_AXIP_Spool_Control::unassignedConnect($frame,$config['nodecall'])) {
+                    $log_link_event(['event'=>'axip_unassigned_application','destination'=>$frame['destination'],'peer'=>$source_call]);
+                    if ($options['once']) break 2;
+                    continue;
+                }
                 if ($callsign === null && $config['admission'] !== 'static' && $tcp_peer === null
                     && !isset($peers[$source_call]) && $source_call !== strtoupper((string) $config['nodecall'])) {
                     $endpoint = ['address' => $remote_address, 'port' => $remote_port];
@@ -1766,12 +1787,16 @@ function cm_fido_axip_run(array $options): int
                 }
                 // LinBPQ can initiate a user circuit with its base callsign
                 // while its configured node SSID keeps a separate AX.25 link.
-                $verified_base_alias = $transport === 'udp' && $callsign !== null && $source_call !== $callsign
-                    && $source_call === explode('-', $callsign, 2)[0]
+                $verified_base_alias = $tcp_peer === null && $callsign !== null && $source_call !== $callsign
+                    && explode('-', $source_call, 2)[0] === explode('-', $callsign, 2)[0]
                     && $frame['destination'] === strtoupper((string) $config['nodecall'])
                     && (int) $frame['address_count'] === 2;
                 if ($verified_base_alias || $callsign === null || !isset($peers[$callsign])) {
-                    if ($interactive_login->handle($frame, $peers, $listener['socket'], $remote_string, $remote_address, $verified_base_alias)) {
+                    $alias_reply = $raw && $verified_base_alias
+                        ? static fn(string $peer,string $data): bool => @socket_sendto($listener['raw_socket'],$data,strlen($data),0,$remote_address,0)===strlen($data)
+                        : null;
+                    if ($interactive_login->handle($frame, $peers, $listener['socket'], $raw ? 'raw:'.$remote_address : $remote_string,
+                        $remote_address, $verified_base_alias,$alias_reply)) {
                         if ($options['once']) {
                             $interactive_login->tick();
                             break 2;
@@ -1872,6 +1897,7 @@ function cm_fido_axip_run(array $options): int
                 $was_connected = $link_engine->isConnected($callsign);
                 $is_inbound_sabm = (((int) ($frame['control'] ?? -1) & 0xEF) === 0x2F);
                 $netrom_control_handled = false;
+                $unowned_netrom = false;
                 $on_netrom = null;
                 $local_netrom = $frame['destination'] === strtoupper((string) $config['nodecall'])
                     && (int) $frame['address_count'] === 2 && (((int) $frame['control'] & 1) === 0)
@@ -1930,7 +1956,7 @@ function cm_fido_axip_run(array $options): int
                     };
                     $on_netrom = static function (string $peer_call, string $information) use (
                         $netrom_inbound, $link_engine, $verified_source, $queue_id, $open_mailbox,
-                        $transit, $transit_peers, $terminal_bridge, $fbb_forwarder, $fbb_receiver, &$netrom_control_handled
+                        $transit, $transit_peers, $terminal_bridge, $fbb_forwarder, $fbb_receiver, &$netrom_control_handled, &$unowned_netrom
                     ): void {
                         $handled = $netrom_inbound->receive($link_engine, $peer_call, $verified_source, $information, $queue_id, $open_mailbox);
                         if ($handled !== null) {
@@ -1939,10 +1965,24 @@ function cm_fido_axip_run(array $options): int
                             $busy = isset($fbb_forwarder->activePeers()[$peer_call]) || $fbb_receiver->hasActiveConversation($peer_call)
                                 || ($terminal_bridge !== null && $terminal_bridge->owns($peer_call));
                             $netrom_control_handled = $transit->receive($peer_call, $information, $busy);
+                        } else {
+                            $unowned_netrom=true;
                         }
                     };
                 }
                 $link_engine->handle($frame, $callsign, $send_link_frame, $log_link_event, $on_information, $on_netrom);
+                if ($local_netrom && !$netrom_control_handled && $queue_id!=='' && !$fbb_handled_ids) {
+                    $reason = CM_FIDO_AXIP_Spool_Control::unusualControl($frame['frame']);
+                    if ($unowned_netrom && $reason===null && strlen($frame['frame'])>=36 && (ord($frame['frame'][35])&15)===5) {
+                        // Unmatched circuits cannot grant access to Chat or a terminal.
+                        // Keep the bytes staged for review, without logging their contents.
+                        $kind=CM_FIDO_AXIP_Inventory::classify($frame+['frame_base64'=>base64_encode($frame['frame'])])[0];
+                        $log_link_event(['event'=>'axip_unowned_netrom','peer'=>$callsign,'queue_id'=>$queue_id,'kind'=>$kind]);
+                    }
+                    if ($reason!==null) {
+                        $log_link_event(['event'=>'axip_netrom_control_retained','peer'=>$callsign,'queue_id'=>$queue_id,'reason'=>$reason]);
+                    }
+                }
                 $is_connected = $link_engine->isConnected($callsign);
                 if ($is_inbound_sabm || ($was_connected && !$is_connected)) {
                     $netrom_inbound->reset($callsign);
@@ -2125,7 +2165,11 @@ function cm_fido_axip_run(array $options): int
             $job->close();
             unset($beacons[$source]);
         }
-        $fbb_forwarder->pumpApplications($link_engine);
+        $fbb_forwarder->pumpApplications($link_engine,
+            static function (string $peer,string $bytes,string $id,bool $netrom) use ($fbb_forwarder,$fbb_receiver): void {
+                $handled = [];
+                cm_fido_axip_dispatch_fbb($fbb_forwarder,$fbb_receiver,$peer,$bytes,$id,$netrom,$handled);
+            });
         $fbb_service?->tick();
         $interactive_login->tick();
         if (!$port_stopped && $chat_link !== null) {

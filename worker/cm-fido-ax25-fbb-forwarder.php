@@ -42,7 +42,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private const QUEUED_RETRY_MAX = 300;
 
     public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '', private bool $queuedRetryBackoff = false, private int $transportPort = 1, private string $transport = 'ax25', private bool $journal = false,
-        private ?array $environment = null, private ?Closure $retireFrame = null)
+        private ?array $environment = null, private ?Closure $retireFrame = null, private ?Closure $archiveBanner = null)
     {
         $this->bbsCall = strtoupper(trim($bbsCall));
         $this->sendText = $sendText;
@@ -115,6 +115,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
     {
         $session = $this->sessions[$peer] ?? [];
         return ($session['phase'] ?? '') === 'reverse_receive' ? $session['mode'] : null;
+    }
+
+    /** Inline compatibility path also hands off only the bytes after the reply. */
+    public function takeHandoff(string $peer): ?string
+    {
+        $remaining=$this->sessions[$peer]['handoff'] ?? null;
+        unset($this->sessions[$peer]['handoff']);
+        return $remaining;
     }
 
     public function isAwaitingReverseSidAck(string $peer): bool
@@ -663,6 +671,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $state['signon_queue_ids'][] = $queueId;
             }
         }
+        $state['input_id']=$queueId;
         $state['buffer'] .= $bytes;
         if (strlen($state['buffer']) > 65536) {
             unset($state);
@@ -670,6 +679,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return true;
         }
         while ($state['buffer'] !== '') {
+            // A response and the first incoming proposal can share an I frame.
+            if ($this->insideApplication && $state['phase'] === 'turn') break;
+            if ($state['phase']==='reverse_receive' && $queueId!=='') {
+                $state['handoff']=$state['buffer'];
+                $state['buffer']='';
+                return false;
+            }
             $position = strcspn($state['buffer'], "\r\n");
             if ($position < strlen($state['buffer'])) {
                 $line = trim(substr($state['buffer'], 0, $position));
@@ -717,6 +733,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 if (!isset($this->sessions[$peer])) {
                     return true;
                 }
+                $this->completeMblSignon($state,$handledIds);
                 continue;
             }
             if (preg_match('/^(?:(?:FA|FB|FC)(?:\s|$)|F>)/i', $line)) {
@@ -765,6 +782,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     && !preg_match('/-[A-Z0-9]*F[A-Z0-9]*\$?$/iD', $state['remote_sid'])) {
                     $state['script']['mbl'] = true;
                     $this->handleMblResponse($peer, $state, $line);
+                    if (!isset($this->sessions[$peer])) return true;
+                    $this->completeMblSignon($state,$handledIds);
                     continue;
                 }
                 if ($mode === null) {
@@ -880,6 +899,16 @@ final class CM_FIDO_AX25_FBB_Forwarder
         unset($this->disconnectWhenIdle[$peer]);
     }
 
+    private function completeMblSignon(array &$state, ?array &$handled): void
+    {
+        if ($state['phase'] !== 'mbl_ready' || empty($state['signon_queue_ids'])) return;
+        // Never retire the frame containing additional application bytes.
+        $ids = $state['signon_queue_ids'];
+        if ($state['buffer'] !== '') array_pop($ids);
+        $handled = array_merge($handled ?? [],$ids);
+        unset($state['signon_queue_ids']);
+    }
+
     private function handleMblResponse(string $peer, array &$state, string $line): bool
     {
         if ($state['phase'] === 'waiting_prompt' && substr($line, -1) === '>') {
@@ -955,7 +984,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             'mode'=>$state['mode'],'partner'=>$state['partner'],'message'=>$message,
         ]);
         if ($state['buffer'] !== '') {
-            $state['application']->submit(['op'=>'input','data'=>base64_encode($state['buffer'])]);
+            $state['application']->submit(['op'=>'input','data'=>base64_encode($state['buffer'])],$state['input_id'] ?? '');
             $state['buffer'] = '';
         }
     }
@@ -998,12 +1027,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
             throw new RuntimeException('Invalid application operation.');
         }
         $session = $this->sessions[$peer] ?? [];
-        return ['phase'=>$session['phase'] ?? 'failed','sent'=>!empty($session['sent_payload']),
+        return ['phase'=>$session['phase'] ?? 'failed',
+            'remaining'=>($session['phase'] ?? '')==='turn' ? base64_encode($session['buffer']) : '',
+            'sent'=>!empty($session['sent_payload']),
             'await_link'=>!empty($session['await_link']),'partial'=>!empty($session['buffer'])];
     }
 
     /** Nonblocking and fair across peers. A write receipt is issued only after complete local admission. */
-    public function pumpApplications(?CM_FIDO_AX25_Link_Engine $links = null): void
+    public function pumpApplications(?CM_FIDO_AX25_Link_Engine $links = null, ?callable $dispatch = null): void
     {
         foreach (array_keys($this->sessions) as $peer) {
             $app = $this->sessions[$peer]['application'] ?? null;
@@ -1021,19 +1052,40 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     if ($result['phase']==='failed') throw new RuntimeException('Outbound application failed.');
                     $state['sent_payload'] = $result['sent'];
                     $state['await_link'] = $result['await_link'] ?? false;
-                    if ($result['frame'] !== '') {
+                    $incoming = $result['waiting'] ?? [];
+                    if (($result['remaining'] ?? '') !== '') {
+                        array_unshift($incoming,[['data'=>$result['remaining']],$result['frame']]);
+                    }
+                    // A configured reverse partner may start its own turn before
+                    // our next scheduled reverse poll. Pickup sessions remain send-only.
+                    if ($incoming && $this->transport==='ax25' && (!empty($state['partner']['request_reverse'])
+                        || str_contains((string)($state['script']['types'] ?? ''),'R'))) {
+                        $state['reverse_due']=true;
+                    }
+                    if ($incoming && (!$dispatch || empty($state['reverse_due']))) {
+                        throw new RuntimeException('No receiver for remaining input.');
+                    }
+                    if ($result['frame'] !== '' && empty($result['remaining'])) {
                         $state['reply_ids'][] = $result['frame'];
                         if (count($state['reply_ids'])>256) throw new RuntimeException('Too many reply fragments.');
                     }
-                    if (empty($result['partial'])) {
+                    if (empty($result['partial']) || $incoming) {
                         foreach ($state['reply_ids'] ?? [] as $id) ($this->retireFrame)($id);
                         unset($state['reply_ids']);
                     }
                     if (in_array($result['phase'],['turn','finished'],true)) {
                         $app->close();
                         unset($state['application']);
-                        if ($result['phase']==='turn') $this->finishSending($peer,$state);
-                        else $state['phase']='finished';
+                        if ($result['phase']==='turn') {
+                            $this->finishSending($peer,$state,(bool)$incoming);
+                            foreach ($incoming as [$request,$id]) {
+                                $bytes = base64_decode($request['data'],true);
+                                if (!$this->reverseMode($peer) || $id==='' || $bytes===false || $bytes==='') {
+                                    throw new RuntimeException('Invalid reverse handoff.');
+                                }
+                                $dispatch($peer,$bytes,$id,$this->usesNetrom($peer));
+                            }
+                        } else $state['phase']='finished';
                         continue;
                     }
                 }
@@ -1057,7 +1109,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
 
     public function runtimeSnapshot(): array { return $this->lastAttempt; }
 
-    private function finishSending(string $peer, array &$state): void
+    private function finishSending(string $peer, array &$state, bool $alreadySending = false): void
     {
         unset($state['message']);
         $state['sent_payload'] = false;
@@ -1071,7 +1123,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 ($this->prepareIncoming)($peer);
             }
             $state['phase'] = 'reverse_receive';
-            if (!(($this->sendText)($peer, $mbl ? "F>\r" : "FF\r"))) {
+            if (!$alreadySending && empty($state['buffer']) && !(($this->sendText)($peer, $mbl ? "F>\r" : "FF\r"))) {
                 $this->fail($peer, 'reverse_request_send_failed');
                 return;
             }
@@ -1895,6 +1947,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         if (!$this->usesNetrom($peer)) {
             $this->disconnectWhenIdle[$peer] = true;
+        }
+        if ($this->archiveBanner && $state && $state['phase']==='waiting_prompt') {
+            foreach ($state['signon_queue_ids'] ?? [] as $id) ($this->archiveBanner)($peer,$id);
         }
         if (isset($state['application'])) {
             $state['application']->close();

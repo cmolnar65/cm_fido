@@ -10,6 +10,23 @@ if (!defined('ABSPATH')) {
 /** Recognize AX.25 control traffic that cannot contain FBB message bytes. */
 final class CM_FIDO_AXIP_Spool_Control
 {
+    public static function unassignedConnect(array $frame,string $node): bool
+    {
+        $dest=$frame['destination'];
+        return $node!==$dest && explode('-',$node,2)[0]===explode('-',$dest,2)[0]
+            && $frame['address_count']===2 && ($frame['control'] & 0xef)===0x2f && strlen($frame['frame'])===15;
+    }
+
+    /** Diagnose unsupported formats without treating a signature as disposal authority. */
+    public static function unusualControl(string $bytes): ?string
+    {
+        if (strlen($bytes)<36 || $bytes[15]!=="\xcf") return null;
+        if ((ord($bytes[35])&15)===6 && strlen($bytes)===37 && $bytes[36]!=="\x00") return 'ack_extra_data';
+        if (strlen($bytes)<135 && (substr($bytes,16,6)==="\x98\x66\xa4\xa8\xa8\x40"
+            || substr($bytes,23,6)==="\x98\x66\xa4\xa8\xa8\x40")) return 'short_rtt';
+        return null;
+    }
+
     public static function is_disposable(string $frame, int $control, int $address_count, string $destination, string $local_call): bool
     {
         if ($address_count !== 2 || strlen($frame) < 15 || ord($frame[14]) !== $control) {

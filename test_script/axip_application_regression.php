@@ -99,6 +99,35 @@ try {
     app_check($answer['local']===true,'isolated MAIL lookup recognizes the local station');
     $lookup->close();
 
+    // Sanitized combined response, reverse proposal and already queued continuation.
+    foreach (['-'=>'sent','='=>'deferred'] as $reply=>$outcome) {
+        $row=(array)$states[$fast]['message'];
+        unset($row['id']);
+        $row['bid_key']=strtoupper(bin2hex(random_bytes(5)));
+        app_check($wpdb->insert($table,$row)===1,'combined-turn outbox row');
+        $ids[]=$row['id']=(int)$wpdb->insert_id;
+        $state=$states[$fast];
+        $state['message']=(object)$row;
+        $property->setValue($sender,[$fast=>$state]);
+        $writes[$fast]=[];
+        $sender->handleInformation($fast,"[TEST-1-B2FHIM$]\r>\r");
+        app_wait($tick,static function () use (&$writes,$fast) { return isset($writes[$fast][1]); });
+        $proposal="FC EM TESTBID 120 70 0\r";
+        $tail=sprintf("F> %02X\r",(-array_sum(unpack('C*',$proposal)))&255);
+        $sender->handleInformation($fast,"FS $reply\r".$proposal,'mixed');
+        $sender->handleInformation($fast,$tail,'next');
+        $received=[];
+        $dispatch=static function ($peer,$data,$id,$netrom) use (&$received) { $received[]=[$id,$data,$netrom]; };
+        app_wait(static fn()=>$sender->pumpApplications(null,$dispatch),static fn()=>!$sender->applicationActive($fast));
+        app_check($received===[['mixed',$proposal,false],['next',$tail,false]] && $sender->reverseMode($fast)==='FC',
+            "FS $reply transfers remaining bytes and queued frames in order");
+        app_check(!in_array('mixed',$clean,true) && !in_array('next',$clean,true) && count($writes[$fast])===2,
+            'receiver owns staged IDs without redundant FF');
+        app_check($wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE id=%d',$table,$row['id']))===$outcome,
+            'outbound result committed independently');
+        $sender->onLinkDisconnected($fast,'operator_stopped');
+    }
+
     // Kill a live sender after payload admission but before the remote FF.
     $row = (array)$states[$slow]['message'];
     unset($row['id']);

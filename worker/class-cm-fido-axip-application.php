@@ -100,7 +100,13 @@ final class CM_FIDO_AXIP_Application
         $result['frame'] = $this->current;
         $this->deadline = null;
         --self::$busy;
-        $this->next();
+        // The next frame may already belong to the receiver.
+        if (($result['phase'] ?? '') === 'turn') {
+            $result['waiting'] = $this->waiting;
+            $this->waiting = [];
+        } else {
+            $this->next();
+        }
         return $result;
     }
 

@@ -1736,6 +1736,15 @@ final class CM_FIDO_AX25_FBB_Receiver
             }
             $json = @file_get_contents($path, false, null, 0, 8193);
             $state = is_string($json) ? json_decode($json, true) : null;
+            // Legacy completed checkpoints can retain an obsolete active flag.
+            // Preserve them while any referenced frame still exists.
+            if (is_array($state) && ($state['phase'] ?? '')==='complete' && is_array($state['safe_queue_ids'] ?? null)) {
+                foreach ($state['safe_queue_ids'] as $id) {
+                    if (!is_string($id) || !preg_match('/^\d{14}-[a-f0-9]{16}$/D',$id)
+                        || file_exists("$spool/$id.json") || file_exists("$spool/.quarantine/$id.json")) continue 2;
+                }
+                $state['active']=false;
+            }
             if (!is_array($state) || !self::isEmptySession($state)) {
                 continue;
             }

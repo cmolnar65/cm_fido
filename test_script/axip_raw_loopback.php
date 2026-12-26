@@ -30,7 +30,14 @@ $worker = proc_open([PHP_BINARY,dirname(__DIR__).'/worker/cm-fido-axip-worker.ph
 if (!$worker) throw new RuntimeException('Cannot start test worker.');
 echo "Private test logs in $dir\n";
 try {
-    usleep(1500000);
+    // WordPress and recovery startup may take longer under concurrent load.
+    $deadline=microtime(true)+15;
+    while (!str_contains((string)@file_get_contents("$dir/events"),'"raw_ip_listening":true')) {
+        if (microtime(true)>=$deadline || !proc_get_status($worker)['running']) {
+            throw new RuntimeException('Raw listener did not start.');
+        }
+        usleep(50000);
+    }
     foreach ([0x3f=>'',0x10=>"\xf0BBS\r",0x32=>"\xf0FF\r"] as $control=>$data) {
         $wire = cm_fido_axip_encode_address('K0BBS-7',false,true).cm_fido_axip_encode_address($peer,true).chr($control).$data;
         $wire .= pack('v',~cm_fido_axip_crc($wire)&65535);

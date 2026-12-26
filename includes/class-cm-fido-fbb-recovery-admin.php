@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
-require_once dirname(__DIR__) . '/worker/class-cm-fido-fbb-recovery-db.php';
+require_once __DIR__.'/class-cm-fido-axip-inventory.php';
 
 /** Authorized WordPress view and explicit resolution for retained FBB records. */
 final class CM_FIDO_FBB_Recovery_Admin
@@ -11,6 +11,7 @@ final class CM_FIDO_FBB_Recovery_Admin
     {
         add_action('admin_post_cm_fido_axip_control', [self::class, 'control']);
         add_action('admin_post_cm_fido_axip_summary', [self::class, 'download']);
+        add_action('admin_post_cm_fido_spool_move',[self::class,'moveFrame']);
         add_action('admin_menu', [self::class, 'menu']);
         add_action('admin_post_cm_fido_fbb_recovery_resolve', [self::class, 'resolve']);
         add_action('admin_post_cm_fido_fbb_bid_resolve', [self::class, 'resolveBid']);
@@ -74,8 +75,68 @@ final class CM_FIDO_FBB_Recovery_Admin
 
     public static function menu(): void
     {
+        add_submenu_page('tools.php','AX/IP spool','AX/IP spool','manage_options','cm-fido-axip-spool',[self::class,'spool']);
         add_submenu_page('tools.php', __('FBB Recovery', 'anything-goes-bbs'), __('FBB Recovery', 'anything-goes-bbs'),
             'manage_options', 'cm-fido-fbb-recovery', [self::class, 'render']);
+    }
+
+    public static function moveFrame(): void
+    {
+        if (!current_user_can('manage_options')) wp_die(esc_html__('Administrator access required.', 'anything-goes-bbs'));
+        $id=sanitize_text_field(wp_unslash($_POST['frame'] ?? ''));
+        $digest=sanitize_text_field(wp_unslash($_POST['digest'] ?? ''));
+        $restore=($_POST['operation'] ?? '')==='restore';
+        check_admin_referer('cm_fido_spool_'.$id.$digest.(int)$restore);
+        try {
+            $ok=CM_FIDO_AXIP_Inventory::move(CM_FIDO_AXIP_Inventory::ROOT,$id,$digest,$restore,get_current_user_id());
+        } catch (Throwable $error) { $ok=false; }
+        wp_safe_redirect(add_query_arg(['page'=>'cm-fido-axip-spool','archived'=>(int)$restore,'moved'=>(int)$ok],admin_url('tools.php')));
+        exit;
+    }
+
+    public static function spool(): void
+    {
+        if (!current_user_can('manage_options')) wp_die(esc_html__('Administrator access required.', 'anything-goes-bbs'));
+        $archive=!empty($_GET['archived']);
+        $page=max(1,min(100000,absint($_GET['paged'] ?? 1)));
+        $url=admin_url('tools.php?page=cm-fido-axip-spool');
+        echo '<div class="wrap"><h1>AX/IP spool</h1>';
+        if (isset($_GET['moved'])) echo !empty($_GET['moved']) ? '<p>Frame moved.</p>' : '<p>Move refused. Check worker, recovery holds, file changes and permissions.</p>';
+        echo '<p>Stop the AX/IP worker before moving frames. Archive preserves the file. Restore returns it for review without replaying it.</p>';
+        echo '<p><a href="'.esc_url($url).'">Pending</a> | <a href="'.esc_url($url.'&archived=1').'">Archive</a></p>';
+        try {
+            $inventory=new CM_FIDO_AXIP_Inventory(CM_FIDO_AXIP_Inventory::ROOT);
+            $rows=iterator_to_array($inventory->rows($archive,($page-1)*50,51));
+        } catch (Throwable $error) {
+            echo '<p>Spool unavailable.</p></div>';
+            return;
+        }
+        echo '<table class="widefat striped"><thead><tr>';
+        foreach (['Frame','MAP','From / To','Age','Classification','Recovery','Stored / proposed','Action'] as $label) echo '<th>'.esc_html($label).'</th>';
+        echo '</tr></thead><tbody>';
+        foreach (array_slice($rows,0,50) as $row) {
+            $id=$row['id'];
+            echo '<tr>';
+            foreach ([$id,$row['peer'] ?? '',($row['source'] ?? '').' / '.($row['destination'] ?? ''),
+                isset($row['age']) ? human_time_diff(time()-$row['age'],time()) : '',$row['kind'] ?? '',
+                $row['status'],($row['stored'] ?? 0).' / '.($row['proposals'] ?? 0)] as $value) echo '<td>'.esc_html($value).'</td>';
+            echo '<td>';
+            if ($row['block']==='') {
+                echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
+                foreach (['action'=>'cm_fido_spool_move','frame'=>$id,'digest'=>$row['digest'],'operation'=>$archive?'restore':'archive'] as $name=>$value) {
+                    echo '<input type="hidden" name="'.esc_attr($name).'" value="'.esc_attr($value).'">';
+                }
+                wp_nonce_field('cm_fido_spool_'.$id.$row['digest'].(int)$archive,'_wpnonce',false);
+                echo '<button class="button">'.($archive?'Restore':'Archive').'</button></form>';
+            }
+            echo '</td></tr>';
+        }
+        echo '</tbody></table>';
+        foreach (['Previous'=>$page-1,'Next'=>$page+1] as $label=>$number) {
+            if ($number<1 || ($number>$page && count($rows)<=50)) continue;
+            echo ' <a href="'.esc_url(add_query_arg(['paged'=>$number,'archived'=>(int)$archive],$url)).'">'.esc_html($label).'</a>';
+        }
+        echo '</div>';
     }
 
     public static function resolve(): void
