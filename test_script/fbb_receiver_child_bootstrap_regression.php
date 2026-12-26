@@ -23,13 +23,27 @@ $wpStub = <<<'PHP'
 <?php
 define('ABSPATH', __DIR__ . '/');
 class wpdb {
+    public string $prefix = 'wp_';
+    public string $last_error = '';
     public function prepare($query, ...$args) { return $query; }
-    public function get_col($query): array { return []; }
+    public function get_col($query): array {
+        return ['record_id','record_type','peer','owner_session','sequence_no','frame_id','state','payload',
+            'version','resolution','resolution_note','resolved_by','created_at','updated_at'];
+    }
+    public function get_var($query) {
+        if (strpos($query, 'SHOW TABLES') !== false) return 'wp_cm_fido_fbb_recovery';
+        if (strpos($query, 'GET_LOCK') !== false || strpos($query, 'IS_USED_LOCK') !== false) return 1;
+        return null;
+    }
+    public function get_row($query, $output = null) { return null; }
+    public function get_results($query, $output = null): array { return []; }
+    public function insert($table, $data, $format = null): int { return 1; }
+    public function query($query) { return 1; }
 }
 class CM_FIDO_Packet_Bulletins {
     public static function incoming_table(): string { return 'fixture_incoming'; }
 }
-function get_option($name, $default = false) { return $default; }
+function get_option($name, $default = false) { return $name === 'cm_fido_fbb_recovery_schema' ? '1' : $default; }
 $wpdb = new wpdb();
 file_put_contents(__DIR__ . '/startup.json', json_encode(['pid'=>getmypid(), 'server'=>$_SERVER['SERVER_NAME']]));
 echo "WordPress plugin startup output must not enter IPC\n";
