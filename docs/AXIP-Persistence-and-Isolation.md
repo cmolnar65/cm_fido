@@ -105,7 +105,16 @@ native regression starts supervised child processes with a simulated receiver
 callback; no live forwarding or spool operation is changed. See
 [FBB IPC protocol](FBB-IPC-Protocol.md).
 
-### 3f. FBB session and spool integration — outstanding
+### 3f. Existing receiver bridge — standalone step implemented
+
+A per-peer child bridge invokes the existing FBB receiver and frames its
+application-send requests ahead of durable-frame reports. A fixture exercises
+actual receiver greeting/session behavior in isolated storage, including a
+native subprocess path with a database stub. It is not connected to live
+forwarding and does not resolve uncertain sends or database transactions.
+See [FBB IPC protocol](FBB-IPC-Protocol.md).
+
+### 3g. FBB session and spool integration — outstanding
 
 Move FBB application session work behind the child boundary while keeping
 AX.25 link state and transmission ownership in the AX/IP worker. Define event
@@ -114,7 +123,7 @@ Retain each staged frame until the child reports a durable outcome, and define
 what happens if either process exits before a reply. Prevent stale responses,
 replays, duplicate message storage, and unbounded queues.
 
-### 3g. Recovery and operational rollout — outstanding
+### 3h. Recovery and operational rollout — outstanding
 
 Test concurrent peers, slow and crashed children, restart, partial frames,
 output backpressure, stale child replies, spool recovery, and duplicate BIDs.

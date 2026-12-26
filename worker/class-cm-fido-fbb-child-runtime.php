@@ -19,13 +19,21 @@ final class CM_FIDO_FBB_Child_Runtime
     private bool $inputEnded = false;
     private bool $inputFinished = false;
     private bool $failed = false;
+    private $nextTransmission;
+    private $transmissionQueued;
 
-    public function __construct(string $peer, string $session, callable $receive)
+    public function __construct(string $peer, string $session, callable $receive,
+        ?callable $nextTransmission = null, ?callable $transmissionQueued = null)
     {
+        if (($nextTransmission === null) !== ($transmissionQueued === null)) {
+            throw new InvalidArgumentException('Both FBB transmission callbacks are required.');
+        }
         $this->peer = strtoupper(trim($peer));
         $this->session = $session;
         $this->codec = new CM_FIDO_FBB_IPC_Codec($this->peer, $session);
         $this->handler = new CM_FIDO_FBB_Child_Frame_Handler($this->peer, $session, $receive);
+        $this->nextTransmission = $nextTransmission;
+        $this->transmissionQueued = $transmissionQueued;
     }
 
     /** Caller must honor availableInput() before reading from its pipe. */
@@ -80,6 +88,17 @@ final class CM_FIDO_FBB_Child_Runtime
 
     private function drainReplies(): bool
     {
+        if ($this->nextTransmission !== null) {
+            while (($bytes = ($this->nextTransmission)()) !== null) {
+                if (!is_string($bytes) || $bytes === '' || strlen($bytes) > CM_FIDO_FBB_IPC_Codec::MAX_PAYLOAD_BYTES) {
+                    throw new RuntimeException('Invalid FBB receiver transmission.');
+                }
+                $frame = $this->codec->tryEncode('send_application', $bytes, self::MAX_OUTPUT_BYTES - strlen($this->output));
+                if ($frame === null) return false;
+                $this->output .= $frame;
+                ($this->transmissionQueued)();
+            }
+        }
         while (($reply = $this->handler->nextReply()) !== null) {
             $frame = $this->codec->tryEncode($reply['type'], $reply['payload'], self::MAX_OUTPUT_BYTES - strlen($this->output));
             if ($frame === null) return false;
@@ -102,7 +121,8 @@ final class CM_FIDO_FBB_Child_Runtime
     }
     public function finished(): bool
     {
-        return !$this->failed && $this->inputFinished && $this->output === '' && $this->handler->nextReply() === null;
+        return !$this->failed && $this->inputFinished && $this->output === '' && $this->handler->nextReply() === null
+            && ($this->nextTransmission === null || ($this->nextTransmission)() === null);
     }
     public function pending(): array { return $this->handler->pending(); }
     private function healthy(): void
@@ -110,3 +130,4 @@ final class CM_FIDO_FBB_Child_Runtime
         if ($this->failed) throw new RuntimeException('FBB child runtime failed.');
     }
 }
+

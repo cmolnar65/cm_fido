@@ -204,8 +204,9 @@ in-memory outbox proves that the parent received the reply.
 `CM_FIDO_FBB_Child_Runtime` combines one framing codec with the child frame
 handler. It is a standalone stream adapter, not an FBB child executable and not
 connected to live forwarding. Its caller owns pipe I/O and supplies the receiver
-callback. The offline native fixture supplies a simulated callback; it does not
-open WordPress or persist messages.
+callback. The original native fixture supplies a simulated callback. A separate receiver
+fixture exercises the real receiver with a minimal database stub and temporary
+session storage; it is not a WordPress or full mail-storage test.
 
 The caller reads no more than `availableInput()`, passes bytes to `append()`,
 and calls `pump()` until it returns zero. A pump processes at most 16 input
@@ -225,3 +226,37 @@ handoff, and reaps both children. Its callback returns IDs for testing only.
 A production executable still needs independent WordPress initialization, a
 real receiver, bounded application-send events, recovery, and coordinated
 shutdown before it may be connected to live traffic.
+
+## Existing receiver and application-send requests
+
+`CM_FIDO_FBB_Child_Receiver` creates one existing FBB receiver for one peer,
+provides the receiver callback expected by the child frame handler, and buffers
+that receiver's application output. It must have exclusive ownership of the
+peer's FBB session files: do not run it concurrently with the in-process
+receiver for the same peer. It is not connected to live forwarding. The caller
+must initialize WordPress and a fresh database connection in the child when
+using real storage; no database connection may be inherited from the parent.
+
+The runtime optionally takes both `nextTransmission` and
+`transmissionQueued` callbacks. Receiver output is sent as `send_application`
+with binary bytes in the framed event payload. Requests generated while
+handling a frame are serialized before the corresponding `frame_durable`
+reply. At most 256 actions or 65,536 raw action bytes can be pending in the
+receiver bridge. If a request cannot be queued, processing fails and the
+parent must retain unresolved staged frames. Runtime output backpressure
+retains the next action until it can be framed; no new frame is processed
+while earlier actions or durable replies remain blocked.
+
+The future parent must validate session and peer identity, process requests in
+order, and resolve the result of each `send_application` before acting on a
+later durable report. A request in a pipe is not an AX.25 send, AX.25
+acknowledgment, or remote message acceptance. The action and the receiver's
+session update are not one durable transaction; process exits and uncertain
+send outcomes require explicit recovery rather than blind replay. The current
+bridge does not implement transmission acknowledgments, FBB forwarder or
+NET/ROM integration, WordPress bootstrap, or live spool cleanup.
+
+The receiver regression exercises an actual BBS greeting and session save in
+temporary storage. Its optional native child uses a stub `wpdb`, so neither
+regression establishes real WordPress database or production forwarding
+behavior.
