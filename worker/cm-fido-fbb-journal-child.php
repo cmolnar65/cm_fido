@@ -4,6 +4,7 @@ if (PHP_SAPI !== 'cli') exit(1);
 ini_set('display_errors', '0');
 require_once __DIR__ . '/class-cm-fido-fbb-ipc-codec.php';
 require_once __DIR__ . '/class-cm-fido-fbb-send-intent-store.php';
+require_once __DIR__ . '/class-cm-fido-fbb-frame-claim-store.php';
 
 // Disk calls occur in this per-peer subprocess; stdout is framed IPC only.
 try {
@@ -12,6 +13,7 @@ try {
     $peer = strtoupper(trim((string) $argv[2]));
     $codec = new CM_FIDO_FBB_IPC_Codec($peer, (string) $argv[3]);
     $store = new CM_FIDO_FBB_File_Send_Intent_Store($directory);
+    $claims = new CM_FIDO_FBB_File_Frame_Claim_Store($directory);
     while (true) {
         $bytes = fread(STDIN, 8192);
         if ($bytes === false) throw new RuntimeException('Journal IPC read failed.');
@@ -21,20 +23,25 @@ try {
         while (($event = $codec->next()) !== null) {
             $payload = $event['payload'];
             $data = is_string($payload) && strlen($payload) <= 16384 ? json_decode($payload, true, 4) : null;
-            if ($event['type'] !== 'intent_prepare' || !is_array($data)
-                || array_keys($data) !== ['session','seq','outstanding']
-                || json_encode($data, JSON_UNESCAPED_SLASHES) !== $payload
-                || !is_string($data['session'] ?? null) || !is_int($data['seq'] ?? null)
-                || !is_array($data['outstanding'] ?? null) || array_values($data['outstanding']) !== $data['outstanding']) {
+            $intent = $event['type'] === 'intent_prepare' && is_array($data)
+                && array_keys($data) === ['session','seq','outstanding'] && is_int($data['seq'] ?? null)
+                && is_array($data['outstanding'] ?? null) && array_values($data['outstanding']) === $data['outstanding'];
+            $claim = $event['type'] === 'claim_frame' && is_array($data)
+                && array_keys($data) === ['session','id'] && is_string($data['id'] ?? null);
+            if ((!$intent && !$claim) || json_encode($data, JSON_UNESCAPED_SLASHES) !== $payload
+                || !is_string($data['session'] ?? null)) {
                 throw new RuntimeException('Invalid journal request.');
             }
             try {
-                $store->begin($peer, $data['session'], $data['seq'], $data['outstanding']);
+                if ($intent) $store->begin($peer, $data['session'], $data['seq'], $data['outstanding']);
+                else $claims->claim($peer, $data['session'], $data['id']);
                 $prepared = true;
             } catch (Throwable $error) { $prepared = false; }
-            $reply = json_encode(['session'=>$data['session'], 'seq'=>$data['seq'], 'prepared'=>$prepared], JSON_UNESCAPED_SLASHES);
+            $reply = json_encode($intent
+                ? ['session'=>$data['session'], 'seq'=>$data['seq'], 'prepared'=>$prepared]
+                : ['session'=>$data['session'], 'id'=>$data['id'], 'prepared'=>$prepared], JSON_UNESCAPED_SLASHES);
             if (!is_string($reply)) throw new RuntimeException('Cannot encode journal response.');
-            $wire = $codec->encode('intent_result', $reply);
+            $wire = $codec->encode($intent ? 'intent_result' : 'claim_result', $reply);
             while ($wire !== '') {
                 $written = fwrite(STDOUT, $wire);
                 if ($written === false || $written === 0) throw new RuntimeException('Journal IPC write failed.');
@@ -49,3 +56,4 @@ try {
     fwrite(STDERR, "FBB journal child stopped.\n");
     exit(1);
 }
+

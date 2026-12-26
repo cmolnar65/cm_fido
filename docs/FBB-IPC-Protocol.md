@@ -441,3 +441,45 @@ functions, `fsync`, and a private sync-capable journal directory.
 The native regression deliberately stalls one helper while a second helper
 writes a real temporary intent, then checks the earlier-session gate. It does
 not transmit on a network or simulate sudden power loss.
+
+## Durable staged-frame claims
+
+`CM_FIDO_FBB_File_Frame_Claim_Store` records one exclusive owner for a staged
+frame ID in the private journal directory. It creates a marker exclusively,
+syncs the marker and directory before reporting success, and never stores frame
+contents. Existing, malformed, or partial markers block another owner. Claims
+have no timeout and are not automatically released after a crash. Inspection
+reports the ID and, when valid, its peer and session. Release requires the exact
+owner and session, an already-reaped child, and independent reconciliation of
+receiver state, send intents, BID records, and the original spool record.
+Corrupt claims cannot be automatically released by this API.
+
+The process intent service can also issue `claim_frame` requests to its
+per-peer journal child. The child performs the filesystem work and returns a
+session- and ID-matched `claim_result`; a failed, stale, missing, or timed-out
+result stops the affected peer and leaves the original frame staged. The
+coordinator can opt into claims by passing the same asynchronous journal service
+as both its intent and claim service. Its existing behavior is unchanged when
+claims are omitted.
+
+With claims enabled, the first `submit()` requests the claim and returns false.
+The caller must continue ticking, then retry the identical peer, ID, bytes, and
+mode until it returns true. The receiver receives no frame before the synced
+claim succeeds. One claim can be pending per peer, and an in-memory reservation
+prevents the same ID being submitted to another peer within that coordinator.
+The filesystem's exclusive claim prevents a second coordinator using the same
+private directory from taking it. A parent crash loses in-memory state but not
+the synced claim; a replacement owner must reconcile it rather than blindly
+replay. Supervisor backpressure after a successful claim leaves the claim and
+pending frame in place for retry. Stopping or retiring a peer does not release
+its claim or delete the spool record.
+
+The implementation retains a per-frame lock file after release to avoid races
+between old and new lock holders. Operational lock-file cleanup is not yet
+implemented. Claim storage must be private, shared by all would-be owners of the
+same spool, and support file and directory fsync. The native regression tests
+competing child processes, a killed owner, corrupt markers, and a receiver child
+using a temporary WordPress fixture; it does not test a real database or power
+failure. This remains standalone: durable receiver checkpoint/spool consistency,
+claim cleanup, send-intent reconciliation, and live worker integration are still
+required.

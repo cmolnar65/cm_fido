@@ -159,7 +159,17 @@ stalled helpers time out without running disk I/O in the parent loop. A native
 regression stalls one helper while another writes an intent. This is not yet
 connected to live AX/IP forwarding. See [FBB IPC protocol](FBB-IPC-Protocol.md).
 
-### 3l. FBB session and spool integration — outstanding
+### 3l. Durable frame claims — standalone integration implemented
+
+An optional claim service records exclusive staged-frame ownership through the
+per-peer journal helpers before the coordinator submits a frame to its receiver
+child. Claims survive process exits and require explicit reconciliation; the
+original spool record is not removed. Native tests cover competing owners and
+crashes. It is not wired into live forwarding, and receiver checkpoint/spool
+consistency and operational claim cleanup remain outstanding. See
+[FBB IPC protocol](FBB-IPC-Protocol.md).
+
+### 3m. FBB session and spool integration — outstanding
 
 Move FBB application session work behind the child boundary while keeping
 AX.25 link state and transmission ownership in the AX/IP worker. Define event
@@ -168,7 +178,7 @@ Retain each staged frame until the child reports a durable outcome, and define
 what happens if either process exits before a reply. Prevent stale responses,
 replays, duplicate message storage, and unbounded queues.
 
-### 3m. Recovery and operational rollout — outstanding
+### 3n. Recovery and operational rollout — outstanding
 
 Test concurrent peers, slow and crashed children, restart, partial frames,
 output backpressure, stale child replies, spool recovery, and duplicate BIDs.

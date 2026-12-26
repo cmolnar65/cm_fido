@@ -4,6 +4,7 @@ declare(strict_types=1);
 if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
 require_once __DIR__ . '/class-cm-fido-fbb-child-supervisor.php';
 require_once __DIR__ . '/class-cm-fido-fbb-parent-dispatch.php';
+require_once __DIR__ . '/class-cm-fido-fbb-frame-claim-store.php';
 
 /** Coordinates isolated receiver children; does not remove spool records. */
 final class CM_FIDO_FBB_Receiver_Coordinator
@@ -11,16 +12,20 @@ final class CM_FIDO_FBB_Receiver_Coordinator
     private CM_FIDO_FBB_Child_Supervisor $supervisor;
     private $send;
     private CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents;
+    private ?CM_FIDO_FBB_Async_Frame_Claim_Store $claims;
     private array $peers = [];
     /** Spool IDs may belong to only one child session in this coordinator. */
     private array $owners = [];
 
     public function __construct(CM_FIDO_FBB_Child_Supervisor $supervisor, callable $send,
-        CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents = null)
+        CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents = null,
+        ?CM_FIDO_FBB_Async_Frame_Claim_Store $claims = null)
     {
+        if ($claims !== null && $claims !== $intents) throw new InvalidArgumentException('Claims require the same asynchronous journal service.');
         $this->supervisor = $supervisor;
         $this->send = $send;
         $this->intents = $intents;
+        $this->claims = $claims;
     }
 
     public function start(string $peer): string
@@ -29,7 +34,7 @@ final class CM_FIDO_FBB_Receiver_Coordinator
         if (isset($this->peers[$peer])) throw new RuntimeException('FBB peer requires explicit retirement.');
         $session = $this->supervisor->start($peer);
         $this->peers[$peer] = ['session'=>$session, 'dispatch'=>new CM_FIDO_FBB_Parent_Dispatch($peer, $session, $this->send, $this->intents),
-            'state'=>'running', 'reason'=>''];
+            'state'=>'running', 'reason'=>'', 'pending_claim'=>null];
         return $session;
     }
 
@@ -41,17 +46,33 @@ final class CM_FIDO_FBB_Receiver_Coordinator
             throw new RuntimeException('FBB receiver is unavailable.');
         }
         $dispatch = $this->peers[$peer]['dispatch'];
-        if (isset($this->owners[$id])) throw new RuntimeException('FBB frame already belongs to a child.');
+        $pending = $this->peers[$peer]['pending_claim'];
+        if (isset($this->owners[$id]) && ($pending === null || $pending['id'] !== $id || $this->owners[$id] !== $peer)) {
+            throw new RuntimeException('FBB frame already belongs to a child.');
+        }
         if ($bytes === '' || !in_array($mode, [null, 'FA', 'FB', 'FC', 'MBL', 'MBL-IN'], true)
             || !$dispatch->canRegister($id)) throw new InvalidArgumentException('Invalid or unavailable FBB frame.');
         $payload = json_encode(['id'=>$id, 'bytes'=>base64_encode($bytes), 'reverse'=>$mode], JSON_UNESCAPED_SLASHES);
         if (!is_string($payload) || strlen($payload) > CM_FIDO_FBB_IPC_Codec::MAX_PAYLOAD_BYTES) {
             throw new InvalidArgumentException('FBB frame exceeds IPC limit.');
         }
+        if ($this->claims !== null) {
+            if ($pending !== null && ($pending['id'] !== $id || $pending['payload'] !== $payload)) {
+                throw new RuntimeException('A different FBB frame claim is pending.');
+            }
+            if ($pending === null) {
+                if (!$this->claims->requestClaim($peer, $this->peers[$peer]['session'], $id)) return false;
+                $this->peers[$peer]['pending_claim'] = ['id'=>$id, 'payload'=>$payload, 'state'=>'waiting'];
+                $this->owners[$id] = $peer;
+                return false;
+            }
+            if ($pending['state'] !== 'ready') return false;
+        }
         if (!$this->supervisor->enqueue($peer, 'frame_input', $payload)) return false;
         // These operations occur in one event-loop turn before supervisor tick.
         $dispatch->register($id);
         $this->owners[$id] = $peer;
+        $this->peers[$peer]['pending_claim'] = null;
         return true;
     }
 
@@ -60,6 +81,28 @@ final class CM_FIDO_FBB_Receiver_Coordinator
     {
         $notices = [];
         if ($this->intents instanceof CM_FIDO_FBB_Async_Send_Intent_Store) $this->intents->tick($now);
+        if ($this->claims !== null) {
+            foreach (array_keys($this->peers) as $peer) {
+                $entry = &$this->peers[$peer];
+                if ($entry['state'] !== 'running' || ($entry['pending_claim']['state'] ?? '') !== 'waiting') { unset($entry); continue; }
+                try {
+                    $result = $this->claims->claimResult($peer, $entry['session'], $entry['pending_claim']['id']);
+                    if ($result === true) $entry['pending_claim']['state'] = 'ready';
+                    elseif ($result === false) {
+                        unset($entry);
+                        $this->fail($peer, 'claim_failed', $now, true);
+                        $notices[] = ['event'=>'receiver_channel_failed','peer'=>$peer,'reason'=>'claim_failed'];
+                        continue;
+                    }
+                } catch (Throwable $error) {
+                    unset($entry);
+                    $this->fail($peer, 'claim_failed', $now, true);
+                    $notices[] = ['event'=>'receiver_channel_failed','peer'=>$peer,'reason'=>'claim_failed'];
+                    continue;
+                }
+                unset($entry);
+            }
+        }
         foreach ($this->supervisor->tick($now) as $event) {
             $peer = (string) ($event['peer'] ?? '');
             if (!isset($this->peers[$peer]) || ($event['session'] ?? '') !== $this->peers[$peer]['session']) continue;
@@ -113,8 +156,10 @@ final class CM_FIDO_FBB_Receiver_Coordinator
         $peer = strtoupper(trim($peer));
         if (!isset($this->peers[$peer])) throw new InvalidArgumentException('Unknown FBB receiver peer.');
         $entry = $this->peers[$peer];
+        $outstanding = $entry['dispatch']->outstanding();
+        if ($entry['pending_claim'] !== null) $outstanding[] = $entry['pending_claim']['id'];
         return ['peer'=>$peer, 'session'=>$entry['session'], 'state'=>$entry['state'], 'reason'=>$entry['reason'],
-            'child_running'=>$this->supervisor->hasPeer($peer), 'outstanding'=>$entry['dispatch']->outstanding(),
+            'child_running'=>$this->supervisor->hasPeer($peer), 'outstanding'=>$outstanding,
             'reported_durable'=>$entry['dispatch']->readyForCleanup(), 'queued_events'=>$entry['dispatch']->queuedEvents()];
     }
 
@@ -131,5 +176,6 @@ final class CM_FIDO_FBB_Receiver_Coordinator
         return $result;
     }
 }
+
 
 
