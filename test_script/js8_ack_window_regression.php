@@ -1,23 +1,8 @@
 <?php
 declare(strict_types=1);
 define('ABSPATH', __DIR__);
-function wp_json_encode($x) { return json_encode($x); }
-function wp_rand($a,$b) { static $n=1000000; return ++$n; }
-class FakeDB {
-    public string $options='options'; public ?string $raw=null;
-    public function prepare($sql,...$args) { return [$sql,$args]; }
-    public function get_var($q) { return $this->raw; }
-    public function query($q) {
-        if (str_starts_with($q[0], 'INSERT')) { $this->raw ??= '[]'; return 1; }
-        if (str_starts_with($q[0], 'UPDATE')) {
-            [$table,$next,$option,$prior]=$q[1];
-            if ($this->raw !== $prior) return 0;
-            $this->raw=$next; return 1;
-        }
-        throw new RuntimeException('unexpected query');
-    }
-}
-$wpdb=new FakeDB();
+require __DIR__ . '/fixtures/js8_outbox_db.php';
+$wpdb=new JS8OutboxDB();
 require __DIR__.'/../includes/class-cm-fido-js8-relay-outbox.php';
 function ck($v,$m) { if (!$v) throw new RuntimeException($m); echo "PASS: $m\n"; }
 function createJob($id,$peer,$now,$seconds=180,$kind='ACK') {

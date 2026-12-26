@@ -23,7 +23,7 @@ class CM_FIDO_KISS_Port_Settings {
 class CM_FIDO_JS8_Queries { public static function observe(...$args): void {} }
 require __DIR__ . '/fixtures/js8_worker_options.php';
 require __DIR__ . '/../includes/class-cm-fido-js8-received.php';
-require __DIR__ . '/../includes/class-cm-fido-rf-beacon.php';
+require_once __DIR__ . '/../includes/class-cm-fido-rf-beacon.php';
 require __DIR__ . '/../worker/class-cm-fido-js8-port.php';
 $count = 0;
 function check(bool $ok, string $label): void {

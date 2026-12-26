@@ -165,6 +165,17 @@ try {
     cycle_check(cycle_wait(function () use (&$wire, $read, $prefix): bool {
         $read(); return str_contains($wire, $prefix . "UMSG n0rem xx9xxx BPQ direct\n");
     }), 'BPQ directed message reaches the intended Convers user');
+    // The reflection above also advertised N0REM on Convers. BPQ must fail closed
+    // until that duplicate presence has left the channel.
+    fwrite($peer, $prefix . "UMSG xx9xxx n0rem Ambiguous direct\n");
+    cycle_check(cycle_wait(fn(): bool => cycle_count('Ambiguous direct') === 1), 'Ambiguous direct reaches shared Chat');
+    $bpqWire .= cycle_sync($circuit);
+    cycle_check(!str_contains($bpqWire, 'Ambiguous direct'), 'Duplicate N0REM blocks BPQ delivery');
+    fwrite($peer, $prefix . "USER n0rem remote 0 100 -1\n");
+    cycle_check(cycle_wait(static function (): bool {
+        $matches = array_filter(CM_FIDO_Packet_Chat::presence(), static fn(array $p): bool => $p['label'] === 'N0REM');
+        return count($matches) === 1 && reset($matches)['remote_node'] === 'N0ONE-2';
+    }), 'Only the BPQ identity remains online for N0REM');
     fwrite($peer, $prefix . "UMSG xx9xxx n0rem Convers direct\n");
     cycle_check(cycle_wait(fn(): bool => cycle_count('Convers direct') === 1), 'Convers directed message enters shared Chat');
     cycle_check(cycle_wait(function () use ($circuit, &$bpqWire): bool {

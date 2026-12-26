@@ -10,7 +10,7 @@ class CM_FIDO_JS8_Queries {
 require __DIR__ . '/fixtures/js8_worker_options.php';
 require __DIR__ . '/../includes/class-cm-fido-js8-received.php';
 require __DIR__ . '/../worker/class-cm-fido-js8-port.php';
-require __DIR__ . '/../includes/class-cm-fido-rf-beacon.php';
+require_once __DIR__ . '/../includes/class-cm-fido-rf-beacon.php';
 $count = 0;
 function check(bool $ok, string $label): void {
     if (!$ok) { throw new RuntimeException($label); }

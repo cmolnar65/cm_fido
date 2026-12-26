@@ -3,16 +3,9 @@ declare(strict_types=1);
 
 require_once __DIR__ . '/../worker/class-cm-fido-convers-codec.php';
 define('ABSPATH', __DIR__);
+function get_option(string $name, $default = false) { return $default; }
 require_once __DIR__ . '/../includes/class-cm-fido-packet-mail-settings.php';
 
-final class CM_FIDO_External_Service_Defaults
-{
-    public static function enabledByDefault(): bool { return false; }
-}
-final class CM_FIDO_Terminal_Colors
-{
-    public const DEFAULTS = [];
-}
 final class CM_FIDO_Packet_Chat
 {
     public static function topic(string $topic): ?string

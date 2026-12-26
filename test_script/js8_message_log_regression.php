@@ -3,6 +3,13 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { exit(1); }
 define('ABSPATH', __DIR__);
 define('CM_FIDO_JS8_MESSAGE_LOG_DIR', sys_get_temp_dir() . '/js8-msg-log-' . bin2hex(random_bytes(8)));
+require __DIR__ . '/fixtures/js8_outbox_db.php';
+require_once __DIR__ . '/../includes/class-cm-fido-js8-received.php';
+require_once __DIR__ . '/../includes/class-cm-fido-rf-beacon.php';
+require_once __DIR__ . '/../includes/class-cm-fido-js8-relay-outbox.php';
+class CM_FIDO_JS8_Queries {
+    public static function observeDirectResponse(string $id, string $kind, int $now): void {}
+}
 function wp_unslash($v) { return $v; }
 require __DIR__ . '/../includes/class-cm-fido-js8-message-log.php';
 require __DIR__ . '/../worker/class-cm-fido-js8-port.php';
@@ -65,10 +72,31 @@ try {
     $observe=new ReflectionMethod($worker,'observeMessageLogTx');
     $observe->invoke($worker,'TX.START',[],$now+1);
     $observe->invoke($worker,'TX.END',[],$now+2);
-    $observe->invoke($worker,'RX.DIRECTED',['FROM'=>'OTHER','TO'=>'KO4YAW','CMD'=>'ACK'],$now+3);
-    verify($tx->getValue($worker)!==null,'unrelated ACK not attributed');
-    $observe->invoke($worker,'RX.DIRECTED',['FROM'=>'W7FAA','TO'=>'KO4YAW','CMD'=>'ACK'],$now+4);
-    verify($tx->getValue($worker)===null,'matching possible ACK ends observation');
+    // Direct ACKs correlate against the persisted outbox after TX.END, even
+    // when the transient modem observation is no longer available.
+    $tx->setValue($worker, null);
+    $wpdb = new JS8OutboxDB();
+    $card = ['driver'=>'js8','host'=>'localhost','tcpport'=>2442,'channel'=>0];
+    foreach (['port'=>$card,'serviceCard'=>$card,'localCall'=>'KO4YAW'] as $property=>$value) {
+        (new ReflectionProperty($worker, $property))->setValue($worker, $value);
+    }
+    $job = ['id'=>'queued-1','user'=>23,'packet'=>0,'port'=>7,'operator'=>'KO4YAW','expires'=>$now+180];
+    $route = ['path'=>['KO4YAW','W7FAA'],'kind'=>'direct'];
+    verify(CM_FIDO_JS8_Relay_Outbox::add($job,$route,$now)!==null,'outbox job queued');
+    foreach (['SUBMITTING','SUBMITTED','TRANSMITTING'] as $state) {
+        verify(CM_FIDO_JS8_Relay_Outbox::update('queued-1',$state,$now),'outbox '.$state);
+    }
+    $window = ['kind'=>'ACK','station'=>'KO4YAW','peer'=>'W7FAA','endpoint'=>CM_FIDO_RF_Beacon::endpoint($card),'seconds'=>180];
+    verify(CM_FIDO_JS8_Relay_Outbox::update('queued-1','TX COMPLETED',$now+2,'',0,[],$window),'ACK window opened');
+    $response = new ReflectionMethod($worker,'observeOutboxResponse');
+    $ack = ['TO'=>'KO4YAW','CMD'=>'ACK'];
+    $before = file($path);
+    $response->invoke($worker,['FROM'=>'OTHER1']+$ack,$now+3,true,false);
+    verify(file($path)===$before,'unrelated ACK not attributed');
+    $response->invoke($worker,['FROM'=>'W7FAA']+$ack,$now+4,true,false);
+    verify(count(file($path))===count($before)+1,'matching possible ACK logged once');
+    $response->invoke($worker,['FROM'=>'W7FAA']+$ack,$now+5,true,false);
+    verify(count(file($path))===count($before)+1,'matching possible ACK ends observation');
     $last=array_map(static fn($line)=>json_decode(json_decode($line,true)['record'],true),array_slice(file($path),-3));
     verify(array_column($last,'kind')===['tx.possible_start','tx.possible_end','tx.possible_remote_ack'],'observations persisted');
     verify($last[2]['trace_id']==='queued-1','TX trace preserved');
