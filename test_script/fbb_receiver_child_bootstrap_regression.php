@@ -40,11 +40,11 @@ class wpdb {
     public function get_row($query, $output = null) { return null; }
     public function get_results($query, $output = null): array { return []; }
     public function insert($table, $data, $format = null): int {
-        $path = ABSPATH . 'db-writes.json';
-        $writes = is_file($path) ? json_decode((string) file_get_contents($path), true) : [];
-        if (!is_array($writes)) $writes = [];
-        $writes[] = ['table'=>$table,'data'=>$data];
-        file_put_contents($path, json_encode($writes));
+        $path = ABSPATH . 'startup.json';
+        $state = is_file($path) ? json_decode((string) file_get_contents($path), true) : [];
+        if (!is_array($state)) $state = [];
+        $state['db_writes'][] = ['table'=>$table,'data'=>$data];
+        file_put_contents($path, json_encode($state));
         return 1;
     }
     public function query($query) { return 1; }
@@ -91,9 +91,8 @@ try {
     $info = json_decode((string) file_get_contents($root . '/startup.json'), true);
     bootstrap_check(is_array($info) && (int) ($info['pid'] ?? 0) > 0 && (int) $info['pid'] !== getmypid()
         && ($info['server'] ?? '') === 'fixture.example', 'WordPress bootstrap runs in a fresh process with configured server name');
-    $writes = json_decode((string) file_get_contents($root . '/db-writes.json'), true);
     $checkpointSaved = false;
-    foreach ((array) $writes as $write) {
+    foreach ((array) ($info['db_writes'] ?? []) as $write) {
         if (($write['data']['record_type'] ?? '') === 'checkpoint') $checkpointSaved = true;
     }
     bootstrap_check($checkpointSaved, 'real receiver writes its isolated database checkpoint');
@@ -119,7 +118,6 @@ bootstrap_check(is_array($exit) && ($exit['exit_code'] ?? null) === 1 && !$bad->
 foreach ((array) glob($spool . '/.fbb-sessions/*') as $file) @unlink($file);
 @rmdir($spool . '/.fbb-sessions');
 @unlink($root . '/startup.json');
-@unlink($root . '/db-writes.json');
 @unlink($root . '/wp-load.php');
 @rmdir($root); @rmdir($spool); @rmdir($base);
 echo "PASS: FBB receiver child bootstrap checks\n";
