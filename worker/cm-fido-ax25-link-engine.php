@@ -123,7 +123,7 @@ final class CM_FIDO_AX25_Link_Engine
         if ($link['state'] === 'disconnecting' && $unmasked === 0x63 && $pollFinal) {
             $link['state'] = 'disconnected';
             $link['next_connect_at'] = microtime(true) + $this->reconnectDelay;
-            $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => 'local_forwarding_complete']);
+            $log(['event' => 'ax25_link_disconnected', 'peer' => $peerCall, 'reason' => (string) ($link['disconnect_reason'] ?? 'local_forwarding_complete')]);
             unset($link);
             return;
         }
@@ -659,14 +659,14 @@ final class CM_FIDO_AX25_Link_Engine
                     }
                 } else {
                     $log(['event' => 'ax25_information_timeout', 'peer' => $peerCall]);
-                    $link['pending_i_frame'] = null;
-                    $link['pending_i_sent_at'] = null;
-                    $link['pending_i_ns'] = null;
-                    $link['pending_i_netrom'] = false;
-                    $link['pending_rtt_id'] = null;
-                    $link['pending_rtt_sent_at'] = null;
-                    $link['next_inp3_probe'] = $now + 60.0;
-                    $link['retries'] = (int) ($link['retries'] ?? 0) + 1;
+                    // Do not discard an unacknowledged sequence number while
+                    // continuing the connection. Reset the link instead.
+                    if ($this->disconnectPeer((string) $peerCall, $send, $log)) {
+                        $link['disconnect_reason'] = 'information_timeout';
+                    } else {
+                        $this->transportClosed((string) $peerCall, $log, 'information_timeout');
+                    }
+                    continue;
                 }
             }
             if (!empty($link['queued_information']) && empty($link['pending_i_frame']) && empty($link['remote_busy'])) {
@@ -820,6 +820,7 @@ final class CM_FIDO_AX25_Link_Engine
         $wasConnecting = ($previous['state'] ?? '') === 'connecting';
         $link['state'] = 'connected';
         $link['direction'] = $direction;
+        unset($link['disconnect_reason']);
         $link['connected_at'] = gmdate('c', $now);
         $link['last_heard'] = gmdate('c', $now);
         $link['last_heard_unix'] = $now;
