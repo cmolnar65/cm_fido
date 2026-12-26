@@ -30,6 +30,7 @@ require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-spool-control.php'
 require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-axip-tcp.php';
+require_once __DIR__ . '/class-cm-fido-axip-async-resolver.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
@@ -862,7 +863,16 @@ function cm_fido_axip_run(array $options): int
     if ($peers === []) {
         cm_fido_axip_log(['event' => 'listener_no_maps'], $log_path, $options['syslog']);
     }
-    cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
+    $resolver = new CM_FIDO_AXIP_Async_Resolver(static function (array $event) use ($log_path, $options): void {
+        cm_fido_axip_log($event, $log_path, $options['syslog']);
+    });
+    $resolver_failed = $resolver->schedule($peers, microtime(true));
+    if ($resolver_failed !== []) {
+        $fallback = array_intersect_key($peers, array_fill_keys($resolver_failed, true));
+        cm_fido_axip_log(['event' => 'map_resolver_fallback', 'reason' => 'process_start_failed'], $log_path, $options['syslog']);
+        cm_fido_axip_resolve_peers($fallback, $options['syslog'], $log_path);
+        $peers = array_replace($peers, $fallback);
+    }
     $sockets = cm_fido_axip_open_sockets($config['listeners']);
     $raw_listener = null;
     if (in_array(true, array_column($peers, 'raw'), true)) {
@@ -1293,6 +1303,7 @@ function cm_fido_axip_run(array $options): int
     $nts_alert_cursor = 0;
     $next_nodes_poll_reply = 0;
     while (true) {
+        $resolver->tick($peers, microtime(true));
         $active_tcp_maps = $port_stopped ? [] : array_diff_key($peers, $stopped_maps);
         $tcp->connectDue($active_tcp_maps, microtime(true));
         $read = array_column($sockets, 'socket');
@@ -2217,7 +2228,13 @@ function cm_fido_axip_run(array $options): int
             $last_snapshot = $now;
         }
         if ($now - $last_resolution >= 900) {
-            cm_fido_axip_resolve_peers($peers, $options['syslog'], $log_path);
+            $resolver_failed = $resolver->schedule($peers, microtime(true));
+            if ($resolver_failed !== []) {
+                $fallback = array_intersect_key($peers, array_fill_keys($resolver_failed, true));
+                cm_fido_axip_log(['event' => 'map_resolver_fallback', 'reason' => 'process_start_failed'], $log_path, $options['syslog']);
+                cm_fido_axip_resolve_peers($fallback, $options['syslog'], $log_path);
+                $peers = array_replace($peers, $fallback);
+            }
             $last_resolution = $now;
         }
         if ($now - $last_spool_cleanup >= CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL) {
@@ -2311,6 +2328,7 @@ function cm_fido_axip_run(array $options): int
         fclose($listener['socket']);
     }
     $tcp->close();
+    $resolver->close();
     cm_fido_axip_log(['event' => 'listener_stopped'], $log_path, $options['syslog']);
     return $restart_requested ? CM_FIDO_Packet_Sysop::AXIP_RESTART_EXIT : 0;
 }
