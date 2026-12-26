@@ -81,10 +81,11 @@ final class CM_FIDO_FBB_Live_Child
             true, $this->session, false, true);
 
         // A new link must not silently consume a previous owner's partial input.
-        $previous = CM_FIDO_FBB_Recovery_DB::loadCheckpoint($peer, true);
-        if (!CM_FIDO_FBB_Recovery_DB::canStartReceiver($peer) || !empty($previous['pending_queue_ids']) || !empty($previous['receiving']) || !empty($previous['proposals'])) {
+        try {
+            CM_FIDO_FBB_Recovery_DB::requireCleanStart($peer);
+        } catch (Throwable $error) {
             $log(['event'=>'packet_fbb_reconciliation_required']);
-            throw new RuntimeException('FBB recovery required.');
+            throw $error;
         }
         $receiver->onLinkConnected($peer);
         if ($role !== 'direct') $receiver->beginFbbConversation($peer);
@@ -118,6 +119,9 @@ final class CM_FIDO_FBB_Live_Child
             $this->bytes = 0;
             while (($reply = $handler->nextReply()) !== null) {
                 if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) throw new RuntimeException('FBB owner lost.');
+                foreach (json_decode($reply['payload'], true) as $safe) {
+                    if (!$receiver->prepareCleanup($safe, $spool)) throw new RuntimeException('Cannot certify durable frame.');
+                }
                 $this->emit('frame_durable', $reply['payload']);
                 foreach (json_decode($reply['payload'], true) as $safe) {
                     $this->confirm('cleaned', $safe);

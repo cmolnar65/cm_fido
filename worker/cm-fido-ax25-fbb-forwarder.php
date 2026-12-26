@@ -223,7 +223,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     }
 
     /** Check the independent forwarding and reverse poll schedules. */
-    public function tick(array $routes, CM_FIDO_AX25_Link_Engine|CM_FIDO_VARA_Port $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null, bool $batchQueueLookup = false): void
+    public function tick(array $routes, CM_FIDO_AX25_Link_Engine|CM_FIDO_VARA_Port $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null, bool $batchQueueLookup = false, ?array $queueSnapshot = null, ?callable $selection = null, array $draining = []): void
     {
         // Keep each peer's queued and unacknowledged data until its AX.25
         // window is drained; do not make other peers wait for that drain.
@@ -234,6 +234,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 unset($this->disconnectWhenIdle[$peer]);
             }
         }
+        // A reload blocks new work only. It must never obstruct existing DISC/UA cleanup.
+        $terminalPeers += $draining;
         $now = time();
         // A pending direct-link handoff must not outlive its configured route,
         // allowed window, or a terminal/inbound reservation for that peer.
@@ -314,15 +316,20 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 }
                 continue;
             }
+            if (isset($draining[$peer])) continue;
             $lookForMail = $forwardDue || !empty($route['send_new_without_poll']);
             if ($batchQueueLookup && $lookForMail && !$forwardDue && !$reverseDue) {
                 if (!$queueBatchChecked) {
-                    $queuedPartners = $this->queuedImmediatePartners($routes);
+                    $queuedPartners = $queueSnapshot ?? $this->queuedImmediatePartners($routes);
                     $queueBatchChecked = true;
                 }
                 $lookForMail = $queuedPartners === null || isset($queuedPartners[$routePeer]);
             }
-            $message = $lookForMail ? $this->nextMessage($routePeer, $route, $routes, $peer) : null;
+            $message = null;
+            if ($lookForMail) {
+                $message = $selection ? $selection($routePeer,$peer,$routes) : $this->nextMessage($routePeer,$route,$routes,$peer);
+                if ($message === false) continue;
+            }
             if (!$forwardDue && !$reverseDue && !$message) {
                 if (($this->pollHandoffs[$peer] ?? '') === $routePeer) {
                     $this->releasePollHandoff($peer, 'poll_no_longer_due');
@@ -1168,7 +1175,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     }
 
     /** Find possible work only for this pass. A null result keeps the original lookups. */
-    private function queuedImmediatePartners(array $routes): ?array
+    public function queuedImmediatePartners(array $routes): ?array
     {
         global $wpdb;
         if (!class_exists('CM_FIDO_Packet_Bulletins')) {
@@ -1215,6 +1222,19 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         $this->queueBatchErrorLogged = false;
         return array_fill_keys(array_map('strtoupper', $rows), true);
+    }
+
+    /** Fresh read-only candidate for an AX/IP poll. Revalidate the configured transport. */
+    public function selectScheduled(string $partner, string $peer, array $routes, array $calls): ?object
+    {
+        foreach ($routes as $route) {
+            if (empty($route['enabled']) || empty($route['fbb_blocked']) || $partner !== $route['callsign']) continue;
+            $script = self::connectSteps((string) ($route['connect_script'] ?? ''));
+            if (!$script || $this->routeTransportPeer($route,$calls,$script) !== $peer) continue;
+            $route['script_types'] = $script['types'];
+            return $this->nextMessage($partner,$route,$routes,$peer);
+        }
+        throw new RuntimeException('Scheduled route changed.');
     }
 
     private function nextMessage(string $peer, array $route, array $configuredRoutes, string $transportPeer)

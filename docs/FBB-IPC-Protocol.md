@@ -30,8 +30,11 @@ performs its own journal operations under its connection's peer lock.
 4. The child emits `frame_durable` for safe IDs. The parent validates the
    batch, finishes the spool records and returns one `cleaned` receipt per
    successful ID. Only then can the owning child complete each database
-   claim. A crash between cleanup and claim completion leaves a claim for
-   operator review. No automatic replay is attempted.
+   claim. Before reporting durability the child records a cleanup_ready
+   resolution on the claimed row with the spool path hash and frame digest.
+   Startup can finish interrupted cleanup under the peer lock when the
+   certificate, checkpoint and intent ledger agree. Other claims remain
+   available for review. No automatic transmission replay is attempted.
 5. An ordered `frame_done` contains the current ID and parser phase.
    A partial command may finish its processing turn without retiring its ID.
    `receiver_log` carries an event name only. Malformed replies, failures
@@ -41,7 +44,9 @@ performs its own journal operations under its connection's peer lock.
 
 Only the child waits synchronously for confirmations. Shutdown leaves
 unconfirmed work for review in **Tools → FBB Recovery**. The parent still
-performs disk cleanup and outbound WordPress operations synchronously.
+performs disk retirement and outbound claim writes synchronously.
+Configuration, queue hints and initial scheduled message searches use
+separate WordPress readers in supervised mode.
 This protocol does not provide an atomic commit spanning InnoDB, disk and
 the remote peer.
 

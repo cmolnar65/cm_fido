@@ -54,6 +54,64 @@ final class CM_FIDO_FBB_Recovery_Admin
         exit;
     }
 
+    /** Only summary counters and protocol identities, never staged mail or configuration contents. */
+    private static function health(): void
+    {
+        $snapshot = get_option('cm_fido_packet_forwarding_status', []);
+        $data = $snapshot['axip'] ?? null;
+        echo '<h2>' . esc_html__('Port 1 worker health', 'anything-goes-bbs') . '</h2>';
+        if (!$data || time() - (int) ($snapshot['published_at'] ?? 0) > 45) {
+            if (isset($data['configuration'])) echo '<p>' . esc_html__('Last configuration state', 'anything-goes-bbs') . ' ' . esc_html($data['configuration']) . '</p>';
+            echo '<p>' . esc_html__('No recent heartbeat. Check the worker service and saved Port 1 configuration.', 'anything-goes-bbs') . '</p>';
+            return;
+        }
+        $pool = $data['receiver'] ?? [];
+        $spool = $data['spool'];
+        $pending = $data['pending'];
+        $recovery = $data['recovery'];
+        $date = static fn($value) => $value ? gmdate('Y-m-d H:i:s', (int) $value) : '—';
+        $stats = [
+            __('Configuration', 'anything-goes-bbs') => $data['configuration'],
+            __('Last heartbeat (UTC)', 'anything-goes-bbs') => $date($snapshot['published_at']),
+            __('Receiver mode', 'anything-goes-bbs') => $pool ? 'supervised' : 'in-process',
+            __('Active / started / failed receivers', 'anything-goes-bbs') => sprintf('%d / %d / %d',
+                count($pool['active'] ?? []), $pool['starts'] ?? 0, $pool['failures'] ?? 0),
+            __('Last durable receiver report (UTC)', 'anything-goes-bbs') => $date($pool['last_durable'] ?? 0),
+            __('Spool files / bytes', 'anything-goes-bbs') => sprintf('%d / %d', $spool['files'], $spool['bytes']),
+            __('Free disk space', 'anything-goes-bbs') => $data['free_bytes'] === false ? '—' : size_format($data['free_bytes']),
+            __('Storage / outbound search errors', 'anything-goes-bbs') => $data['storage_errors'] . ' / ' . $data['selection_errors'],
+            __('Longest worker loop including socket wait (ms)', 'anything-goes-bbs') => $data['loop_peak_ms'],
+            __('Pending claims / blocked sends', 'anything-goes-bbs') => ($pending['claim'] ?? 0) . ' / ' . ($pending['intent'] ?? 0),
+            __('Startup repairs (claims / BIDs)', 'anything-goes-bbs') => ($recovery['claims_repaired'] ?? 0) . ' / ' . ($recovery['bids_repaired'] ?? 0),
+            __('Startup review / corrupt / unclaimed files', 'anything-goes-bbs') => ($recovery['review'] ?? 0) . ' / ' . ($recovery['corrupt'] ?? 0) . ' / ' . ($recovery['unclaimed'] ?? 0),
+        ];
+        if ($spool['files'] >= 9000 || $spool['bytes'] >= 0.9 * 67108864 || $data['storage_errors']
+            || ($data['free_bytes'] !== false && $data['free_bytes'] < 67108864)) {
+            echo '<div class="notice notice-warning inline"><p>' . esc_html__('Check spool capacity and storage errors before resuming forwarding.', 'anything-goes-bbs') . '</p></div>';
+        }
+        echo '<table class="widefat striped">';
+        foreach ($stats as $label => $value) echo '<tr><th>' . esc_html($label) . '</th><td>' . esc_html((string) $value) . '</td></tr>';
+        echo '</table><table class="widefat striped"><tr>';
+        foreach (['Peer','DNS','Retry UTC','Role','Queued','Outstanding','Last receive UTC','Last send UTC'] as $header) {
+            echo '<th>' . esc_html($header) . '</th>';
+        }
+        echo '</tr>';
+        foreach ($data['dns'] + ($pool['active'] ?? []) as $peer => $_) {
+            $active = $pool['active'][$peer] ?? [];
+            $dns = $data['dns'][$peer] ?? [];
+            $history = $snapshot['history'][$peer] ?? [];
+            $times = $data['transfers'][$peer] ?? [];
+            if (isset($history['direction'])) $times[$history['direction']] ??= $history['transferred_at'] ?? 0;
+            echo '<tr>';
+            foreach ([$peer,$dns['state'] ?? '—',$date($dns['retry_at'] ?? 0),$active['role'] ?? '—',
+                $active['queued'] ?? 0,$active['outstanding'] ?? 0,$date($times['received'] ?? 0),$date($times['sent'] ?? 0)] as $value) {
+                echo '<td>' . esc_html((string) $value) . '</td>';
+            }
+            echo '</tr>';
+        }
+        echo '</table>';
+    }
+
     public static function render(): void
     {
         if (!current_user_can('manage_options')) return;
@@ -63,6 +121,7 @@ final class CM_FIDO_FBB_Recovery_Admin
                 ? '<div class="notice notice-success"><p>' . esc_html__('The reviewed record was resolved.', 'anything-goes-bbs') . '</p></div>'
                 : '<div class="notice notice-error"><p>' . esc_html__('The record changed, is active, or could not be resolved. Refresh the review and inspect it again.', 'anything-goes-bbs') . '</p></div>';
         }
+        self::health();
         try { $rows = CM_FIDO_FBB_Recovery_DB::listRecent(); $bids = CM_FIDO_FBB_Recovery_DB::listReceivingBids(); }
         catch (Throwable $error) { $rows = null; $bids = null; }
         if (!is_array($rows) || !is_array($bids)) {

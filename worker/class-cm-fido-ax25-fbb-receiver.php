@@ -34,6 +34,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     private bool $useDatabaseCheckpoint = false;
     private string $recoverySession = '';
     private array $frameClaims = [];
+    private array $fallbackOwners = [];
     private bool $recordSendIntents = false;
     private int $sendSequence = 1;
 
@@ -76,15 +77,12 @@ final class CM_FIDO_AX25_FBB_Receiver
         if ($this->supervised && !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall)) {
             throw new RuntimeException('FBB owner lost.');
         }
-        if ($this->useDatabaseCheckpoint && !CM_FIDO_FBB_Recovery_DB::acquireOwner($peerCall)) {
-            ($this->log)(['event'=>'packet_fbb_peer_owner_busy','peer'=>$peerCall]);
-            return [];
-        }
+        $this->enterFallback($peerCall);
         if ($this->useDatabaseCheckpoint) {
             if (!CM_FIDO_FBB_Recovery_DB::claim($peerCall, $this->recoverySession, $queueId, true)) {
                 ($this->log)(['event'=>'packet_fbb_frame_claim_blocked','peer'=>$peerCall]);
                 if ($this->supervised) throw new RuntimeException('FBB claim unavailable.');
-                if (!in_array($peerCall, $this->frameClaims, true)) CM_FIDO_FBB_Recovery_DB::releaseOwner($peerCall);
+                if (!in_array($peerCall, $this->frameClaims, true)) $this->disconnectFallback($peerCall);
                 return [];
             }
             $this->frameClaims[$queueId] = $peerCall;
@@ -163,6 +161,40 @@ final class CM_FIDO_AX25_FBB_Receiver
         return $safe;
     }
 
+    /** A fallback receiver can enter via link-up, reverse negotiation or data. */
+    private function enterFallback(string $peer): void
+    {
+        if (!$this->useDatabaseCheckpoint || $this->supervised) return;
+        if (isset($this->fallbackOwners[$peer])) {
+            if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) return;
+            $this->disconnectFallback($peer);
+            throw new RuntimeException('FBB peer ownership was lost.');
+        }
+        if (!CM_FIDO_FBB_Recovery_DB::acquireOwner($peer)) throw new RuntimeException('FBB peer busy.');
+        try {
+            CM_FIDO_FBB_Recovery_DB::requireCleanStart($peer);
+            $this->fallbackOwners[$peer] = true;
+        } catch (Throwable $error) {
+            CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+            throw $error;
+        }
+    }
+
+    public function disconnectFallback(string $peer): void
+    {
+        if (!isset($this->fallbackOwners[$peer])) return;
+        unset($this->fallbackOwners[$peer], $this->sessions[$peer]);
+        $this->frameClaims = array_diff($this->frameClaims, [$peer]);
+        CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+    }
+
+    public function prepareCleanup(string $id, string $spool): bool
+    {
+        $peer = $this->frameClaims[$id] ?? null;
+        if (!$peer) return !$this->supervised;
+        return CM_FIDO_FBB_Recovery_DB::markDurable($peer, $this->recoverySession, $id, $spool);
+    }
+
     /** Reset parser state for a new AX.25 link without consuming old spool rows. */
     public function onLinkConnected(string $peerCall): void
     {
@@ -170,6 +202,17 @@ final class CM_FIDO_AX25_FBB_Receiver
         if ($peerCall === '') {
             return;
         }
+        $this->disconnectFallback($peerCall);
+        $this->enterFallback($peerCall);
+        try {
+            $this->resetLink($peerCall);
+        } finally {
+            $this->disconnectFallback($peerCall);
+        }
+    }
+
+    private function resetLink(string $peerCall): void
+    {
         $state = $this->loadSession($peerCall);
         $pendingIds = array_values(array_unique(array_filter((array) ($state['pending_queue_ids'] ?? []), 'is_string')));
         $proposals = (array) ($state['proposals'] ?? []);
@@ -215,6 +258,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         if ($peerCall === '') {
             return;
         }
+        $this->enterFallback($peerCall);
         $state = $this->loadSession($peerCall);
         $state['peer'] = $peerCall;
         $state['active'] = true;
@@ -1544,28 +1588,29 @@ final class CM_FIDO_AX25_FBB_Receiver
             return;
         }
         if ($this->sendSequence > 2147483647) {
-            ($this->log)(['event'=>'packet_fbb_send_intent_sequence_exhausted','peer'=>$peerCall]);
-            return;
+            throw new RuntimeException('FBB send intent sequence exhausted.');
         }
         $sequence = $this->sendSequence++;
         $outstanding = [];
         foreach ($this->frameClaims as $id => $owner) if ($owner === $peerCall) $outstanding[] = $id;
         try {
-            if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall) || !CM_FIDO_FBB_Recovery_DB::beginIntent($peerCall, $this->recoverySession, $sequence, $outstanding)) {
-                ($this->log)(['event'=>'packet_fbb_send_blocked_by_recovery','peer'=>$peerCall]);
-                return;
+            if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall)
+                || !CM_FIDO_FBB_Recovery_DB::beginIntent($peerCall, $this->recoverySession, $sequence, $outstanding)) {
+                throw new RuntimeException('FBB send blocked by recovery.');
             }
             $accepted = ($this->sendText)($peerCall, $text);
-            if (!is_bool($accepted)) {
-                ($this->log)(['event'=>'packet_fbb_send_outcome_uncertain','peer'=>$peerCall]);
-                return;
-            }
-            if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall) || !CM_FIDO_FBB_Recovery_DB::finishIntent($peerCall, $this->recoverySession, $sequence, $accepted)) {
-                ($this->log)(['event'=>'packet_fbb_send_outcome_uncertain','peer'=>$peerCall]);
+            if (!is_bool($accepted) || !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall)
+                || !CM_FIDO_FBB_Recovery_DB::finishIntent($peerCall, $this->recoverySession, $sequence, $accepted)) {
+                throw new RuntimeException('FBB send outcome uncertain.');
             }
         } catch (Throwable $error) {
-            // Preserve the intent as uncertain. No blind replay is allowed.
             ($this->log)(['event'=>'packet_fbb_send_outcome_uncertain','peer'=>$peerCall]);
+            $this->disconnectFallback($peerCall);
+            throw new RuntimeException('FBB send outcome uncertain.',0,$error);
+        }
+        if (!$accepted) {
+            $this->disconnectFallback($peerCall);
+            throw new RuntimeException('FBB send queue refused the frame.');
         }
     }
 
@@ -1611,7 +1656,10 @@ final class CM_FIDO_AX25_FBB_Receiver
         $path = $this->sessionPath($peerCall);
         if ($this->useDatabaseCheckpoint) {
             $saved = CM_FIDO_FBB_Recovery_DB::saveCheckpoint($peerCall, $state, true);
-            if (!$saved && $this->supervised) throw new RuntimeException('FBB checkpoint unavailable.');
+            if (!$saved) {
+                $this->disconnectFallback($peerCall);
+                throw new RuntimeException('FBB checkpoint unavailable.');
+            }
             if ($saved) $this->sessions[$peerCall] = $state;
             return $saved;
         }
@@ -1653,7 +1701,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         unset($this->frameClaims[$frameId]);
         $state = $this->sessions[$peer] ?? [];
         if (!$this->supervised && self::isEmptySession($state) && !in_array($peer, $this->frameClaims, true)) {
-            CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+            $this->disconnectFallback($peer);
         }
         return true;
     }

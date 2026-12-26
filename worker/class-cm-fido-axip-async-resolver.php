@@ -6,6 +6,24 @@ final class CM_FIDO_AXIP_Async_Resolver
 {
     private array $jobs = [];
     private $log;
+    private array $retry = [];
+
+    private function failed(string $call, float $now): void
+    {
+        $delay = min(300, 2 * ($this->retry[$call]['delay'] ?? 5));
+        $this->retry[$call] = ['delay'=>$delay, 'at'=>$now+$delay];
+    }
+
+    public function health(array $peers): array
+    {
+        $result = [];
+        foreach ($peers as $call => $map) {
+            $result[$call] = ['state'=>isset($this->retry[$call]) ? (empty($map['resolved']) ? 'unavailable' : 'stale')
+                : (isset($this->jobs[$call]) ? 'resolving' : (empty($map['resolved']) ? 'pending' : 'ready')),
+                'retry_at'=>(int) ($this->retry[$call]['at'] ?? 0)];
+        }
+        return $result;
+    }
     private const TIMEOUT = 15.0;
     private const CHILD = <<<'PHP'
 $host = (string) ($argv[1] ?? '');
@@ -35,10 +53,11 @@ PHP;
     }
 
     /** Schedule one independent resolver per peer. Return peers that could not start. */
-    public function schedule(array &$peers, float $now): array
+    public function schedule(array &$peers, float $now, ?array $only = null): array
     {
         $failed = [];
         foreach ($peers as $call => &$peer) {
+            if ($only !== null && !isset($only[$call])) continue;
             $host = trim((string) ($peer['host'] ?? ''), " \t\n\r\0\x0B[]");
             $ipv6 = !empty($peer['ipv6']);
             if ($host === '' || isset($this->jobs[$call])) {
@@ -46,6 +65,7 @@ PHP;
             }
             if (filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4)
                 || ($ipv6 && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6))) {
+                unset($this->retry[$call]);
                 self::apply($peer, $host, $ipv6, [$host], (int) $now);
                 continue;
             }
@@ -60,6 +80,7 @@ PHP;
                     proc_terminate($process);
                     proc_close($process);
                 }
+                $this->failed((string) $call, $now);
                 $failed[] = (string) $call;
                 ($this->log)(['event' => 'map_resolver_start_failed', 'peer' => (string) $call]);
                 continue;
@@ -99,13 +120,21 @@ PHP;
             fclose($job['output']);
             proc_close($job['process']);
             $addresses = strlen($job['bytes']) <= 16384 ? json_decode($job['bytes'], true) : null;
-            if (!$job['timed_out'] && (!is_array($addresses) || !isset($peers[$call])
-                || !self::apply($peers[$call], $job['host'], $job['ipv6'], $addresses, (int) $now))) {
-                ($this->log)(['event' => 'map_resolve_failed', 'peer' => (string) $call]);
+            if (isset($peers[$call])) {
+                if (!$job['timed_out'] && is_array($addresses)
+                    && self::apply($peers[$call], $job['host'], $job['ipv6'], $addresses, (int) $now)) {
+                    unset($this->retry[$call]);
+                } else {
+                    $this->failed((string) $call, $now);
+                    if (!$job['timed_out']) ($this->log)(['event'=>'map_resolve_failed','peer'=>(string) $call]);
+                }
             }
             unset($this->jobs[$call]);
         }
         unset($job);
+        $this->retry = array_intersect_key($this->retry, $peers);
+        $due = array_filter($this->retry, static fn($item) => $item['at'] <= $now);
+        if ($due) $this->schedule($peers, $now, $due);
     }
 
     public static function apply(array &$peer, string $host, bool $ipv6, array $addresses, int $now): bool

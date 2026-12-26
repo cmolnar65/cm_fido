@@ -189,7 +189,9 @@ sudoedit /etc/systemd/system/cm-fido-axip.service
 
 Set `WP_SERVER_NAME`, the PHP and worker paths in `ExecStart`, and the service account. The supplied unit uses `RuntimeDirectory=cm-fido-port1`, mode `0700`, and sets `CM_FIDO_PORT1_TERMINAL_SOCKET=/run/cm-fido-port1/terminal.sock` for the terminal bridge.
 
-Port 1 now starts a supervised PHP receiver for each active FBB peer. Install the worker files together. The CLI account needs `proc_open`, `proc_get_status`, `proc_terminate`, `proc_close`, readable WordPress files and enough database connections for the parent and up to 32 children. PCNTL enables orderly SIGTERM and SIGINT handling. Check the startup log's `supervised_fbb` field. The diagnostic `--once` path runs in-process.
+Port 1 now starts a supervised PHP receiver for each active FBB peer. Install the worker files together. The CLI account needs `proc_open`, `proc_get_status`, `proc_terminate`, `proc_close`, readable WordPress files and enough database connections for the parent, up to 32 receivers, one configuration reader and up to four scheduled message readers. Allow additional resources for the web application and DNS processes. PCNTL enables orderly SIGTERM and SIGINT handling. Check the startup log's `supervised_fbb` field. The diagnostic `--once` path runs in-process.
+
+See [Port 1 configuration and restart behavior](AXIP-Persistence-and-Isolation.md#4-apply-saved-configuration-automatically) before enabling automatic service replacement. Check the private spool filesystem supports file and directory sync when using PHP 8.1 or newer.
 
 For an explicit rollback, stop forwarding, review outstanding recovery records, and set `CM_FIDO_AXIP_FBB_CHILDREN=0` in the service environment before the next start. Never run two Port 1 workers on the same station. A child failure does not trigger an automatic switch to the in-process receiver. See [FBB IPC and recovery](FBB-IPC-Protocol.md).
 
@@ -386,7 +388,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **General Settings** — local FTN AKAs, BinkP port, BinkP files per session, inbound directory, BBS or sysop identity shown in the BinkP greeting, inbound authentication policy, or peer credentials used by the listener | `cm-fido-binkp`. The listener loads these values at startup. A port specified in its unit overrides the WordPress port. |
 | **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, BBS home page, or BBS URL Slug | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
 | **General Settings** — BPQ IPv4 gateway | `cm-fido-axip`. The gateway card loads at startup. |
-| **Packet Ports** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | `cm-fido-axip`. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
+| **Packet Ports** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | Check **Tools → FBB Recovery**. The worker can rebind UDP and apply eligible MAP changes after draining. If restart_required appears, restart `cm-fido-axip` when idle. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — station callsign, alias, welcome or information text. **Packet Ports** — port labels or Port 1 MHEARD. **Terminal Settings** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
 | **Packet Ports** — radio port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` for KISS or BPQtoAGW, or `cm-fido-vara` for VARA HF. |
 | **Packet Ports** — JS8 card added, enabled, renumbered, or moved to a different API endpoint, or **Packet Mail** NODECALL changed | Restart `cm-fido-js8`. The worker opens its ports and loads its local callsign at startup. |
@@ -397,7 +399,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
 | **Packet Mail** — BPQ Chat link mode, alias, peer list, or public map reporting | Restart `cm-fido-axip`. |
 | **Packet Ports** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
-| **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | AX/IP, KISS and VARA workers re-read forwarding routes about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
+| **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | AX/IP checks about every ten seconds. KISS and VARA check about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
 | **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
 
 ### Verify mailbox negotiation after upgrading

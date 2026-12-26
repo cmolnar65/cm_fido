@@ -63,83 +63,14 @@ necessary before relying on the new policy operationally.
 
 ## 3. Isolate FBB application sessions
 
-### 3a. Bounded IPC framing — implemented
+### 3a–3i. Supervised receive path
 
-The new FBB IPC codec frames binary-safe events for one peer and one
-process-session identity. It limits event and buffer sizes, checks strict
-per-direction sequence numbers, and detects truncated input. The codec is not
-connected to the live worker and does not start child processes or retire
-spool records. See [FBB IPC protocol](FBB-IPC-Protocol.md).
-
-### 3b. Per-peer process supervision — implemented as a standalone building block
-
-The supervisor starts one child transport per peer, uses independent bounded
-queues and session identities, and reports backpressure, output, exits, and
-protocol errors. It uses nonblocking local pipes and bounded per-peer work.
-Stopping attempts a drain, escalates termination, and reports unsent bytes.
-A replacement child must be explicitly started after the caller handles
-recovery. The supervisor is not yet connected to the live AX/IP or FBB path.
-
-Native process and socket checks must pass on the target system. Future child
-workers must open their own WordPress database connections instead of sharing
-inherited live connections.
-
-### 3c. Staged-frame handoff contract — standalone first step implemented
-
-The parent-side frame handoff validates child durability claims against the peer,
-session, and registered spool IDs. It keeps cleanup under parent control and
-bounds pending IDs and session history. It is not connected to live forwarding.
-See [FBB IPC protocol](FBB-IPC-Protocol.md) for its contract and limits.
-
-### 3d. Child-side frame handler — standalone step implemented
-
-The child-side adapter validates staged frame inputs, calls a receiver-shaped
-callback, and emits bounded durable-ID replies with backpressure. Its regression
-exercises the parent handoff and IPC codec. It is not yet a running FBB child
-and is not connected to live forwarding. See [FBB IPC protocol](FBB-IPC-Protocol.md).
-
-### 3e. Child process stream runtime — standalone step implemented
-
-A bounded runtime joins IPC framing to the child frame handler. An offline
-native regression starts supervised child processes with a simulated receiver
-callback; no live forwarding or spool operation is changed. See
-[FBB IPC protocol](FBB-IPC-Protocol.md).
-
-### 3f. Existing receiver bridge — standalone step implemented
-
-A per-peer child bridge invokes the existing FBB receiver and frames its
-application-send requests ahead of durable-frame reports. A fixture exercises
-actual receiver greeting/session behavior in isolated storage, including a
-native subprocess path with a database stub. It is not connected to live
-forwarding and does not resolve uncertain sends or database transactions.
-See [FBB IPC protocol](FBB-IPC-Protocol.md).
-
-### 3g. Parent-side ordered dispatch — standalone step implemented
-
-The parent dispatcher gates child durable-frame reports behind earlier
-application-send requests, bounds per-peer queues, and fails closed on invalid
-or uncertain events. A native fixture connects a real receiver child to the
-actual AX.25 link engine without network traffic. It is not wired into the
-live worker; queue acceptance and spool cleanup remain non-atomic across a
-crash. See [FBB IPC protocol](FBB-IPC-Protocol.md).
-
-### 3h. WordPress receiver-child entry point — implemented, not live
-
-A CLI entry point starts a fresh PHP process, loads WordPress independently,
-and runs the existing receiver bridge and IPC runtime. A native regression
-uses a temporary WordPress fixture and stub database. The entry point is not
-connected to the live worker and requires exclusive peer-session ownership.
-See [FBB IPC protocol](FBB-IPC-Protocol.md).
-
-### 3i. Per-peer receiver coordinator — standalone integration implemented
-
-The coordinator connects child supervision, frame submission, parent event
-dispatch, and per-peer failure handling. It reserves each frame ID within the
-coordinator and retains staged records on stop or failure. Native regression
-uses the real child entry point with a WordPress fixture and stub database.
-It is not wired into live forwarding, does not clean spool records, and does
-not implement durable ownership or uncertain-send recovery. See
-[FBB IPC protocol](FBB-IPC-Protocol.md).
+The Port 1 parent starts a bounded receiver pool for direct, reverse, inbound
+mailbox and NET/ROM sessions. It owns link states, sockets, transmission,
+queue acceptance and spool retirement. Each live child opens its own WordPress
+connection and holds the peer lock while processing staged frames. The older
+standalone bridge and journal fixtures still exercise the individual IPC
+components. See [FBB IPC protocol](FBB-IPC-Protocol.md) for the live sequence.
 
 ### 3j. PHP 8.0 database-backed recovery records — implemented
 
@@ -183,22 +114,39 @@ active, and leaves the claim unresolved when a checkpoint, database write, or
 spool cleanup fails. It marks a claim complete only after the receiver state is
 saved and the original spool record is successfully removed.
 
-The live receiver writes send intents before invoking the existing
-all-or-nothing send callback. A positive result means local link queue
-acceptance only. A false result records that no bytes were accepted. An
-exception or failed outcome write remains uncertain and blocks replay. The
-outbound FBB child/coordinator path remains a later architecture step; this
-change does not replace AX.25 link ownership or claim remote acceptance.
+### 3m. Restart and isolation
 
-### 3m. Isolated FBB child path — later architecture work
+Before opening listeners, the worker checks the recovery ledger and the spool.
+A child issues a cleanup certificate in the existing claim row only after the
+checkpoint and local send outcomes are committed. The certificate binds the
+frame ID to the receiver session, spool path and record digest. Under a fresh
+maintenance lock the worker checks the current claim and checkpoint, rejects
+pending frames and ambiguous sends, and verifies any remaining spool record.
+This permits recovery on either side of unlink. A missing file by itself never
+authorizes completion. A stored receiving BID can be repaired through the
+existing transactional storage check. Audit user zero indicates a worker repair.
 
-The bounded IPC runtime and WordPress receiver-child remain available for a
-later migration of application-session work out of the live worker. The live
-receiver recovery records documented above do not mean that all outbound FBB
-sessions have moved behind the child boundary. A future migration must preserve
-direct, reverse, and NET/ROM behavior, keep AX.25 link and transmission
-ownership in the parent, and coordinate child startup, shutdown, restart, and
-backpressure.
+Uncertified or inconsistent data stays in place for review. The worker never
+injects old I frames into a new sequence space or resends uncertain traffic.
+The health panel counts unclaimed and malformed files. Preserve the original
+spool for investigation. A confirmed retry still requires a new exchange.
+
+A separate WordPress reader polls configuration, schedules, queue hints and
+recovery counts. Up to four additional readers search for initial outbound
+messages, checking the route list and transport again before returning a
+candidate. Failure defers selection. The parent retains transfer claims,
+delivery updates and in-session mailbox decisions. A slow message lookup
+therefore need not block a second station. Each reader has a 15-second limit
+and a 4 MiB response limit. Hostname resolution never falls back to a blocking
+lookup in the parent. Failed lookups retain the previous endpoint and retry
+after 10 seconds, doubling up to five minutes.
+
+Spool maintenance yields after 32 entries or a two-millisecond work budget.
+Single filesystem operations, outbound claim and delivery writes, and other
+WordPress calls can still delay a tick. Staging must succeed before the
+link acknowledges the frame. The parent checks complete writes, flushes
+private temporary files, renames them and syncs the file and directory on
+PHP versions with fsync support. PHP 8.0 has weaker power-loss guarantees.
 
 ### 3n. Native and operational verification — required
 
@@ -214,18 +162,36 @@ message acceptance from an AX.25 acknowledgment.
 
 ## 4. Apply saved configuration automatically
 
-Detect relevant saved configuration changes without blocking packet handling.
-Apply peer-local changes independently where safe; for listener or other
-changes requiring a worker restart, show the pending state and coordinate a
-safe drain and restart through the service. Handle unavailable supervisors,
-failed reloads, repeated saves, rollback, and workers that are disabled or
-stopped. Cover Port 1 MAPs and listener settings as well as the other settings
-that the worker reads at startup.
+The reader checks for a fresh saved configuration every ten seconds.
+Per-MAP diagnostics, keepalive and maintenance policy can change in place.
+An endpoint change waits for reservations and pending transmissions to drain.
+Idle UDP MAPs update independently. New UDP sockets must all bind before
+old listeners are released. If a bind fails, correct or revert the saved
+settings. The next successful read retries the latest settings.
 
-Test saves with idle and active sessions, changes to multiple peers, failed
-binds, delayed writes, service restart, and sysop-visible status.
+Node identity, TCP/raw transport, crosslink, gateway and other startup
+changes require an idle service replacement. Set CM_FIDO_AXIP_SELF_RESTART=1
+only under a supervisor configured for exit 75. Otherwise the worker reports
+restart_required and keeps its working configuration. Startup probes cannot
+guarantee sockets will still be free after process replacement. An active
+Chat link or login can keep the worker draining. Disabling Port 1 waits for
+idle and exits. A stopped worker cannot start itself.
+
+Use **Tools → FBB Recovery** to check the heartbeat, configuration state,
+disk usage, DNS state, receiver activity, recovery totals and transfer times.
+A heartbeat older than 45 seconds is stale. The loop peak includes the normal
+socket wait. An error counter or stale endpoint warrants checking the worker
+journal. Resolve ambiguous outcomes only after checking both mailboxes.
 
 ## 5. Native and operational verification
+
+Set CM_FIDO_TEST_WP_ROOT to a disposable WordPress installation. The
+axip_reconciliation, axip_refresh, axip_reader and axip_endurance regression
+scripts exercise interrupted cleanup, bind rollback, WordPress reads and
+concurrent receiver turnover. Set CM_FIDO_AXIP_LOAD_CYCLES from 3 through 100
+for the endurance script. It runs eight receivers per round and holds one
+queue until the other seven make progress. The measured receiver tick excludes
+socket polling, frame staging and unrelated worker tasks.
 
 Run the PHP regressions on a native Linux PHP installation, including actual
 child-process and socket checks. Exercise simultaneous peers and slow DNS,

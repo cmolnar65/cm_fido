@@ -11,6 +11,19 @@ final class CM_FIDO_AXIP_FBB_Service
     private array $peers = [];
     private array $reverse = [];
     private array $blocked = [];
+    private int $failures = 0;
+    private int $starts = 0;
+    private int $lastDurable = 0;
+
+    public function health(): array
+    {
+        $active = [];
+        foreach ($this->peers as $peer => $entry) {
+            $active[$peer] = ['role'=>$entry['role'],'queued'=>count($entry['queue']),
+                'outstanding'=>count($this->coordinator->status($peer)['outstanding'])];
+        }
+        return ['active'=>$active,'failures'=>$this->failures,'starts'=>$this->starts,'last_durable'=>$this->lastDurable];
+    }
 
     public function __construct(string $root, string $server, string $spool, private string $local,
         private Closure $send, private Closure $finish, private Closure $log)
@@ -71,7 +84,9 @@ final class CM_FIDO_AXIP_FBB_Service
             + ['queue'=>[], 'current'=>null, 'phase'=>'active', 'last'=>hrtime(true)/1e9, 'stopping'=>false, 'prefix'=>[]];
         try {
             $this->coordinator->start($peer);
+            ++$this->starts;
         } catch (Throwable $error) {
+            ++$this->failures;
             unset($this->peers[$peer]);
             throw $error;
         }
@@ -155,6 +170,7 @@ final class CM_FIDO_AXIP_FBB_Service
     private function fail(string $peer, string $reason): void
     {
         if ($this->peers[$peer]['stopping']) return;
+        ++$this->failures;
         ($this->log)(['event'=>'packet_fbb_child_failed', 'peer'=>$peer, 'reason'=>$reason]);
         $this->blocked[$peer] = true;
         $this->stop($peer);
@@ -187,6 +203,7 @@ final class CM_FIDO_AXIP_FBB_Service
             try {
                 $ready = $status['reported_durable'];
                 if ($ready) {
+                    $this->lastDurable = time();
                     foreach ($ready as $id) {
                         foreach ($entry['prefix'][$id] ?? [] as $fragment) {
                             if (!(($this->finish)($fragment))) throw new RuntimeException('SID cleanup failed.');

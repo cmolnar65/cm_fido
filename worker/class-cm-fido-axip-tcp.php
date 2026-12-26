@@ -50,6 +50,14 @@ final class CM_FIDO_AXIP_TCP
         return array_keys(array_filter($this->listeners, 'is_resource'));
     }
 
+    public function hasPendingOutput(): bool
+    {
+        foreach ($this->connections as $connection) {
+            if ($connection['output'] !== '') return true;
+        }
+        return false;
+    }
+
     public function isReady(string $peer): bool
     {
         return isset($this->connections[$peer]) && !$this->connections[$peer]['connecting'];

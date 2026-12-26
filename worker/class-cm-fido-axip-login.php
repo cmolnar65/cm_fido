@@ -89,6 +89,11 @@ final class CM_FIDO_AXIP_Login
         return true;
     }
 
+    public function busy(): bool
+    {
+        return $this->sessions !== [];
+    }
+
     public function forwardingPeers(): array
     {
         $peers = [];

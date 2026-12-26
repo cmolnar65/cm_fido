@@ -396,6 +396,12 @@ final class CM_FIDO_AX25_Link_Engine
         if (!is_string($json)) {
             return;
         }
+        if ($this->portNumber === 1 && function_exists('cm_fido_axip_atomic_write')) {
+            if (!cm_fido_axip_atomic_write($this->statusPath, $json . "\n")) {
+                error_log('AX/IP status publication failed.');
+            }
+            return;
+        }
         $temporary = $this->statusPath . '.tmp.' . getmypid();
         if (@file_put_contents($temporary, $json . "\n", LOCK_EX) === false) {
             return;

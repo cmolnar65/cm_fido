@@ -36,6 +36,11 @@ final class CM_FIDO_NETROM_Transit
         $this->log = $log;
     }
 
+    public function busy(): bool
+    {
+        return $this->queue !== [];
+    }
+
     public function resetPeer(string $peer): void
     {
         unset($this->inp3[$peer], $this->capable[$peer], $this->advertised[$peer], $this->next_advertisement[$peer]);
