@@ -27,9 +27,11 @@ class wpdb {
     public string $last_error = '';
     public function prepare($query, ...$args) { return $query; }
     public function get_col($query): array {
+        if (strpos($query, 'SHOW COLUMNS') === false) return [];
         return ['record_id','record_type','peer','owner_session','sequence_no','frame_id','state','payload',
             'version','resolution','resolution_note','resolved_by','created_at','updated_at'];
     }
+    public function esc_like($text): string { return $text; }
     public function get_var($query) {
         if (strpos($query, 'SHOW TABLES') !== false) return 'wp_cm_fido_fbb_recovery';
         if (strpos($query, 'GET_LOCK') !== false || strpos($query, 'IS_USED_LOCK') !== false) return 1;
