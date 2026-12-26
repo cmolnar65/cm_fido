@@ -40,8 +40,10 @@ class wpdb {
     public function get_row($query, $output = null) { return null; }
     public function get_results($query, $output = null): array { return []; }
     public function insert($table, $data, $format = null): int {
-        if (($data['record_type'] ?? '') === 'checkpoint' && is_file(ABSPATH . 'fail-checkpoint')) return 0;
-        return 1;
+        $recordType = (string) ($data['record_type'] ?? 'unknown');
+        $failCheckpoint = $recordType === 'checkpoint' && is_file(ABSPATH . 'fail-checkpoint');
+        file_put_contents(ABSPATH . 'db-insert-events.log', $recordType . ':' . ($failCheckpoint ? 'reject' : 'accept') . "\\n", FILE_APPEND);
+        return $failCheckpoint ? 0 : 1;
     }
     public function query($query) { return 1; }
 }
@@ -131,9 +133,16 @@ try {
         $failedParent->pump();
         usleep(10000);
     }
-    bootstrap_check($failures === [] && count($failedSent) === 1 && str_contains($failedSent[0][1], '[BPQ-0.1.1.0-B2F]')
-        && $failedParent->readyForCleanup() === [] && $failedParent->outstanding() === [$failedId],
-        'failed database checkpoint leaves the staged frame unacknowledged');
+    $ready = $failedParent->readyForCleanup();
+    $outstanding = $failedParent->outstanding();
+    $insertEvents = is_file($root . '/db-insert-events.log') ? trim((string) file_get_contents($root . '/db-insert-events.log')) : '(none)';
+    $failedCheck = $failures === [] && count($failedSent) === 1 && str_contains($failedSent[0][1], '[BPQ-0.1.1.0-B2F]')
+        && $ready === [] && $outstanding === [$failedId];
+    if (!$failedCheck) fwrite(STDERR, 'Checkpoint regression diagnostics: events=' . json_encode($insertEvents)
+        . ' failure_events=' . json_encode($failures) . ' sent_count=' . count($failedSent)
+        . ' ready=' . json_encode($ready) . ' outstanding=' . json_encode($outstanding)
+        . ' marker=' . (is_file($root . '/fail-checkpoint') ? 'present' : 'missing') . "\\n");
+    bootstrap_check($failedCheck, 'failed database checkpoint leaves the staged frame unacknowledged');
 } finally {
     $failedSupervisor->stopAll(hrtime(true) / 1e9);
     $deadline = microtime(true) + 10;
@@ -156,6 +165,7 @@ bootstrap_check(is_array($exit) && ($exit['exit_code'] ?? null) === 1 && !$bad->
 foreach ((array) glob($spool . '/.fbb-sessions/*') as $file) @unlink($file);
 @rmdir($spool . '/.fbb-sessions');
 @unlink($root . '/startup.json');
+@unlink($root . '/db-insert-events.log');
 @unlink($root . '/wp-load.php');
 @rmdir($root); @rmdir($spool); @rmdir($base);
 echo "PASS: FBB receiver child bootstrap checks\n";
