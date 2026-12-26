@@ -450,6 +450,9 @@ final class CM_FIDO_AX25_Link_Engine
     public function transitWindowReady(string $peer): bool
     {
         $link = $this->links[$peer] ?? [];
+        if (isset($link['kiss_window'])) {
+            return $this->isConnected($peer) && $link['kiss_window']->drained();
+        }
         return $this->isConnected($peer) && empty($link['application_queue'])
             && empty($link['queued_information']) && empty($link['pending_i_frame']) && empty($link['remote_busy']);
     }
@@ -854,7 +857,7 @@ final class CM_FIDO_AX25_Link_Engine
                 'peer' => (string) $peer, 'state' => $link['state'], 'direction' => $link['direction'],
                 'outstanding' => isset($link['kiss_window']) ? $link['kiss_window']->pending() : 0,
                 'queued' => isset($link['kiss_window']) ? $link['kiss_window']->queued() : 0,
-            ];
+            ] + (isset($link['kiss_window']) ? $link['kiss_window']->diagnostics() : []);
         }
         return $rows;
     }

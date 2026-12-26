@@ -26,6 +26,25 @@ abstract class CM_FIDO_Radio_TCP
     private float $nextAttempt = 0;
     private int $retryDelay = 1;
     private string $output = '';
+    private int $queuedBytes = 0;
+    private int $writtenBytes = 0;
+    private int $discardedBytes = 0;
+    private int $refusals = 0;
+    private array $receipts = [];
+
+    /** Channel revocation must also stop bytes already waiting in the stream buffer.
+     * Never splice a partially written modem packet. Reset the shared stream instead. */
+    public function restrictChannels(array $channels, float $now, bool $invalidate = false): bool
+    {
+        if ($channels === $this->channels && !$invalidate) return false;
+        $this->channels = $channels;
+        if (!$channels || $this->output !== '' || $invalidate) {
+            $this->retry($now,'Radio policy changed');
+            return true;
+        }
+        return false;
+    }
+
 
     public function __construct(string $host, int $port, array $channels)
     {
@@ -37,6 +56,9 @@ abstract class CM_FIDO_Radio_TCP
     public function status(float $now): array
     {
         return [
+            'modem_pending_bytes'=>strlen($this->output),'modem_queued_bytes'=>$this->queuedBytes,
+            'modem_written_bytes'=>$this->writtenBytes,'modem_discarded_bytes'=>$this->discardedBytes,
+            'modem_refusals'=>$this->refusals,
             'host' => $this->host,
             'tcpport' => $this->port,
             'resolved_address' => $this->address,
@@ -194,6 +216,11 @@ abstract class CM_FIDO_Radio_TCP
         }
         $this->output = substr($this->output, $written);
         if ($written > 0) {
+            $this->writtenBytes += $written;
+            while ($this->receipts && $this->receipts[0][0] <= $this->writtenBytes + $this->discardedBytes) {
+                [, $receipt] = array_shift($this->receipts);
+                $receipt();
+            }
             $this->deadline = $now + 5;
         }
     }
@@ -213,19 +240,28 @@ abstract class CM_FIDO_Radio_TCP
         return $this->state === 'connected';
     }
 
-    public function sendFrame(int $channel, string $frame): bool
+    public function sendFrame(int $channel, string $frame, ?Closure $written = null): bool
     {
         if (strlen($frame) < 15 || strlen($frame) > 4095) {
             return false;
         }
-        // Reserve room for supervisory and control frames during a data burst.
-        if ((ord($frame[14]) & 1) === 0 && strlen($this->output) > 8192) {
-            return false;
-        }
+        // The control octet follows the final address, including any digipeaters.
+        $control = 14;
+        while ($control < strlen($frame) && !(ord($frame[$control-1]) & 1)) $control += 7;
+        $data = $control >= strlen($frame) || (ord($frame[$control]) & 1) === 0
+            || (ord($frame[$control]) & 0xef) === 3;
         if (!$this->connected() || !isset($this->channels[$channel]) || !empty($this->channels[$channel]['listen_only'])) {
+            ++$this->refusals;
             return false;
         }
-        return $this->queuePacket($this->encodeFrame($channel, $frame), hrtime(true) / 1e9);
+        $packet = $this->encodeFrame($channel, $frame);
+        if (($data && strlen($this->output)+strlen($packet)>12288)
+            || !$this->queuePacket($packet, hrtime(true) / 1e9)) {
+            ++$this->refusals;
+            return false;
+        }
+        if ($written) $this->receipts[] = [$this->queuedBytes,$written];
+        return true;
     }
 
     protected function queuePacket(string $packet, float $now): bool
@@ -236,6 +272,7 @@ abstract class CM_FIDO_Radio_TCP
         if ($this->output === '') {
             $this->deadline = $now + 5;
         }
+        $this->queuedBytes += strlen($packet);
         $this->output .= $packet;
         return true;
     }
@@ -280,6 +317,8 @@ abstract class CM_FIDO_Radio_TCP
             fclose($this->socket);
         }
         $this->socket = null;
+        $this->discardedBytes += strlen($this->output);
+        $this->receipts = [];
         $this->output = '';
         $this->resetDecoder();
     }

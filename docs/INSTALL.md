@@ -390,7 +390,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 | **General Settings** — BPQ IPv4 gateway | `cm-fido-axip`. The gateway card loads at startup. |
 | **Packet Ports** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | Check **Tools → FBB Recovery**. The worker can rebind UDP and apply eligible MAP changes after draining. If restart_required appears, restart `cm-fido-axip` when idle. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
 | **Packet Mail** — station callsign, alias, welcome or information text. **Packet Ports** — port labels or Port 1 MHEARD. **Terminal Settings** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
-| **Packet Ports** — radio port cards, including Listen only and modem parameter settings | Restart `cm-fido-kiss` for KISS or BPQtoAGW, or `cm-fido-vara` for VARA HF. |
+| **Packet Ports** — radio port cards, including Listen only and modem parameter settings | Live restrictions apply on refresh. Restart `cm-fido-kiss` to fully apply KISS or BPQtoAGW changes, or `cm-fido-vara` for VARA HF. |
 | **Packet Ports** — JS8 card added, enabled, renumbered, or moved to a different API endpoint, or **Packet Mail** NODECALL changed | Restart `cm-fido-js8`. The worker opens its ports and loads its local callsign at startup. |
 | **Packet Ports** — JS8 Listen only, heartbeat timer, response ownership, cross-callsign and relay blacklists, auto replies, station info/status, or activity retention | No restart. The JS8 worker rereads these fields for ports it already opened. |
 | **Packet Ports** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
@@ -699,7 +699,7 @@ Review recent KISS worker events with `sudo journalctl -u cm-fido-kiss.service -
 
 The unit creates `/var/lib/cm-fido-kiss` for the service account. Keep the worker and WordPress on accounts that can share read access to the status file. To relocate state, define `CM_FIDO_KISS_STATE_DIR` in `wp-config.php` and provide a writable directory outside the web root. The command-line `--state-dir` override is for running a standalone worker when a separate state path is needed.
 
-Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and has no automatic expiration. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. The status file also lists active direct AX.25 links and their outstanding and queued frames. KISS digipeating and unconnected UI transmission are available as separate opt-ins. Mail For can trigger a direct reverse-mail pickup over KISS. NET/ROM and scheduled outbound forwarding over KISS remain deferred.
+Open the port card for the current connection state and resolved address, or read `/var/lib/cm-fido-kiss/status.json`. Frame counters start at worker startup. Each logical port has its own append-only `mheard-port-<port>.jsonl` file with UTC timestamps, source and destination callsigns, and digipeater path. The history survives worker restarts and follows the shared log retention settings. The worker receives AX.25 and can send standard KISS parameter commands on eligible channels. The status file also lists active direct AX.25 links and their outstanding and queued frames. KISS digipeating and unconnected UI transmission are available as separate opt-ins. Mail For can trigger a direct reverse-mail pickup over KISS. Scheduled forwarding uses direct RF connections. See [KISS operations and recovery](reference/kiss.md) for setup, live restrictions and spool handling.
 
 ### Direct AX.25 on KISS ports
 
@@ -709,7 +709,7 @@ After installing the updated service unit, run `sudo systemctl daemon-reload` an
 
 The local socket uses a single newline-terminated request. Send the remote callsign to start a direct connection, or `LISTEN CALLSIGN` to wait for a direct connection from that specific station. Wait for `OK` before sending application bytes. `ERR` indicates failure. Unclaimed RF connections are logged through MHEARD and have no local application attached. These private sockets are for the service account. The normal packet terminal uses these sockets when an approved linked user enters `CONNECT <port> <callsign>`. The KISS worker and terminal service need the same Unix account and socket directory. With a custom directory, set `CM_FIDO_KISS_SOCKET_DIR` in both service environments or define the constant in `wp-config.php` for both workers. A service environment value takes precedence. When deploying terminal support, restart the installed `cm-fido-kiss`, `cm-fido-telnet`, and `cm-fido-axip` services so their workers load the updated code.
 
-Open **Packet Station → KISS Ports** at `/cm-fido/packet/kiss/` to view configured ports and modem status. Select a port to view its recent MHEARD entries and frame headers. Details require an approved linked packet profile. Use **Refresh port status** for a new snapshot, or `MON <port>` over Telnet, SSH, or the Web Terminal for streaming updates. A transmit header indicates a frame queued to Dire Wolf. The readout does not measure RF keying or delivery.
+Open **Packet Station → KISS Ports** at `/cm-fido/packet/kiss/` to view configured ports and modem status. Select a port to view its recent MHEARD entries and frame headers. Details require an approved linked packet profile. Use **Refresh port status** for a new snapshot, or `MON <port>` over Telnet, SSH, or the Web Terminal for streaming updates. A transmit header indicates a complete write to the modem TCP socket. The readout does not measure RF keying or delivery.
 
 ### Optional KISS digipeating and UNPROTO
 
@@ -833,7 +833,7 @@ per five minutes on each port.
   Listen only mode, but it cannot transmit a poll or a beacon. A disconnected
   modem cannot transmit either.
 
-Look for `packet_mail_for_beacon_sent` and `packet_mail_for_poll_requested`
+Look for `packet_mail_for_beacon_queued` on KISS and `packet_mail_for_poll_requested`
 in the worker logs. A subsequent `packet_fbb_outbound_session_started` with
 `mail_for_poll` set records that the poll started.
 

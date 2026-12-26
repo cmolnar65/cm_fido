@@ -15,7 +15,12 @@ final class CM_FIDO_AX25_KISS_Window
     private int $receiveSequence = 0;
     private int $ackSequence = 0;
     private array $pending = [];
+    // Retain bounded application writes and slice only when the RF window opens.
     private array $queued = [];
+    private int $offset = 0;
+    private int $bytes = 0;
+    private int $chunks = 0;
+    private array $stats = ['rr'=>0,'rnr'=>0,'rej'=>0,'srej'=>0,'acked'=>0,'resent'=>0,'timeouts'=>0];
     private array $resend = [];
     private ?float $ackAt = null;
     private ?float $retryAt = null;
@@ -43,19 +48,24 @@ final class CM_FIDO_AX25_KISS_Window
 
     public function queue(string $bytes): bool
     {
-        $chunks = str_split($bytes, $this->paclen);
-        if (count($chunks) + count($this->queued) > 64) {
+        $size = strlen($bytes);
+        if (!$size || $size > 2097152 || $this->bytes + $size > 2113536 || count($this->queued) >= 64) {
             return false;
         }
-        foreach ($chunks as $chunk) {
-            $this->queued[] = "\xF0" . $chunk;
-        }
+        $this->queued[] = $bytes;
+        $this->bytes += $size;
+        $this->chunks += (int) ceil($size / $this->paclen);
         return true;
     }
 
     public function ready(): bool
     {
-        return count($this->queued) < 48;
+        return $this->chunks < 48;
+    }
+
+    public function diagnostics(): array
+    {
+        return $this->stats + ['queued_bytes'=>$this->bytes, 'remote_busy'=>$this->remoteBusy];
     }
 
     public function drained(): bool
@@ -75,7 +85,7 @@ final class CM_FIDO_AX25_KISS_Window
 
     public function queued(): int
     {
-        return count($this->queued);
+        return $this->chunks;
     }
 
     public function receive(string $frame, float $now, callable $deliver): bool
@@ -92,10 +102,19 @@ final class CM_FIDO_AX25_KISS_Window
         $poll = ($control & 0x10) !== 0 && (ord($frame[6]) & 0x80) !== 0 && (ord($frame[13]) & 0x80) === 0;
         $nr = ($control >> 5) & 7;
         $advance = ($nr - $this->ackSequence + 8) & 7;
+        if (!$information) {
+            ++$this->stats[[1=>'rr',5=>'rnr',9=>'rej',13=>'srej'][$function]];
+            if ($function === 0x0D) {
+                // SREJ without F requests only N(R). It does not cumulatively acknowledge.
+                if (!isset($this->pending[$nr])) { return true; }
+                if (($control & 0x10) === 0) { $advance = 0; }
+            }
+        }
         if ($advance > count($this->pending)) {
             return false;
         }
         if ($advance > 0) {
+            $this->stats['acked'] += $advance;
             for ($i = 0; $i < $advance; $i++) {
                 unset($this->pending[$this->ackSequence], $this->resend[$this->ackSequence]);
                 $this->ackSequence = ($this->ackSequence + 1) & 7;
@@ -126,9 +145,13 @@ final class CM_FIDO_AX25_KISS_Window
         } else {
             $wasBusy = $this->remoteBusy;
             $this->remoteBusy = $function === 0x05;
+            if ($wasBusy && !$this->remoteBusy) {
+                $this->retries = 0;
+                $this->retryAt = $this->pending ? $now + $this->t1 : null;
+            }
             if ($this->remoteBusy && $this->retryAt === null) {
                 $this->retryAt = $now + $this->t1;
-            } elseif (!$this->remoteBusy && ($function === 0x09 || $wasBusy)) {
+            } elseif (!$this->remoteBusy && ($function === 0x09 || ($wasBusy && $function !== 0x0D))) {
                 $this->resend = array_fill_keys(array_keys($this->pending), true);
                 // Back off from duplicate REJs until the first requested retransmission can be queued.
                 if ($this->resend !== [] && $this->retryAt === null) {
@@ -167,6 +190,7 @@ final class CM_FIDO_AX25_KISS_Window
                     }
                 }
             } elseif ($this->pending !== [] && $this->resend === []) {
+                ++$this->stats['timeouts'];
                 if ($this->retries >= $this->retryLimit) {
                     return false;
                 }
@@ -188,6 +212,7 @@ final class CM_FIDO_AX25_KISS_Window
             if (!$this->sendInformation($sequence, $this->pending[$sequence], $last, $send)) {
                 return true;
             }
+            ++$this->stats['resent'];
             unset($this->resend[$sequence]);
             if ($last) {
                 $this->retries++;
@@ -196,11 +221,18 @@ final class CM_FIDO_AX25_KISS_Window
         }
         while ($this->queued !== [] && count($this->pending) < $this->window) {
             $sequence = $this->sendSequence;
-            $payload = $this->queued[0];
+            $payload = "\xF0" . substr($this->queued[0], $this->offset, $this->paclen);
             if (!$this->sendInformation($sequence, $payload, false, $send)) {
                 break;
             }
-            array_shift($this->queued);
+            $size = strlen($payload) - 1;
+            $this->bytes -= $size;
+            --$this->chunks;
+            $this->offset += $size;
+            if ($this->offset === strlen($this->queued[0])) {
+                array_shift($this->queued);
+                $this->offset = 0;
+            }
             $this->pending[$sequence] = $payload;
             $this->sendSequence = ($sequence + 1) & 7;
             $this->retryAt ??= $now + $this->t1;

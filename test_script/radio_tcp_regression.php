@@ -146,6 +146,19 @@ radio_poll(static function () use ($kiss, $receive, &$received): bool {
     return count($received) >= 4;
 });
 radio_expect($received[3] === [4, $frame], 'KISS preserves receive dispatch and unescaping');
+$receipts = 0;
+$written = static function () use (&$receipts): void { ++$receipts; };
+$data = str_repeat('A',14)."\x00\xf0".str_repeat('x',4000);
+for ($i=0;$i<3;++$i) radio_expect($kiss->sendFrame(2,$data,$written),'queue large modem frame');
+radio_expect(!$kiss->sendFrame(2,$data,$written) && $kiss->sendFrame(2,str_repeat('A',14)."\x01",$written),
+    'reserve modem space for control frames under pressure');
+radio_expect(!$receipts,'queue admission does not trigger a write receipt');
+radio_poll(static function () use ($kiss,$receive,&$receipts): bool {
+    $kiss->tick(radio_now(),$receive);
+    return $receipts===4;
+});
+radio_expect($kiss->sendFrame(2,$frame,$written) && $kiss->restrictChannels([],radio_now()) &&
+    $receipts===4 && $kiss->status(radio_now())['modem_discarded_bytes']>0,'policy reset discards queued bytes without a receipt');
 $kiss->close();
 fclose($peer);
 fclose($server);

@@ -45,6 +45,18 @@ final class CM_FIDO_AX25_Terminal_Bridge
         return $this->directKiss ? hrtime(true) / 1e9 : time();
     }
 
+    public function suspendKiss(): void
+    {
+        if (!$this->directKiss) return;
+        foreach ($this->clients as $client) fclose($client['socket']);
+        $this->clients = $this->owners = [];
+        $socket = @stream_socket_accept($this->listener,0);
+        if ($socket) {
+            @fwrite($socket,"ERR Radio port suspended\n");
+            fclose($socket);
+        }
+    }
+
     public function owns(string $peer): bool
     {
         return isset($this->owners[$peer]);

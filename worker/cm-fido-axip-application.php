@@ -23,7 +23,7 @@ function cm_fido_application_reply(array $result): void
 
 cm_fido_axip_load_wordpress($argv[1],$argv[2]);
 $sequence = 0;
-$terminal = $sender = null;
+$terminal = $sender = $rfReceiver = null;
 $events = [];
 $send = static function (string $peer,string $bytes) use (&$sequence): bool {
     cm_fido_application_reply(['seq'=>$sequence,'send'=>base64_encode($bytes)]);
@@ -45,7 +45,23 @@ try {
                 cm_fido_application_reply(['seq'=>$sequence,'local'=>$local]);
                 break;
             }
-            if ($request['role']==='terminal') {
+            if ($request['role']==='kiss-receiver') {
+                $peer = $request['peer'];
+                $spool = $request['spool'];
+                $lock = fopen($spool.'/.receiver.lock','c');
+                if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) throw new RuntimeException('RF receiver busy');
+                $rfReceiver = new CM_FIDO_AX25_FBB_Receiver($request['local'],$spool,
+                    static function(string $peer,string $bytes) use ($send): bool {
+                        if (!$send($peer,$bytes)) throw new RuntimeException('RF reply refused');
+                        return true;
+                    },
+                    static function(array $event) use (&$events): void {
+                        if (count($events)<32) $events[]=$event;
+                        if (str_contains($event['event'],'persist_failed')) throw new RuntimeException('RF checkpoint failed');
+                    }, 'kiss-pickup:');
+                $rfReceiver->onLinkConnected($peer);
+                $rfReceiver->beginFbbConversation($peer);
+            } elseif ($request['role']==='terminal') {
                 if ($request['application']==='RMS') require_once __DIR__.'/class-cm-fido-winlink-gateway.php';
                 $terminal = $request['application']==='RMS' ? new CM_FIDO_Winlink_AX25($request['call'])
                     : new CM_FIDO_Packet_Terminal_Session($request['station'],false,$request['address'],true,false,$request['application']);
@@ -53,10 +69,20 @@ try {
                 $peer = $request['peer'];
                 $sender = new CM_FIDO_AX25_FBB_Forwarder($request['bbs'],$send,
                     static function (array $event) use (&$events) { if (count($events)<32) $events[]=$event; },
-                    localAx25Call:$request['local'],journal:true);
+                    localAx25Call:$request['local'],transportPort:$request['port'] ?? 1,
+                    transport:$request['transport'] ?? 'ax25',journal:true);
             }
         }
-        if ($terminal) {
+        if ($rfReceiver) {
+            $safe = [];
+            if ($op==='input') {
+                $bytes = base64_decode($request['data'],true);
+                if ($bytes===false || $bytes==='') throw new RuntimeException('Invalid RF input');
+                $safe = $rfReceiver->handleInformation($peer,$bytes,$request['id'],$request['mode']);
+            }
+            cm_fido_application_reply(['seq'=>$sequence,'safe'=>$safe,'events'=>$events]);
+            $events = [];
+        } elseif ($terminal) {
             if ($op==='input') $terminal->receive(base64_decode($request['data'],true));
             $terminal->tick();
             cm_fido_application_reply(['seq'=>$sequence,'data'=>base64_encode($terminal->output),'closing'=>$terminal->closing]);

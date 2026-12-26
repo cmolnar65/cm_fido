@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 require_once __DIR__ . '/class-cm-fido-kiss-mail-poll.php';
+require_once __DIR__ . '/class-cm-fido-kiss-policy.php';
 require_once __DIR__ . '/class-cm-fido-aprs-receiver.php';
 require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
 require_once __DIR__ . '/class-cm-fido-aprs-messenger.php';
@@ -151,9 +152,14 @@ function cm_fido_kiss_run(array $options): void
         throw new RuntimeException('Could not lock the KISS state directory. Check for another worker.');
     }
 
+    // Repair only durable remote acknowledgements, under the shared attempt lock.
+    if (!CM_FIDO_FBB_Recovery_DB::install()) throw new RuntimeException('FBB journal unavailable.');
+    $recovered = CM_FIDO_AXIP_Outbound::recover();
+    if ($recovered) cm_fido_kiss_log('outbound_receipts_recovered', ['count'=>$recovered]);
+
     $groups = $ports = $monitors = [];
     foreach ($configured as $port) {
-        if (empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw'], true)) {
+        if (!is_array($port) || empty($port['enabled']) || !in_array($port['driver'] ?? 'kiss', ['kiss', 'agw'], true)) {
             continue;
         }
         $number = $port['portnum'];
@@ -174,7 +180,7 @@ function cm_fido_kiss_run(array $options): void
             'driver' => $port['driver'],
             'channel' => $channel,
             'listen_only' => !empty($port['listen_only']),
-            'received_frames' => 0,
+            'received_frames' => 0, 'queued_frames'=>0, 'written_frames'=>0, 'refused_frames'=>0,
             'rejected_frames' => 0,
             'digipeated_frames' => 0,
             'last_heard' => cm_fido_kiss_last_heard($directory . '/mheard-port-' . $number . '.jsonl', $number),
@@ -198,6 +204,7 @@ function cm_fido_kiss_run(array $options): void
     $aprsWeather = CM_FIDO_APRS_Weather::configured($local);
     $aprsTransmit = CM_FIDO_APRS_Transmit::configured($local);
     $aprsSettings = CM_FIDO_APRS::settings();
+    $initialAprs = (array)get_option(CM_FIDO_APRS::OPTION_NAME,[]);
     $aprsCall = CM_FIDO_APRS_Transmit::call($aprsSettings['callsign'] ?: $local);
     $aprsGateway = new CM_FIDO_APRS_IGate($aprsSettings);
     $aprsNotice = new CM_FIDO_APRS_Mail_Notice($aprsCall);
@@ -214,11 +221,16 @@ function cm_fido_kiss_run(array $options): void
             }
             if ($validCall) {
                 $connection = $connections[$endpoint];
-                $transmit[$number] = static function (string $frame) use ($connection, $channel, $monitors, $number): bool {
-                    if (!$connection->sendFrame($channel, $frame)) {
+                $transmit[$number] = static function (string $frame) use ($connection, $channel, $monitors, $number, &$ports): bool {
+                    if ($ports[$number]['listen_only'] || !$connection->sendFrame($channel, $frame,
+                        static function () use (&$ports,$number,$monitors,$frame): void {
+                            ++$ports[$number]['written_frames'];
+                            $monitors[$number]->record(cm_fido_ax25_inspect_frame($frame), true);
+                        })) {
+                        ++$ports[$number]['refused_frames'];
                         return false;
                     }
-                    $monitors[$number]->record(cm_fido_ax25_inspect_frame($frame), true);
+                    ++$ports[$number]['queued_frames'];
                     return true;
                 };
                 $weatherPorts[$number] = ['paclen' => (int) $port['paclen'], 'connection' => $connection];
@@ -263,7 +275,8 @@ function cm_fido_kiss_run(array $options): void
             $mailPoll = null;
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir, WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
             if ((is_dir($spool) || @mkdir($spool, 0750)) && !is_link($spool) && is_writable($spool)) {
-                $mailPoll = new CM_FIDO_KISS_Mail_Poll($local, $mailForSource, $spool, $link, $send, $log, (int) $number);
+                $mailPoll = new CM_FIDO_KISS_Mail_Poll($local, $mailForSource, $spool, $link, $send, $log,
+                    (int) $number, 'kiss', [$root,$server]);
             } else {
                 cm_fido_kiss_log('mail_poll_unavailable', ['port' => $number, 'error' => 'KISS mail spool is not writable.']);
             }
@@ -304,7 +317,7 @@ function cm_fido_kiss_run(array $options): void
         if (!$aprsMessages->receive($port, $frame)) {
             $aprs->receive($port, $frame);
         }
-        if (isset($digipeat[$port])) {
+        if (!$ports[$port]['listen_only'] && isset($digipeat[$port])) {
             $policy = $digipeat[$port];
             $repeat = CM_FIDO_KISS_UI::repeat($frame, $local, $policy['mode']);
             if ($repeat !== null) {
@@ -325,7 +338,7 @@ function cm_fido_kiss_run(array $options): void
         }
 
         $circuit = $circuits[$port] ?? null;
-        if ($circuit === null) {
+        if ($circuit === null || $ports[$port]['listen_only']) {
             return;
         }
         $mailPoll = $circuit['mail_poll'];
@@ -393,14 +406,75 @@ function cm_fido_kiss_run(array $options): void
         }
     }
     $statusError = false;
+    $nextPolicy = $lastLoop = $maxLoop = $settingsMs = 0;
+    $savedPartners = null;
+    $activeChannels = $groups;
+    $beaconRetries = $mailFailures = $idFailures = [];
     cm_fido_kiss_log('worker_started', ['ports' => array_keys($ports)]);
     try {
         do {
             $wall = time();
-            if ($circuits && $wall >= $nextForwardingRefresh) {
-                $forwardingRoutes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
-                    CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners());
-                $nextForwardingRefresh = $wall + 60;
+            $clock = hrtime(true)/1e9;
+            if ($lastLoop) $maxLoop = max($maxLoop,($clock-$lastLoop)*1000);
+            $lastLoop = $clock;
+            CM_FIDO_AXIP_Application::reap();
+            if ($clock >= $nextPolicy) {
+                $nextPolicy = $clock+1;
+                $policy = CM_FIDO_KISS_Policy::snapshot();
+                $settingsMs = round((hrtime(true)/1e9-$clock)*1000,2);
+                $changed = false;
+                if ($circuits && ($savedPartners !== ($policy['partners'] ?? null) || $wall >= $nextForwardingRefresh)) {
+                    $savedPartners = $policy['partners'] ?? null;
+                    $routes = $policy ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes($savedPartners) : [];
+                    $changed = $routes !== $forwardingRoutes;
+                    $forwardingRoutes = $routes;
+                    $nextForwardingRefresh = $wall + 60;
+                }
+                foreach ($groups as $endpoint=>$channels) {
+                    $allowed = [];
+                    $reset = false;
+                    foreach ($channels as $channel=>$card) {
+                        $number = $card['portnum'];
+                        $reason = CM_FIDO_KISS_Policy::restriction($card,$policy,$packet,$initialAprs);
+                        if (!in_array($reason,['disabled','endpoint changed','settings unavailable or packet mail disabled'],true)) {
+                            $allowed[$channel] = ['listen_only'=>(int)($reason!=='')]+$card;
+                        }
+                        if (!$validCall && $reason === '') {
+                            $reason = 'invalid station identity';
+                            $allowed[$channel]['listen_only'] = 1;
+                        }
+                        $ports[$number]['restriction'] = $reason;
+                        $ports[$number]['listen_only'] = $reason !== '';
+                        $poll = $circuits[$number]['mail_poll'] ?? null;
+                        if ($changed && $poll && $poll->ownedPeers()) $reset = true;
+                        if ($reason !== '') {
+                            unset($mailForQueues[$number],$beaconRetries[$number],$mailFailures[$number],$idFailures[$number]);
+                            if (isset($circuits[$number])) {
+                                $circuits[$number]['link']->resetKissTransport();
+                                $poll?->reset();
+                            }
+                        }
+                        $command = $policy['command'] ?? [];
+                        if ($poll && is_array($command) && is_string($command['action'] ?? null)
+                            && is_string($command['peer'] ?? null) && ($command['port'] ?? null)===$number
+                            && CM_FIDO_KISS_Policy::claim($command,$card)) {
+                            $ports[$number]['recovery_result'] = $reason!=='' && $command['action']==='retry'
+                                ? 'Transmission suspended.' : $poll->recover($command['action'],$command['peer'],$forwardingRoutes);
+                            $ports[$number]['recovery_result'] = gmdate('c').' '.$command['action'].' '.$command['peer'].' '.$ports[$number]['recovery_result'];
+                            cm_fido_kiss_log('kiss_recovery',['port'=>$number,'action'=>$command['action'],
+                                'result'=>$ports[$number]['recovery_result']]);
+                        }
+                    }
+                    $activeChannels[$endpoint] = $allowed;
+                    if ($connections[$endpoint]->restrictChannels($allowed,$clock,$reset)) {
+                        foreach ($channels as $card) {
+                            $number = $card['portnum'];
+                            if (!isset($circuits[$number])) continue;
+                            $circuits[$number]['link']->resetKissTransport();
+                            $circuits[$number]['mail_poll']?->reset();
+                        }
+                    }
+                }
             }
             if ($wall >= $nextRetention) {
                 $nextRetention = $wall + 3600;
@@ -415,7 +489,7 @@ function cm_fido_kiss_run(array $options): void
             foreach ($connections as $endpoint => $connection) {
                 $now = hrtime(true) / 1e9;
                 $wasConnected = $connection->connected();
-                $connection->tick($now, $receive);
+                if ($activeChannels[$endpoint] && !$stop) $connection->tick($now, $receive);
                 if ($wasConnected && !$connection->connected()) {
                     foreach ($groups[$endpoint] as $port) {
                         $number = $port['portnum'];
@@ -438,6 +512,10 @@ function cm_fido_kiss_run(array $options): void
             foreach ($circuits as $port => $circuit) {
                 $link = $circuit['link'];
                 $bridge = $circuit['bridge'];
+                if ($ports[$port]['listen_only'] || $stop) {
+                    $bridge?->suspendKiss();
+                    continue;
+                }
                 $link->tick($circuit['send'], $circuit['log']);
                 $mailPoll = $circuit['mail_poll'];
                 if (!$stop && $mailPoll !== null && $connections[$circuit['endpoint']]->connected()) {
@@ -447,7 +525,7 @@ function cm_fido_kiss_run(array $options): void
                     $bridge->tick($link, [], $mailPoll === null ? [] : $mailPoll->ownedPeers(),
                         $circuit['send'], $circuit['log'], null, $local);
                 }
-                $ports[$port]['links'] = $link->kissLinkStatus();
+
             }
             $now = hrtime(true) / 1e9;
             if (!$stop && $wall >= $nextManualBeacon) {
@@ -458,7 +536,7 @@ function cm_fido_kiss_run(array $options): void
                     $type = $request['type'];
                     $target = $weatherPorts[$port] ?? null;
                     $result = 'port_or_type_unavailable';
-                    if ($target && $target['connection']->connected() && $request['endpoint'] === $beaconEndpoints[$port]
+                    if ($target && !$ports[$port]['listen_only'] && $target['connection']->connected() && $request['endpoint'] === $beaconEndpoints[$port]
                         && in_array($type, $ports[$port]['beacon_types'], true)) {
                         if ($type === 'mail') {
                             $frames = CM_FIDO_Mail_For::frames($mailForSource, CM_FIDO_Mail_For::pendingRecipients(), $target['paclen']);
@@ -472,7 +550,16 @@ function cm_fido_kiss_run(array $options): void
                         }
                         $result = $frame === null ? 'no_beacon_data'
                             : ($transmit[$port]($frame) ? 'queued_to_modem' : 'modem_queue_unavailable');
+                        if ($result === 'modem_queue_unavailable') {
+                            // Retry definite refusals only. A partial TCP write may already have reached the modem.
+                            $beaconRetries[$port][$type] = ['frame'=>$frame,'attempt'=>1,'due'=>$wall+5,
+                                'manual'=>true,'remaining'=>$type==='mail' ? $frames : []];
+                            $result = 'retry_scheduled';
+                        } else {
+                            unset($beaconRetries[$port][$type]);
+                        }
                         if ($type === 'mail' && $result === 'queued_to_modem') {
+                            unset($mailFailures[$port]);
                             $mailForQueues[$port] = $frames;
                             $nextMailFor[$port] = $now + $mailForInterval;
                             $nextMailForFrame[$port] = $now + 5;
@@ -485,12 +572,17 @@ function cm_fido_kiss_run(array $options): void
             }
             if (!$stop) {
                 foreach ($stationIds as $port => $id) {
-                    if ($id['interval'] === 0 || $now < $nextStationId[$port]
+                    if (isset($beaconRetries[$port]['id']) || $ports[$port]['listen_only'] || $id['interval'] === 0 || $now < $nextStationId[$port]
                         || !$weatherPorts[$port]['connection']->connected()) {
                         continue;
                     }
                     $queued = $transmit[$port]($id['frame']);
-                    $nextStationId[$port] = $now + ($queued ? $id['interval'] : 5);
+                    $idFailures[$port] = $queued ? 0 : ($idFailures[$port] ?? 0)+1;
+                    if ($idFailures[$port] >= 4) {
+                        cm_fido_kiss_log('packet_rf_station_id_refused', compact('port'));
+                        $idFailures[$port] = 0;
+                    }
+                    $nextStationId[$port] = $now + ($idFailures[$port] ? 5 : $id['interval']);
                     if ($queued) {
                         cm_fido_kiss_log('packet_rf_station_id_queued', ['port' => $port]);
                     }
@@ -499,19 +591,28 @@ function cm_fido_kiss_run(array $options): void
             if (!$stop && $mailForInterval > 0) {
                 $recipients = null;
                 foreach ($mailForPorts as $port => $target) {
-                    if (!$target['connection']->connected()) {
+                    if ($ports[$port]['listen_only'] || !$target['connection']->connected()) {
                         unset($mailForQueues[$port], $nextMailFor[$port], $nextMailForFrame[$port]);
                         continue;
                     }
+                    if (isset($beaconRetries[$port]['mail'])) continue;
                     if (empty($mailForQueues[$port]) && $now >= ($nextMailFor[$port] ?? 0)) {
                         $recipients = $recipients ?? CM_FIDO_Mail_For::pendingRecipients();
                         $mailForQueues[$port] = CM_FIDO_Mail_For::frames($mailForSource, $recipients, $target['paclen']);
                         $nextMailFor[$port] = $now + $mailForInterval;
                     }
                     if (!empty($mailForQueues[$port]) && $now >= ($nextMailForFrame[$port] ?? 0)) {
-                        $frame = array_shift($mailForQueues[$port]);
+                        $frame = $mailForQueues[$port][0];
                         if ($transmit[$port]($frame)) {
-                            cm_fido_kiss_log('packet_mail_for_beacon_sent', ['port' => $port, 'frames' => 1]);
+                            unset($mailFailures[$port]);
+                            array_shift($mailForQueues[$port]);
+                            cm_fido_kiss_log('packet_mail_for_beacon_queued', ['port' => $port, 'frames' => 1]);
+                        } else {
+                            $mailFailures[$port] = ($mailFailures[$port] ?? 0)+1;
+                            if ($mailFailures[$port] >= 4) {
+                                cm_fido_kiss_log('packet_mail_for_beacon_refused', compact('port'));
+                                unset($mailForQueues[$port],$mailFailures[$port]);
+                            }
                         }
                         $nextMailForFrame[$port] = $now + 5;
                     }
@@ -519,16 +620,34 @@ function cm_fido_kiss_run(array $options): void
             }
             if (!$stop) {
                 foreach ($weatherPorts as $port => $target) {
-                    if (!$target['connection']->connected()) {
+                    if ($ports[$port]['listen_only'] || !$target['connection']->connected()) {
+                        unset($beaconRetries[$port],$idFailures[$port],$mailFailures[$port]);
                         continue;
                     }
-                    $frame = $aprsWeather->frame($port, $target['paclen'], $wall);
-                    if ($frame !== null && $transmit[$port]($frame)) {
-                        cm_fido_kiss_log('packet_aprs_weather_sent', ['port' => $port]);
-                    }
-                    $beacon = $aprsTransmit->beacon($port, $target['paclen'], $wall);
-                    if ($beacon !== null && $transmit[$port]($beacon)) {
-                        cm_fido_kiss_log('packet_aprs_beacon_sent', ['port' => $port]);
+                    foreach (['weather','position','mail','id'] as $kind) {
+                        $retry = $beaconRetries[$port][$kind] ?? null;
+                        if (!$retry && in_array($kind,['mail','id'],true)) continue;
+                        if ($retry && $retry['due']>$wall) continue;
+                        $frame = $retry['frame'] ?? ($kind==='weather'
+                            ? $aprsWeather->frame($port,$target['paclen'],$wall)
+                            : $aprsTransmit->beacon($port,$target['paclen'],$wall));
+                        if ($frame === null) continue;
+                        unset($beaconRetries[$port][$kind]);
+                        $attempt = ($retry['attempt'] ?? 0)+1;
+                        if ($transmit[$port]($frame)) {
+                            if ($kind==='mail') {
+                                $mailForQueues[$port] = $retry['remaining'];
+                                $nextMailFor[$port] = $now+$mailForInterval;
+                                $nextMailForFrame[$port] = $now+5;
+                            } elseif ($kind==='id') {
+                                $nextStationId[$port] = $now+$stationIds[$port]['interval'];
+                            }
+                            cm_fido_kiss_log(!empty($retry['manual']) ? 'packet_manual_beacon_queued' : 'packet_aprs_beacon_queued',compact('port','kind'));
+                        } elseif ($attempt < 4) {
+                            $beaconRetries[$port][$kind] = compact('frame','attempt') + ['due'=>$wall+5] + ($retry ?? []);
+                        } else {
+                            cm_fido_kiss_log('packet_rf_beacon_refused',compact('port','kind'));
+                        }
                     }
                     $aprsMessages->tick($port, $target['paclen'], $transmit[$port], $wall);
                     $aprsGateway->tickRf($port, $target['paclen'], $transmit[$port], $wall, $aprsCall);
@@ -541,6 +660,14 @@ function cm_fido_kiss_run(array $options): void
                 foreach ($monitors as $monitor) {
                     $monitor->publish();
                 }
+                foreach ($circuits as $number=>$circuit) {
+                    $ports[$number]['beacon_backlog'] = count($mailForQueues[$number] ?? []) + count($beaconRetries[$number] ?? []);
+                    $ports[$number]['links'] = $circuit['link']->kissLinkStatus();
+                    $ports[$number]['fbb'] = $circuit['mail_poll']?->diagnostics();
+                    $ports[$number]['loop_max_ms'] = round($maxLoop,2);
+                    $ports[$number]['settings_ms'] = $settingsMs;
+                }
+                $maxLoop = 0;
                 $snapshot = [];
                 foreach ($groups as $endpoint => $channels) {
                     foreach ($channels as $port) {
@@ -570,12 +697,14 @@ function cm_fido_kiss_run(array $options): void
             $connection->close();
         }
         foreach ($circuits as $circuit) {
+            $circuit['mail_poll']?->reset();
             if ($circuit['path'] !== null) {
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
                 @unlink($circuit['path']);
             }
         }
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
+        CM_FIDO_AXIP_Application::reap(true);
         fclose($lock);
         cm_fido_kiss_log('worker_stopped');
     }

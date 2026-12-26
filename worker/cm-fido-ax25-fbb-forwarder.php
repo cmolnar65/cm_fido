@@ -403,7 +403,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             if ($forwardDue || $reverseDue) {
                 $this->lastAttempt[$peer] = $last;
-                if (!$this->environment) update_option($this->runtimeOption(), $this->lastAttempt, false);
+                if (!$this->environment || $this->transport==='kiss') update_option($this->runtimeOption(), $this->lastAttempt, false);
             }
             ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'transport' => empty($route['netrom_mailbox']) ? $this->transport : 'netrom', 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue, 'manual_poll' => $manual, 'mail_for_poll' => $beaconPoll && $reverseDue]);
         }
@@ -681,7 +681,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         while ($state['buffer'] !== '') {
             // A response and the first incoming proposal can share an I frame.
             if ($this->insideApplication && $state['phase'] === 'turn') break;
-            if ($state['phase']==='reverse_receive' && $queueId!=='') {
+            if ($state['phase']==='reverse_receive' && ($queueId!=='' || $this->transport==='kiss')) {
                 $state['handoff']=$state['buffer'];
                 $state['buffer']='';
                 return false;
@@ -817,8 +817,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 }
                 // A frame containing bytes beyond the prompt may also carry
                 // application data. Leave this group staged in that case.
-                if ($state['buffer'] === '' && !empty($state['signon_queue_ids'])) {
-                    $handledIds = array_merge($handledIds ?? [], $state['signon_queue_ids']);
+                if (!empty($state['signon_queue_ids'])) {
+                    $signon = $state['signon_queue_ids'];
+                    if ($state['buffer'] !== '') {
+                        if ($this->transport === 'kiss') $signon = array_diff($signon, [$queueId]);
+                        else $signon = [];
+                    }
+                    $handledIds = array_merge($handledIds ?? [], $signon);
                 }
                 unset($state['signon_queue_ids']);
                 ($this->log)(['event' => 'packet_fbb_outbound_mailbox_ready', 'peer' => $peer, 'local_sid' => $sid, 'remote_sid' => $state['remote_sid'], 'proposal_format' => $mode]);
@@ -980,6 +985,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         $state['phase'] = 'application';
         $state['application'] = new CM_FIDO_AXIP_Application($this->environment,[
+            'port'=>$this->transportPort,'transport'=>$this->transport,
             'role'=>$role,'peer'=>$peer,'local'=>$this->localAx25Call,'bbs'=>$this->bbsCall,
             'mode'=>$state['mode'],'partner'=>$state['partner'],'message'=>$message,
         ]);
@@ -1058,7 +1064,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     }
                     // A configured reverse partner may start its own turn before
                     // our next scheduled reverse poll. Pickup sessions remain send-only.
-                    if ($incoming && $this->transport==='ax25' && (!empty($state['partner']['request_reverse'])
+                    if ($incoming && in_array($this->transport,['ax25','kiss'],true) && (!empty($state['partner']['request_reverse'])
                         || str_contains((string)($state['script']['types'] ?? ''),'R'))) {
                         $state['reverse_due']=true;
                     }
@@ -1874,8 +1880,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
         global $wpdb;
         $row = $state['message'];
         if (isset($row->attempt)) {
-            if ($row->attempt->finish('sent',$detail)) unset($this->queuedRetry[$peer]);
-            else ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer]);
+            if ($row->attempt->finish('sent',$detail)) {
+                unset($this->queuedRetry[$peer]);
+                if ($this->transport === 'kiss') {
+                    ($this->log)(['event'=>'packet_fbb_outbound_message_finished','peer'=>$peer,'result'=>$detail]);
+                }
+            } else {
+                ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer]);
+            }
             return;
         }
         $now = current_time('mysql', true);

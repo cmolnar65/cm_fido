@@ -21,6 +21,7 @@ final class CM_FIDO_KISS_Port_Settings
     {
         add_action('admin_post_' . self::ACTION, [self::class, 'save']);
         add_action('admin_post_cm_fido_js8_weather_file', [self::class, 'saveWeatherFile']);
+        add_action('admin_post_cm_fido_kiss_recovery', [self::class, 'recovery']);
         add_action('admin_post_cm_fido_rf_beacon', [self::class, 'send_beacon']);
         add_action('admin_post_cm_fido_js8_tx_queue', [self::class, 'txQueue']);
         add_action('admin_post_cm_fido_js8_radio_control', [self::class, 'radioControl']);
@@ -940,6 +941,9 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                 </p>
             </form>
+            <?php if (!$new && in_array($driver, ['kiss','agw'], true) && current_user_can('manage_options')) {
+                self::renderRecovery($original, $status);
+            } ?>
             <?php if (!$new && in_array($driver, ['js8', 'js8modem'], true) && current_user_can('manage_options')) {
                 self::renderRadioControl($original, $port, $status);
             } ?>
@@ -977,6 +981,78 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php if (!$choices): ?>
                         <p class="description"><?php esc_html_e('Requires a connected transmit-enabled port with an enabled beacon.', 'anything-goes-bbs'); ?></p>
                     <?php endif; ?>
+                </form>
+            <?php endif; ?>
+        </details>
+        <?php
+    }
+
+    public static function recovery(): void
+    {
+        global $wpdb;
+        if (!current_user_can('manage_options')) wp_die('Forbidden', '', 403);
+        $port = absint($_POST['port'] ?? 0);
+        check_admin_referer('cm_fido_kiss_recovery_' . $port);
+        $card = self::ports()[$port] ?? [];
+        $action = sanitize_key($_POST['operation'] ?? '');
+        $peer = strtoupper(trim(wp_unslash((string) ($_POST['peer'] ?? ''))));
+        if (empty($card['enabled']) || !in_array($card['driver'] ?? 'kiss', ['kiss','agw'], true)
+            || !in_array($action, ['scan','retry','archive','restore'], true)
+            || ($action !== 'scan' && !preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $peer))
+            || ($action === 'retry' && !empty($card['listen_only']))) {
+            wp_die('Check the port, operation and peer callsign.');
+        }
+
+        // Single mailbox shared with the CLI worker. Never replace an unexpired request.
+        $key = 'cm_fido_kiss_recovery_request';
+        $old = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, $key));
+        if ($old !== null && (maybe_unserialize($old)['expires'] ?? 0) < time()) {
+            $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE option_name=%s AND BINARY option_value=%s',
+                $wpdb->options, $key, $old));
+        }
+        $request = compact('port','peer','action') + ['user'=>get_current_user_id(),
+            'endpoint'=>CM_FIDO_RF_Beacon::endpoint($card), 'expires'=>time()+30];
+        if ($wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",
+            $wpdb->options, $key, maybe_serialize($request))) !== 1) {
+            wp_die('Recovery request busy or unavailable. Try again in 30 seconds.');
+        }
+        wp_safe_redirect(admin_url('admin.php?page=' . CM_FIDO_Packet_Mail_Settings::PORTS_PAGE_SLUG . '#kiss-recovery-' . $port), 303);
+        exit;
+    }
+
+    private static function renderRecovery(int $number, array $status): void
+    {
+        if (!$status) return;
+        $fbb = $status['fbb'] ?? [];
+        $spool = $fbb['spool'] ?? [];
+        $metrics = array_intersect_key($status, array_flip(['connection_state','retry_in_seconds','last_error',
+            'modem_pending_bytes','modem_discarded_bytes','queued_frames','written_frames','refused_frames',
+            'settings_ms','loop_max_ms','beacon_backlog','modem_refusals','modem_written_bytes']));
+        $metrics['links'] = $status['links'] ?? [];
+        foreach (['sessions','receiver','error','last_transfer'] as $key) {
+            if (isset($fbb[$key])) $metrics[$key] = $fbb[$key];
+        }
+        if (!empty($spool['oldest'])) $spool['oldest'] = gmdate('c', $spool['oldest']);
+        foreach ($metrics['last_transfer'] ?? [] as $key=>$time) $metrics['last_transfer'][$key] = gmdate('c', $time);
+        ?>
+        <details class="inside" id="kiss-recovery-<?php echo (int)$number; ?>">
+            <summary><?php echo esc_html('KISS diagnostics · ' . (($status['restriction'] ?? '') ?:
+                (!empty($status['listen_only']) ? 'Listen only' : 'Transmission enabled'))); ?></summary>
+            <pre style="white-space:pre-wrap"><?php echo esc_html(wp_json_encode($metrics, JSON_PRETTY_PRINT)); ?></pre>
+            <?php if ($spool): ?>
+                <strong>Inbound spool</strong>
+                <pre><?php echo esc_html(wp_json_encode($spool, JSON_PRETTY_PRINT)); ?></pre>
+                <p><?php echo esc_html($status['recovery_result'] ?? ''); ?></p>
+                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                    <?php wp_nonce_field('cm_fido_kiss_recovery_' . $number); ?>
+                    <input type="hidden" name="action" value="cm_fido_kiss_recovery">
+                    <input type="hidden" name="port" value="<?php echo (int)$number; ?>">
+                    <label>Peer including SSID <input name="peer" maxlength="9"></label>
+                    <button class="button" name="operation" value="scan">Rescan port</button>
+                    <button class="button" name="operation" value="retry" <?php disabled(!empty($status['listen_only'])); ?>>Request fresh poll</button>
+                    <button class="button" name="operation" value="archive" onclick="return confirm('Archive up to 100 inactive records for this peer?')">Archive inactive</button>
+                    <button class="button" name="operation" value="restore">Restore for review</button>
+                    <p>Restore never transmits. Refresh to see the worker result. Requests expire after 30 seconds.</p>
                 </form>
             <?php endif; ?>
         </details>
