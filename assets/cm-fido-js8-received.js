@@ -2,6 +2,18 @@
     const container = document.getElementById('cm-fido-js8-map');
     const results = document.getElementById('cm-fido-js8-results');
     if (!container || !results) return;
+    // Keep pristine server cards separate from live form values and local time formatting.
+    const cards = new Map();
+    function cacheCards(root) {
+        const keys = new Set();
+        root.querySelectorAll('.cm-fido-js8-station[data-version]').forEach(card => {
+            const { key, version } = card.dataset;
+            keys.add(key);
+            if (cards.get(key)?.version !== version) cards.set(key, { version, node: card.cloneNode(true) });
+        });
+        for (const key of cards.keys()) if (!keys.has(key)) cards.delete(key);
+    }
+    cacheCards(results);
     const txStatus = document.getElementById('cm-fido-js8-tx-status');
     let savedTxStatus = txStatus?.innerHTML;
 
@@ -205,6 +217,7 @@
         markers.push(station);
     }
     let savedResults = results.innerHTML;
+    let savedDelta = null;
 
     results.addEventListener('keydown', event => {
         if (event.key !== 'Escape') return;
@@ -348,7 +361,13 @@
 
     async function refresh() {
         try {
-            const response = await fetch(window.location.href, { cache: 'no-store', signal: AbortSignal.timeout(10000) });
+            if (document.hidden) return;
+            const versions = Object.fromEntries(Array.from(cards, ([key, card]) => [key, card.version]));
+            const response = await fetch(window.location.href, {
+                method: 'POST', cache: 'no-store', signal: AbortSignal.timeout(10000),
+                headers: { 'X-JS8-Refresh': '1', 'Content-Type': 'application/json' },
+                body: JSON.stringify(versions)
+            });
             if (response.ok && !response.redirected) {
                 const page = new DOMParser().parseFromString(await response.text(), 'text/html');
                 const nextStatus = txStatus && page.getElementById(txStatus.id);
@@ -358,8 +377,24 @@
                     updateTimes(txStatus);
                 }
                 const next = page.getElementById(results.id);
-                if (next) { updateCurrent(next); updateVisibility(); refreshPins(); }
-                if (next && next.innerHTML !== savedResults && !results.querySelector('.cm-fido-js8-station[open] .cm-fido-js8-query[open]')) {
+                if (!next) return;
+                updateCurrent(next);
+                updateVisibility();
+                refreshPins();
+                if (results.querySelector('.cm-fido-js8-station[open] .cm-fido-js8-query[open]')) return;
+
+                // Compare the compact reply before expanding hundreds of unchanged cards.
+                const delta = next.innerHTML;
+                if (delta === savedDelta) return;
+                for (const slot of next.querySelectorAll('template[data-js8-card]')) {
+                    const cached = cards.get(slot.dataset.js8Card);
+                    if (!cached) { cards.clear(); savedDelta = null; return; }
+                    slot.replaceWith(cached.node.cloneNode(true));
+                }
+                cacheCards(next);
+                savedDelta = delta;
+                const expanded = next.innerHTML;
+                if (expanded !== savedResults) {
                     const groupsOpen = results.querySelector('.cm-fido-js8-groups')?.open;
                     const whoOpen = results.querySelector('.cm-fido-js8-who-heard')?.open;
                     const openGroups = new Set(Array.from(results.querySelectorAll('.cm-fido-js8-group-senders[open]')).map(row => row.dataset.key));
@@ -367,7 +402,7 @@
                     const previousScroll = previous?.querySelector('.cm-fido-js8-activity');
                     const scrollTop = previousScroll?.scrollTop ?? 0;
                     const focused = previous?.contains(document.activeElement) ? document.activeElement : null;
-                    savedResults = next.innerHTML;
+                    savedResults = expanded;
                     results.replaceChildren(...next.childNodes);
                     updateTimes(results);
                     const who = results.querySelector('.cm-fido-js8-who-heard');

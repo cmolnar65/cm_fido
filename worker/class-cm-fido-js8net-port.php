@@ -55,11 +55,13 @@ final class CM_FIDO_JS8Net_Port implements CM_FIDO_JS8_RF_Backend
     public function checkSettings(array $saved, float $now): void
     {
         $this->enabled = ($saved['driver'] ?? '') === 'js8net' && !empty($saved['enabled'])
-            && ($saved['host'] ?? null) === $this->port['host'] && ($saved['tcpport'] ?? null) === $this->port['tcpport'];
+            && ($saved['host'] ?? null) === $this->port['host'] && ($saved['tcpport'] ?? null) === $this->port['tcpport']
+            && ($saved['channel'] ?? 0) === ($this->port['channel'] ?? 0);
         if ($this->enabled) {
             $this->port = $saved;
             $this->rxProtection->configure($saved);
         } else {
+            $this->cancelConnect();
             $this->receiver->clear();
             $this->rxProtection->clear();
         }
@@ -104,14 +106,9 @@ final class CM_FIDO_JS8Net_Port implements CM_FIDO_JS8_RF_Backend
 
     private function connect(float $now): void
     {
-        $this->retryAt = $now + 5;
         $host = $this->port['host'];
         $endpoint = (str_contains($host, ':') ? '[' . $host . ']' : $host) . ':' . $this->port['tcpport'];
-        $this->socket = @stream_socket_client('tcp://' . $endpoint, $errno, $error, 0.25);
-        if (!is_resource($this->socket)) {
-            return;
-        }
-        stream_set_blocking($this->socket, false);
+        if (!$this->connectStep($now)) { return; }
         $this->upgradeKey = base64_encode(random_bytes(16));
         $this->lastRead = $now;
         $this->handshakeDeadline = $now + 5;
@@ -318,6 +315,7 @@ final class CM_FIDO_JS8Net_Port implements CM_FIDO_JS8_RF_Backend
 
     public function archiveStop(int $now): void
     {
+        $this->cancelConnect();
         $this->archive->event('EVENT', 'worker.stop', $now, ['local' => $this->stationCall ?? '']);
     }
 
@@ -326,9 +324,10 @@ final class CM_FIDO_JS8Net_Port implements CM_FIDO_JS8_RF_Backend
         return [
             'port' => $this->port['portnum'], 'driver' => 'js8net', 'host' => $this->port['host'],
             'tcpport' => $this->port['tcpport'], 'channel' => $this->port['channel'], 'listen_only' => true,
+            'endpoint_enabled' => $this->enabled, 'connecting' => $this->connecting !== null,
             'connection_state' => !$this->enabled ? 'waiting' : ($this->stationCall !== null ? 'connected' : (is_resource($this->socket) ? 'connecting' : 'waiting')),
             'station_call' => $this->stationCall, 'station_grid' => $this->grid, 'rig_online' => $this->rigOnline,
-            'dial'=>$this->dialTime >= time()-45 ? $this->dial : null,'dial_time'=>$this->dialTime,'ptt'=>$this->dialTime >= time()-45 ? $this->ptt : null,'last_error'=>$this->lastError,
+            'dial'=>$this->dialTime >= time()-45 ? $this->dial : null,'dial_time'=>$this->dialTime,'ptt'=>$this->dialTime >= time()-45 ? $this->ptt : null,'last_error'=>$this->connectError ?: $this->lastError,
             'rx_protection'=>$this->rxProtection->status(time()),'rx_buffers'=>$this->receiver->count(time()),
             'beacon_types'=>[], 'groups'=>null, 'groups_time'=>0, 'last_decode' => $this->lastDecode, 'radio_archive' => $this->archive->status(),
         ];

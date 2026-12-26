@@ -198,6 +198,16 @@ abstract class CM_FIDO_Radio_TCP
         }
     }
 
+    /** Hand a freshly connected stream to a protocol with its own I/O loop. */
+    protected function detachConnectedStream()
+    {
+        if (!$this->connected() || $this->output !== '') { return null; }
+        $stream = $this->socket;
+        $this->socket = null;
+        $this->state = 'waiting';
+        return $stream;
+    }
+
     public function connected(): bool
     {
         return $this->state === 'connected';

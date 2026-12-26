@@ -10,6 +10,15 @@ final class CM_FIDO_JS8_Relay_Outbox
     private const QUEUED = ['ROUTE_SELECTED', 'WAITING_RADIO', 'WAITING_ROUTE'];
 
     // phpcs:disable WordPress.DB.DirectDatabaseQuery -- Cross-process compare-and-swap must bypass option caches.
+    // Only the process holding worker.lock consumes interactive jobs. A new
+    // process may take over preflight, never a SUBMITTING or later request.
+    private static ?string $owner = null;
+    private static ?string $snapshot = null;
+    private static array $decoded = [];
+    private static array $nextDue = [];
+    private static int $nextExpiry = 0;
+    private static bool $hasInteractive = false;
+
     private static function change(int $now, callable $edit, bool $create = false): ?string
     {
         global $wpdb;
@@ -17,6 +26,10 @@ final class CM_FIDO_JS8_Relay_Outbox
             $raw = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, self::OPTION));
             if ($raw === null && !empty($wpdb->last_error)) {
                 return null;
+            }
+            if ($raw === null) {
+                self::$snapshot = null;
+                self::$nextDue = [];
             }
             if ($raw === null && !$create) {
                 $empty = [];
@@ -29,33 +42,50 @@ final class CM_FIDO_JS8_Relay_Outbox
                 }
                 continue;
             }
-            $rows = json_decode($raw, true, 8);
-            if (!is_array($rows)) {
-                return null;
+            // Always read the live option. Reuse decoding only on exact equality,
+            // including after a concurrent writer wins a compare-and-swap.
+            if ($raw !== self::$snapshot) {
+                $decoded = json_decode($raw, true, 8);
+                if (!is_array($decoded)) { return null; }
+                self::$snapshot = $raw;
+                self::$decoded = $decoded;
+                self::$nextExpiry = 0;
+                self::$hasInteractive = str_contains($raw, '"interactive_job"');
+                self::$nextDue = [];
             }
-            foreach ($rows as $id => &$row) {
-                if (($row['retain'] ?? $row['time'] + 86400) <= $now) {
-                    unset($rows[$id]);
-                } elseif ($row['expires'] <= $now) {
-                    if (in_array($row['state'], self::QUEUED, true)) {
-                        $row['state'] = 'FAILED';
-                        $row['reason'] = 'queue_expired';
-                        $row['tx']['FAILED'] = $row['expires'];
-                        unset($row['auto_job'], $row['interactive_job']);
-                    } elseif ($row['state'] === 'RELAY_ACK') {
-                        $row['tx']['UNCONFIRMED'] ??= $row['expires'];
-                    } elseif (in_array($row['state'], ['SUBMITTING','SUBMITTED'], true)) {
-                        // Only the feedback deadline moves. Never extend routing or retry permissions.
-                        $deadline = max($row['expires'], $row['observe_until'] ?? 0);
-                        if ($now >= $deadline) {
-                            $row['state'] = 'UNCONFIRMED';
-                            $row['tx']['UNCONFIRMED'] = $deadline;
+            $rows = self::$decoded;
+            if ($now >= self::$nextExpiry) {
+                $next = PHP_INT_MAX;
+                foreach ($rows as $id => &$row) {
+                    $next = min($next, $row['retain'] ?? $row['time'] + 86400);
+                    if ($row['expires'] > $now) { $next = min($next, $row['expires']); }
+                    if (($row['retain'] ?? $row['time'] + 86400) <= $now) {
+                        unset($rows[$id]);
+                    } elseif ($row['expires'] <= $now) {
+                        if (in_array($row['state'], self::QUEUED, true)) {
+                            $row['state'] = 'FAILED';
+                            $row['reason'] = 'queue_expired';
+                            $row['tx']['FAILED'] = $row['expires'];
+                            unset($row['auto_job'], $row['interactive_job'], $row['owner']);
+                        } elseif ($row['state'] === 'RELAY_ACK') {
+                            $row['tx']['UNCONFIRMED'] ??= $row['expires'];
+                        } elseif (in_array($row['state'], ['SUBMITTING','SUBMITTED'], true)) {
+                            // Only the feedback deadline moves. Never extend routing or retry permissions.
+                            $deadline = max($row['expires'], $row['observe_until'] ?? 0);
+                            if ($deadline > $now) { $next = min($next, $deadline); }
+                            if ($now >= $deadline) {
+                                $row['state'] = 'UNCONFIRMED';
+                                $row['tx']['UNCONFIRMED'] = $deadline;
+                            }
                         }
                     }
                 }
+                unset($row);
+                // A failed write must retry expiration against the same raw value.
+                if ($rows === self::$decoded) { self::$nextExpiry = $next; }
             }
-            unset($row);
             $result = $edit($rows);
+            if ($rows === self::$decoded) { return $result; }
             $json = wp_json_encode($rows);
             if (!is_string($json)) {
                 return null;
@@ -120,15 +150,19 @@ final class CM_FIDO_JS8_Relay_Outbox
         }, true);
     }
 
-    public static function takeInteractive(int $now, callable $accept): ?array
+    /** Only the locked worker may recover its own abandoned claim, after its
+     * callback verifies there is no active preflight or staged query on the port. */
+    public static function takeInteractive(int $now, callable $accept, bool $recoverIdle = false): ?array
     {
         $job = null;
-        $ok = self::change($now, static function (array &$rows) use ($accept, &$job): string {
+        self::$owner ??= bin2hex(random_bytes(16));
+        $ok = self::change($now, static function (array &$rows) use ($accept, &$job, $recoverIdle): string {
             $job = null;
+            if (!self::$hasInteractive) { return 'ok'; }
             $selected = null;
             $available = [];
             foreach ($rows as $key => $row) {
-                if (!isset($row['interactive_job'])) {
+                if (!isset($row['interactive_job']) || (!$recoverIdle && ($row['owner'] ?? null) === self::$owner)) {
                     continue;
                 }
                 $port = $row['port'];
@@ -146,11 +180,27 @@ final class CM_FIDO_JS8_Relay_Outbox
             }
             if ($selected !== null) {
                 $job = $rows[$selected]['interactive_job'];
-                unset($rows[$selected]['interactive_job']);
+                $rows[$selected]['owner'] = self::$owner;
+                $rows[$selected]['state'] = 'WAITING_RADIO';
+                $rows[$selected]['reason'] = 'worker_preflight';
+                $job['claim_owner'] = self::$owner;
             }
             return 'ok';
         });
         return $ok === 'ok' ? $job : null;
+    }
+
+    public static function releaseInteractive(array $job, int $now): void
+    {
+        self::change($now, static function (array &$rows) use ($job): string {
+            $key = $job['relay_number'];
+            if (isset($rows[$key]['interactive_job']) && $rows[$key]['id'] === $job['id']
+                && ($rows[$key]['owner'] ?? null) === self::$owner && self::$owner !== null) {
+                unset($rows[$key]['owner']);
+                $rows[$key]['reason'] = 'waiting_for_connection';
+            }
+            return 'ok';
+        });
     }
 
     /** A modem stop cancels waiting interactive work. Queue HOLD never calls this. */
@@ -159,7 +209,7 @@ final class CM_FIDO_JS8_Relay_Outbox
         self::change($now, static function (array &$rows) use ($port): string {
             foreach ($rows as &$row) {
                 if ($row['port'] === $port && isset($row['interactive_job'])) {
-                    unset($row['interactive_job']);
+                    unset($row['interactive_job'], $row['owner']);
                     $row['state'] = 'CANCELLED';
                     $row['reason'] = 'radio_stop';
                 }
@@ -191,7 +241,7 @@ final class CM_FIDO_JS8_Relay_Outbox
             if (($rows[$number]['port'] ?? null) !== $port || !in_array($rows[$number]['state'], self::QUEUED, true)) {
                 return '';
             }
-            unset($rows[$number]['interactive_job'], $rows[$number]['auto_job']);
+            unset($rows[$number]['interactive_job'], $rows[$number]['auto_job'], $rows[$number]['owner']);
             $rows[$number]['state'] = 'CANCELLED';
             $rows[$number]['reason'] = 'sysop_cancelled';
             return $rows[$number]['id'];
@@ -209,13 +259,18 @@ final class CM_FIDO_JS8_Relay_Outbox
         $job = null;
         $result = self::change($now, static function (array &$rows) use ($port, $now, &$job): string {
             $job = null;
+            if ((self::$nextDue[$port] ?? 0) > $now) { return 'ok'; }
+            $due = PHP_INT_MAX;
             foreach ($rows as $number => $row) {
-                if ($row['port'] === $port && isset($row['auto_job']) && $row['due'] <= $now) {
+                if ($row['port'] !== $port || !isset($row['auto_job'])) { continue; }
+                $due = min($due, $row['due']);
+                if ($row['due'] <= $now) {
                     $job = $row['auto_job'] + ['kind'=>'station-query', 'relay_number'=>(string) $number,
                         'attempts'=>$row['attempts'], 'queued'=>$row['time']];
                     break;
                 }
             }
+            self::$nextDue[$port] = $due;
             return 'ok';
         });
         return $result === 'ok' ? $job : null;
@@ -249,6 +304,7 @@ final class CM_FIDO_JS8_Relay_Outbox
                 if ($row['id'] !== $id) {
                     continue;
                 }
+                if (isset($row['owner']) && $row['owner'] !== self::$owner) { return ''; }
                 // Modem observations are independent of delivery and cancellation state.
                 if (in_array($state, ['TRANSMITTING','TX_ACTIVE','TX COMPLETED'], true)) {
                     $previous = $state === 'TRANSMITTING' ? 'SUBMITTED' : 'TRANSMITTING';
@@ -312,7 +368,7 @@ final class CM_FIDO_JS8_Relay_Outbox
                     return '';
                 }
                 if (!in_array($state, self::QUEUED, true)) {
-                    unset($row['interactive_job']);
+                    unset($row['interactive_job'], $row['owner']);
                 }
                 if (isset($row['auto_job']) && !in_array($state, self::QUEUED, true)) {
                     unset($row['auto_job']);
@@ -333,6 +389,10 @@ final class CM_FIDO_JS8_Relay_Outbox
                 $row['reason'] = $reason;
                 if ($expires > 0) {
                     $row['expires'] = $expires;
+                    if (isset($row['interactive_job']) && $reason === 'receive_protection') {
+                        $row['interactive_job']['rx_deadline'] = $expires;
+                        $row['interactive_job']['expires'] = $expires;
+                    }
                 }
                 return 'ok';
             }
@@ -547,7 +607,7 @@ final class CM_FIDO_JS8_Relay_Outbox
                     if (!in_array($row['state'], self::QUEUED, true)) {
                         return '#' . $key . ' cannot be cancelled (' . $row['state'] . ').';
                     }
-                    unset($rows[$key]['auto_job'], $rows[$key]['interactive_job']);
+                    unset($rows[$key]['auto_job'], $rows[$key]['interactive_job'], $rows[$key]['owner']);
                     $rows[$key]['state'] = 'CANCELLED';
                     $cancelled = $row['id'];
                     return '#' . $key . ' CANCELLED';

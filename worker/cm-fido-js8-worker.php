@@ -38,6 +38,7 @@ function cm_fido_js8_run(): void
     if (!class_exists('CM_FIDO_KISS_Port_Settings')) {
         throw new RuntimeException('Activate Anything Goes BBS before starting the JS8 worker.');
     }
+    require_once __DIR__ . '/class-cm-fido-js8-worker-state.php';
     require_once __DIR__ . '/class-cm-fido-js8-port.php';
     require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
     require_once __DIR__ . '/class-cm-fido-js8net-port.php';
@@ -50,6 +51,8 @@ function cm_fido_js8_run(): void
 
     $ports = [];
     $published = [];
+    $monitorVersions = [];
+    $valid = true;
     $publishedActivity = [];
     $publishedHearing = [];
     $publishedGroups = [];
@@ -58,7 +61,7 @@ function cm_fido_js8_run(): void
     $localCall = explode('-', $nodeCall, 2)[0];
     $system = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
     foreach (CM_FIDO_KISS_Port_Settings::ports() as $number => $port) {
-        if (empty($system['enable_packet_mail']) || empty($port['enabled'])) {
+        if (!CM_FIDO_JS8_Worker_State::validCard($port) || empty($system['enable_packet_mail']) || empty($port['enabled'])) {
             continue;
         }
         if (($port['driver'] ?? '') === 'js8net') {
@@ -93,15 +96,22 @@ function cm_fido_js8_run(): void
                 $wpdb->options, CM_FIDO_Settings::OPTION_NAME, CM_FIDO_KISS_Port_Settings::OPTION_NAME,
                 CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_APRS::OPTION_NAME, CM_FIDO_JS8_Microblog::OPTION), ARRAY_A);
             $options = array_column((array) $rows, 'option_value', 'option_name');
-            $settings = (array) maybe_unserialize($options[CM_FIDO_Settings::OPTION_NAME] ?? '');
-            $saved = !empty($settings['enable_packet_mail'])
-                ? (array) maybe_unserialize($options[CM_FIDO_KISS_Port_Settings::OPTION_NAME] ?? '') : [];
+            $settings = maybe_unserialize($options[CM_FIDO_Settings::OPTION_NAME] ?? '');
+            $cards = maybe_unserialize($options[CM_FIDO_KISS_Port_Settings::OPTION_NAME] ?? '');
+            $packet = maybe_unserialize($options[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? '');
+            $wasValid = $valid;
+            $valid = empty($wpdb->last_error) && CM_FIDO_JS8_Worker_State::valid($settings, $cards, $packet);
+            if ($valid !== $wasValid) {
+                error_log($valid ? 'JS8 settings restored' : 'JS8 settings unavailable or invalid. Ports suspended, relay work retained.');
+            }
+            $saved = $valid && !empty($settings['enable_packet_mail']) ? $cards : [];
+            $packet = $valid ? $packet : [];
             if ($now >= $nextMailMaintenance && array_filter($saved, static fn(array $card): bool =>
                 !empty($card['enabled']) && in_array($card['driver'] ?? '', ['js8', 'js8modem'], true) && !empty($card['js8_mail']))) {
                 CM_FIDO_JS8_Mail::maintain((int) $now);
                 $nextMailMaintenance = $now + 30;
             }
-            if ($now >= $nextArchiveMaintenance) {
+            if ($valid && $now >= $nextArchiveMaintenance) {
                 CM_FIDO_Radio_Archive::maintain(CM_FIDO_Radio_Archive::directory(), $saved, (int) $now);
                 CM_FIDO_JS8_Message_Log::maintain((int)$now);
                 foreach (array_keys($ports) as $number) {
@@ -112,13 +122,13 @@ function cm_fido_js8_run(): void
                 }
                 $nextArchiveMaintenance = $now + 3600;
             }
-            $manual = CM_FIDO_RF_Beacon::take((int) $now, true);
-            $packet = (array) maybe_unserialize($options[CM_FIDO_Packet_Mail_Settings::OPTION_NAME] ?? '');
+            $manual = $valid ? CM_FIDO_RF_Beacon::take((int) $now, true) : null;
             $weather = (array) maybe_unserialize($options[CM_FIDO_APRS::OPTION_NAME] ?? '');
             $stationCall = CM_FIDO_JS8_Queries::stationCall($packet);
-            $query = CM_FIDO_JS8_Queries::take((int) $now, static fn(int $number): bool =>
-                ($ports[$number] ?? null) instanceof CM_FIDO_JS8_Port && $ports[$number]->canQueueStationQuery()
-                && !CM_FIDO_JS8_Tx_Queue::held($number));
+            $query = !$valid ? null : CM_FIDO_JS8_Queries::take((int) $now, static fn(int $number): bool =>
+                !empty($saved[$number]['enabled']) && empty($saved[$number]['listen_only'])
+                && ($ports[$number] ?? null) instanceof CM_FIDO_JS8_Port && $ports[$number]->canQueueStationQuery()
+                && !CM_FIDO_JS8_Tx_Queue::held($number), true);
             if ($query !== null) {
                 $ports[$query['port']]->queueStationQuery($query);
             }
@@ -135,7 +145,7 @@ function cm_fido_js8_run(): void
                     }
                     $requested = ($manual['port'] ?? null) === (int) $number && $card !== []
                         && $manual['endpoint'] === CM_FIDO_RF_Beacon::endpoint($card);
-                    $port->heartbeatTick((int) $now, $card, $requested, CM_FIDO_JS8_Radio_Control::take((int) $number));
+                    $port->heartbeatTick((int) $now, $card, $requested, $valid ? CM_FIDO_JS8_Radio_Control::take((int) $number) : null, $valid);
                 }
                 $cutoff = CM_FIDO_JS8_Received::activityCutoff($card, (int) $now);
                 $groups = $port->groups($cutoff, (int) $now);
@@ -158,9 +168,13 @@ function cm_fido_js8_run(): void
                     cm_fido_js8_publish(CM_FIDO_JS8_Received::path((int) $number), $stations);
                     $published[$number] = $stations;
                 }
-                cm_fido_js8_publish(CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state), $port->monitor());
+                $monitor = $port->monitor();
+                $path = CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state);
+                if (CM_FIDO_JS8_Worker_State::monitorChanged($monitorVersions, (int) $number, $monitor, $path)) {
+                    cm_fido_js8_publish($path, $monitor);
+                }
             }
-            cm_fido_js8_publish($state . '/status.json', ['updated_at' => gmdate('c'), 'running' => true,
+            cm_fido_js8_publish($state . '/status.json', ['updated_at' => gmdate('c'), 'running' => true, 'settings_valid' => $valid,
                 'ports' => array_values(array_map(static fn(CM_FIDO_JS8_RF_Backend $port): array => $port->status(), $ports))]);
             $nextStatus = $now + 1;
         }

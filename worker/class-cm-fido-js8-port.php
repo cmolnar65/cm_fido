@@ -143,7 +143,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     public function tick(float $now): void
     {
-        if ($this->modem !== null && !$this->endpointEnabled) { return; }
+        if (!$this->endpointEnabled) { return; }
         if (!is_resource($this->socket)) {
             if ($now < $this->retryAt) {
                 return;
@@ -154,15 +154,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 $this->modemError='JS8Modem requires loopback endpoint and configured API token';
                 $this->retryAt=$now+5; return;
             }
-            if (str_contains($host, ':')) {
-                $host = '[' . $host . ']';
-            }
-            $this->socket = @stream_socket_client('tcp://' . $host . ':' . $this->port['tcpport'], $errno, $error, 0.25);
-            $this->retryAt = microtime(true) + 5;
-            if (!is_resource($this->socket)) {
-                return;
-            }
-            stream_set_blocking($this->socket, false);
+            if (!$this->connectStep($now)) { return; }
             $this->archive->event('EVENT', 'api.connected', (int) $now, ['local' => $this->localCall]);
             if ($this->modem !== null) {
                 $this->modemError='';
@@ -231,7 +223,13 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->modePollId = $this->modeTime = 0;
         $this->modeSpeed = null;
         $this->retryAt = $now + 5;
-        CM_FIDO_JS8_Queries::observe($this->job ?? $this->outboundQuery ?? [], 'interrupted', (int) $now);
+        foreach ([$this->job, $this->outboundQuery] as $pending) {
+            if (isset($pending['claim_owner'])) {
+                CM_FIDO_JS8_Relay_Outbox::releaseInteractive($pending, (int) $now);
+            } elseif ($pending !== null) {
+                CM_FIDO_JS8_Queries::observe($pending, 'interrupted', (int) $now);
+            }
+        }
         if ($this->observedTx !== null && $this->observedTx['stage'] !== 'ended') {
             CM_FIDO_JS8_Queries::observe($this->observedTx, 'interrupted', (int) $now);
         }
@@ -640,6 +638,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             // Best effort on graceful shutdown; persisted stop intent is replayed on startup.
             $this->write(self::command('RIG.SET_TUNE', 'false', ++$this->requestId), $now);
         }
+        $this->cancelConnect();
         $this->archive->event('EVENT', 'worker.stop', $now, ['local' => $this->localCall]);
     }
 
@@ -1242,12 +1241,13 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     public function canQueueStationQuery(): bool
     {
-        return ($this->modem===null || ($this->modem->txAvailable() && !$this->modem->busy())) && $this->outboundQuery === null && ($this->job['kind'] ?? null) !== 'station-query';
+        return $this->endpointEnabled && is_resource($this->socket) && !$this->listenOnly
+            && ($this->modem===null || ($this->modem->txAvailable() && !$this->modem->busy())) && $this->outboundQuery === null && ($this->job['kind'] ?? null) !== 'station-query';
     }
 
     public function queueStationQuery(array $job): void
     {
-        if (isset($job['relay_number']) && !CM_FIDO_JS8_Relay_Outbox::update($job['id'], 'WAITING_RADIO', time())) {
+        if (!isset($job['claim_owner']) && isset($job['relay_number']) && !CM_FIDO_JS8_Relay_Outbox::update($job['id'], 'WAITING_RADIO', time())) {
             return;
         }
         $this->outboundQuery = ['kind' => 'station-query'] + $job;
@@ -1839,20 +1839,22 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->finishHeartbeat($now);
     }
 
-    public function heartbeatTick(int $now, array $saved, bool $manual, ?array $radioCommand = null): void
+    public function heartbeatTick(int $now, array $saved, bool $manual, ?array $radioCommand = null, bool $settingsValid = true): void
     {
         $this->observeHeartbeatTx('', [], $now);
         CM_FIDO_JS8_Relay_Ledger::sweep($now);
         $this->rxProtection->configure($saved);
         $this->logRxProtection($now);
         $endpointMatches = ($saved['driver'] ?? '') === ($this->port['driver'] ?? 'js8') && !empty($saved['enabled'])
-            && $saved['host'] === $this->port['host'] && $saved['tcpport'] === $this->port['tcpport']
+            && ($saved['host'] ?? null) === $this->port['host'] && ($saved['tcpport'] ?? null) === $this->port['tcpport']
             && ($saved['channel'] ?? 0) === ($this->port['channel'] ?? 0);
-        if ($this->modem!==null) {
-            $this->endpointEnabled=$endpointMatches;
-            if (!$endpointMatches && is_resource($this->socket)) { $this->disconnect($now); }
-            if (!$this->modem->ready()) { $endpointMatches=false; }
+        $this->endpointEnabled = $settingsValid && $endpointMatches;
+        if (!$this->endpointEnabled) {
+            $this->cancelConnect();
+            if (is_resource($this->socket)) { $this->disconnect($now); }
         }
+        // Readiness is transient. Only confirmed administrative changes revoke relay work.
+        $endpointMatches = $this->endpointEnabled && ($this->modem === null || $this->modem->ready());
         if ($this->modem !== null) {
             $this->subscriptions = $endpointMatches ? CM_FIDO_JS8_Groups::subscriptions($saved['js8_modem_groups'] ?? []) : null;
             if ($this->subscriptions !== null && count($this->subscriptions) > 16) { $this->subscriptions = null; }
@@ -1886,9 +1888,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             && is_string($saved['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP)
             ? CM_FIDO_JS8_Microblog::group($saved['js8_microblog_group'] ?? CM_FIDO_JS8_Microblog::GROUP) : null;
         $prior = $this->serviceCard['js8_relay'] ?? $this->port['js8_relay'] ?? [];
-        if (!empty($prior['forward']) && ($this->listenOnly || empty($saved['js8_relay']['forward']))) {
+        if ($settingsValid && !empty($prior['forward']) && (!$this->endpointEnabled || !empty($saved['listen_only']) || empty($saved['js8_relay']['forward']))) {
             CM_FIDO_JS8_Relay_Ledger::discard($this->number, false, $now);
-        } elseif (!empty($prior['return_ack']) && empty($saved['js8_relay']['return_ack'])) {
+        } elseif ($settingsValid && !empty($prior['return_ack']) && empty($saved['js8_relay']['return_ack'])) {
             CM_FIDO_JS8_Relay_Ledger::discard($this->number, true, $now);
         }
         $this->serviceCard = $endpointMatches ? $saved : [];
@@ -2877,6 +2879,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private function queueStatus(int $now): array
     {
         $wait = match (true) {
+            !$this->endpointEnabled => 'endpoint disabled, changed or settings unavailable',
+            $this->connecting !== null => 'connecting',
+            $this->modem !== null && !$this->modem->ready() => 'waiting for modem readiness',
             $this->listenOnly => 'listen only',
             !is_resource($this->socket) => 'disconnected',
             $this->radioHold => 'radio hold',
@@ -2931,7 +2936,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             'tcpport' => $this->port['tcpport'], 'channel' => $this->port['channel'], 'listen_only' => $this->listenOnly,
             'beacon_types' => $this->listenOnly || !$this->supportsTransmit() ? [] : ['heartbeat'],
             'connection_state' => is_resource($this->socket) && ($this->modem===null || $this->modem->ready()) ? 'connected' : 'waiting',
-            'last_error'=>$this->modemError,
+            'endpoint_enabled' => $this->endpointEnabled, 'connecting' => $this->connecting !== null,
+            'last_error'=>$this->connectError ?: $this->modemError,
             'last_decode' => $this->lastDecode, 'dial' => $this->dial, 'dial_time' => $this->dialTime,
             'tx_queue' => $this->queueStatus(time()),
             'radio_archive' => $this->archive->status(), 'offset' => $this->offset,

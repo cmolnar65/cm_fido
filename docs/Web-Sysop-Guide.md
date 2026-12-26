@@ -727,6 +727,12 @@ At the Node use `JS8 WHOHEARD` for all bands or `JS8 WHOHEARD 20M` for both loca
 
 The JS8 worker polls the stock JS8Call read-only RIG.GET_FREQ API every 15 seconds, even on Listen only ports, and accepts the matching RIG.FREQ response. A stale or disconnected port is unavailable. Map refreshes update the filter about every 30 seconds. A map query or message on a different or unknown selected radio band displays a warning and asks for confirmation in the browser. It does not retune the radio or guarantee the destination is still reachable. Verify the selected port and dial frequency before sending.
 
+### JS8 worker recovery checks
+
+Use `TXQUEUE` for the current wait reason and `TRACK ID` for submission history. The worker can recover unexpired interactive messages through preflight. A request that reached `SUBMITTING` may already have gone to the radio. Check the modem log before resending.
+
+Check `status.json` for the worker heartbeat and `settings_valid`. A quiet monitor file can remain unchanged for hours. An invalid settings snapshot suspends ports until WordPress settings recover. Use `TXQUEUE HOLD` to pause work without clearing the pending relay queue. See [JS8 worker connections and recovery](reference/js8.md#worker-connections-and-recovery) for connection dependencies and cancellation behavior.
+
 ### Optional radio activity archive
 
 Optional private [Radio Activity Log](reference/radio-activity-log.md) records JS8 modem API observations independently of the bounded map and monitor. Enable per JS8Call, JS8Net or JS8Modem radio port (off by default); RX, TX, radio events, overheard traffic and decoded content have independent controls. Administrators can filter, export CSV and print the logbook, select UTC/local/IST reporting, inspect storage and write health, and configure retention (365 days by default, 0 indefinite). TX requests are not confirmed RF transmissions; actual modem events are separately labeled and missing data is not guessed. AX.25/IP and Telnet traffic are excluded. The archive is not a guaranteed complete RF capture or a certification of regulatory compliance.

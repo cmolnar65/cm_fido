@@ -12,6 +12,8 @@ function esc_attr($v) { return esc_html($v); }
 function esc_url($v) { return esc_attr($v); }
 function esc_html__($v,$domain='') { return esc_html($v); }
 function esc_attr__($v,$domain='') { return esc_attr($v); }
+function determine_locale() { return 'en_US'; }
+function wp_create_nonce($action) { return 'fixture-nonce'; }
 function get_current_user_id() { return 0; }
 function current_user_can($cap) { return false; }
 function get_option($name,$default=[]) { return ['locator'=>$GLOBALS['fixtureLocator'] ?? 'DM79','nodecall'=>'KO4YAW-7']; }

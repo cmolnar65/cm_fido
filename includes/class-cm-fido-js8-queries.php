@@ -282,9 +282,9 @@ final class CM_FIDO_JS8_Queries
             : 'No manual blog request in shared queue. See MON for worker activity.';
     }
 
-    public static function take(int $now, callable $canAccept): ?array
+    public static function take(int $now, callable $canAccept, bool $recoverIdle = false): ?array
     {
-        $next = CM_FIDO_JS8_Relay_Outbox::takeInteractive($now, $canAccept);
+        $next = CM_FIDO_JS8_Relay_Outbox::takeInteractive($now, $canAccept, $recoverIdle);
         if ($next !== null) {
             return $next;
         }

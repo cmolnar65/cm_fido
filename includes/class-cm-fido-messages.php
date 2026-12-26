@@ -1746,6 +1746,15 @@ final class CM_FIDO_Messages
         }
         nocache_headers();
         if ($route === 'packet-js8-received') {
+            // Same login and Packet Mail gates as the map. Read-only POST keeps
+            // the potentially large station version list out of URLs and logs.
+            if (($_SERVER['HTTP_X_JS8_REFRESH'] ?? '') === '1' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+                $raw = file_get_contents('php://input', false, null, 0, 524289);
+                $versions = is_string($raw) && strlen($raw) <= 524288 ? json_decode($raw, true, 3) : [];
+                header('Content-Type: text/html; charset=UTF-8');
+                CM_FIDO_JS8_Received::render(is_array($versions) ? $versions : []);
+                exit;
+            }
             CM_FIDO_JS8_Received::enqueue();
         }
         CM_FIDO_Page_Layout::header();

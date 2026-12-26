@@ -2,6 +2,24 @@
 declare(strict_types=1);
 defined('ABSPATH') || exit;
 
+require_once __DIR__ . '/class-cm-fido-radio-tcp.php';
+
+/** Reuse the radio worker's asynchronous DNS, address fallback and TCP deadlines.
+ * JS8 owns all protocol traffic after the connection is established. */
+final class CM_FIDO_JS8_Connector extends CM_FIDO_Radio_TCP
+{
+    public function poll(float $now)
+    {
+        $this->tick($now, static function (): void {});
+        return $this->detachConnectedStream();
+    }
+
+    protected function onConnect(float $now): void {}
+    protected function resetDecoder(): void {}
+    protected function decode(string $bytes, callable $receive): bool { return false; }
+    protected function encodeFrame(int $channel, string $frame): string { throw new LogicException('JS8 owns protocol writes'); }
+}
+
 /** Shared worker contract. Transmit eligibility is separate from modem capabilities. */
 interface CM_FIDO_JS8_RF_Backend
 {
@@ -19,6 +37,34 @@ interface CM_FIDO_JS8_RF_Backend
 /** Common passive observations; no mailbox, radio control or transmit side effects. */
 trait CM_FIDO_JS8_Passive_Receive
 {
+    private ?CM_FIDO_JS8_Connector $connecting = null;
+    private string $connectError = '';
+
+    private function cancelConnect(): void
+    {
+        $this->connecting?->close();
+        $this->connecting = null;
+        $this->connectError = '';
+    }
+
+    private function connectStep(float $now): bool
+    {
+        $this->connecting ??= new CM_FIDO_JS8_Connector($this->port['host'], (int) $this->port['tcpport'], []);
+        $stream = $this->connecting->poll($now);
+        if (is_resource($stream)) {
+            $this->socket = $stream;
+            $this->cancelConnect();
+            return true;
+        }
+        $status = $this->connecting->status($now);
+        if ($status['connection_state'] === 'waiting') {
+            $this->cancelConnect();
+            $this->connectError = $status['last_error'] ?? 'Connection failed';
+            $this->retryAt = $now + 5 + (($this->port['portnum'] ?? 0) % 17) * 0.07;
+        }
+        return false;
+    }
+
     private array $js8HeardLog = [];
     private bool $js8HeardLogError = false;
 
