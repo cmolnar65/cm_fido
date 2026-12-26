@@ -53,6 +53,7 @@ class CM_FIDO_Packet_Bulletins {
     public static function incoming_table(): string { return 'fixture_incoming'; }
 }
 function get_option($name, $default = false) { return $name === 'cm_fido_fbb_recovery_schema' ? '1' : $default; }
+function wp_json_encode($value, $flags = 0) { return json_encode($value, $flags); }
 $wpdb = new wpdb();
 file_put_contents(__DIR__ . '/startup.json', json_encode(['pid'=>getmypid(), 'server'=>$_SERVER['SERVER_NAME']]));
 echo "WordPress plugin startup output must not enter IPC\n";
