@@ -3,7 +3,7 @@ declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit;
 
 /** Schedule expensive initial message searches without sharing DB connections.
- * Only the parent may claim the selected row or offer it on a live link.
+ * Selection is read-only. The sender reserves the row and the parent owns link writes.
  */
 final class CM_FIDO_AXIP_Selection
 {

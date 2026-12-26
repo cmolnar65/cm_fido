@@ -22,6 +22,11 @@ if ($argv[3] === 'status') {
         $snapshot = json_decode($bytes,true);
         if (!is_array($snapshot['axip'] ?? null) || !is_int($snapshot['published_at'] ?? null)
             || abs(time()-$snapshot['published_at'])>20) exit(1);
+        if (isset($snapshot['runtime']) && is_array($snapshot['runtime'])) {
+            update_option('cm_fido_packet_forwarding_runtime',$snapshot['runtime'],false);
+            if ($wpdb->last_error !== '') exit(1);
+            unset($snapshot['runtime']);
+        }
         update_option('cm_fido_packet_forwarding_status',$snapshot,false);
         if ($wpdb->last_error !== '') exit(1);
     }
@@ -61,6 +66,8 @@ if ($argv[3] === 'select' && count($argv) === 7) {
     echo json_encode(compact('key','row'), JSON_THROW_ON_ERROR);
     exit;
 }
+$eligible = CM_FIDO_AXIP_Inbound_FBB::eligibleMaps(array_keys($config['peers'] ?? []),$routes);
+if ($wpdb->last_error !== '') exit(1);
 $startup = CM_FIDO_AXIP_Refresh::startup();
 $recipients = [];
 if (!empty($config['enabled']) && !empty($mail['beacon_mail_port1']) && (int)($mail['beacon_mail_interval'] ?? 10) > 0) {
@@ -79,4 +86,4 @@ if ($wpdb->last_error !== '') exit(1);
 $pending = array_column($counts, 'total', 'record_type');
 $space = @disk_free_space($argv[4]);
 $reader_ms = round((hrtime(true)-$started)/1e6,1);
-echo json_encode(compact('reader_ms','recipients','config','routes','startup','queued','pending','space'), JSON_THROW_ON_ERROR);
+echo json_encode(compact('eligible','reader_ms','recipients','config','routes','startup','queued','pending','space'), JSON_THROW_ON_ERROR);

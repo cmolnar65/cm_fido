@@ -134,16 +134,16 @@ spool for investigation. A confirmed retry still requires a new exchange.
 A separate WordPress reader polls configuration, schedules, queue hints and
 recovery counts. Up to four additional readers search for initial outbound
 messages, checking the route list and transport again before returning a
-candidate. Failure defers selection. The parent retains transfer claims,
-delivery updates and in-session mailbox decisions. A slow message lookup
+candidate. Failure defers selection. A dedicated sender performs reservations,
+delivery updates and in-session mailbox searches on its own connection. A slow message lookup
 therefore need not block a second station. Each reader has a 15-second limit
 and a 4 MiB response limit. Hostname resolution never falls back to a blocking
 lookup in the parent. Failed lookups retain the previous endpoint and retry
 after 10 seconds, doubling up to five minutes.
 
 Spool maintenance yields after 32 entries or a two-millisecond work budget.
-Single filesystem operations, outbound claim and delivery writes, and other
-WordPress calls can still delay a tick. Staging must succeed before the
+Single filesystem operations and administrative WordPress calls can still
+delay a tick. Staging must succeed before the
 link acknowledges the frame. The parent checks complete writes, flushes
 private temporary files, renames them and syncs the file and directory on
 PHP versions with fsync support. PHP 8.0 has weaker power-loss guarantees.
@@ -210,10 +210,10 @@ connection and does not share the parent’s AX.25 link state.
 
 ## Delivery and recovery on Port 1
 
-The parent reserves an outgoing row or an individual bulletin delivery before
+The sender reserves an outgoing row or an individual bulletin delivery before
 offering it. Each attempt has a random token, transport peer, partner, BID and
 body digest. The reservation and recovery row commit together. A database
-connection lock prevents concurrent review. The parent checks ownership and
+connection lock prevents concurrent review. The sender checks ownership and
 the selected message again before submitting the complete payload.
 
 | Attempt state | Meaning |
@@ -237,9 +237,32 @@ through a separate PHP process. It rereads real requests before acting. NTS
 alert batches run in their own bounded helper. Mail beacon recipients come
 from the configuration reader. The scheduled reader encodes binary columns
 for JSON transport. A failed reader leaves the last valid MAP configuration
-in place. Outbound reservations, delivery writes, some in-session searches,
-login checks, scheduled maintenance and filesystem operations can still block
-the parent. Measure full-loop latency separately from receiver service time.
+in place and clears cached mailbox admissions. New mailbox sessions use
+approved routes from the last applied snapshot. The normal refresh interval
+is ten seconds. Existing sessions retain their original partner settings.
+
+### Supervised application work
+
+The parent runs the link and circuit state machines, connect scripts, schedule,
+reverse handoff and spool cleanup. It starts a separate WordPress process for
+each outgoing offer session, inbound pickup or interactive login. Incoming MAIL
+beacons use at most four concurrent lookups and require endpoint verification
+before lookup and before scheduling. Schedule timestamps travel with the
+periodic status publication. A crash before publication can lose the latest
+poll time. Delivery tokens remain in the database independently.
+
+The application limit is 64 processes including those exiting. Private pipes
+carry sequenced requests up to 4 MiB with a 15-second deadline per request.
+The sender waits for a parent queue receipt before recording local admission.
+Only the parent observes link drain. A timeout, lost pipe or new SABM closes
+the old application. Inspect unresolved attempts before retrying. Terminal
+traffic stays off the spool. Setting `CM_FIDO_AXIP_FBB_CHILDREN=0` selects
+synchronous compatibility behavior for application work.
+
+Startup, explicit sysop commands, log retention and durable frame staging can
+still delay the parent. Measure full-loop latency separately from receiver
+service time. Size the database connection limit and memory budget for
+concurrent senders, logins, readers and receivers.
 
 ## Repeating the isolated tests
 
@@ -247,6 +270,7 @@ Use a disposable WordPress database with an administrator at user ID 1. Run
 the following commands from the repository with CM_FIDO_TEST_WP_ROOT set.
 
 ```sh
+php test_script/axip_application_regression.php
 php test_script/axip_outbound_recovery_regression.php
 php test_script/axip_review_regression.php
 php test_script/axip_transport_fault_regression.php
@@ -262,5 +286,15 @@ TCP and synthetic raw MAP checks. It advances idle timers in one-minute steps
 over a virtual day with 32 peers, drops validation responses and performs
 11,520 synthetic link reconnects. The outbound test kills a sender holding a
 database lock at the offer, payload, local queue and link drain boundaries.
-Raw socket and external interoperability verification remain separate
-operational tests.
+The application test holds one row lock while a second peer completes a
+reverse turn, then checks interrupted delivery and stale writes.
+
+For the separate IPv4 protocol 93 worker probe, use a disposable database
+reachable by Unix socket. The probe refuses to run with other network
+interfaces present. It checks UA, BBS greeting, FQ, FCS and recovery records.
+
+```sh
+unshare --user --map-root-user --net sh -c 'ip link set lo up && php test_script/axip_raw_loopback.php'
+```
+
+Loopback cannot establish external interoperability or long-duration behavior.

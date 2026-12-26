@@ -21,6 +21,7 @@ const CM_FIDO_AXIP_FCS_RESIDUE = 0xF0B8;
 const CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS = 604800;
 const CM_FIDO_AXIP_SPOOL_CLEANUP_INTERVAL = 900;
 
+require_once __DIR__ . '/class-cm-fido-axip-application.php';
 require_once __DIR__ . '/class-cm-fido-axip-refresh.php';
 require_once __DIR__ . '/class-cm-fido-axip-selection.php';
 require_once __DIR__ . '/class-cm-fido-mail-for.php';
@@ -867,8 +868,9 @@ function cm_fido_axip_dispatch_fbb(CM_FIDO_AX25_FBB_Forwarder $forwarder,
     // The forwarder may finish the reverse turn while inspecting this frame.
     $mode = $forwarder->reverseMode($peer);
     $signon = $forwarder->isWaitingForMailboxPrompt($peer);
+    $deferred = $forwarder->applicationActive($peer);
     if ($forwarder->handleInformation($peer, $text, $id, $handled)) {
-        if (!$signon && preg_match('/[\r\n]$/D', $text)) $handled[] = $id;
+        if (!$deferred && !$signon && preg_match('/[\r\n]$/D', $text)) $handled[] = $id;
         return;
     }
     if ($receiver instanceof CM_FIDO_AXIP_FBB_Service) {
@@ -1206,7 +1208,8 @@ function cm_fido_axip_run(array $options): int
         'version' => (string) CM_FIDO_VERSION,
         'close_on_disconnect' => false,
     ];
-    $interactive_login = new CM_FIDO_AXIP_Login((string) $config['nodecall'], $login_station);
+    $environment = $fbb_service ? [$wp_root,(string)$options['server_name']] : null;
+    $interactive_login = new CM_FIDO_AXIP_Login((string) $config['nodecall'], $login_station, '', $environment);
     $chat_link = null;
     $chat_peers = [];
     $chat_call = (string) ($packet_config['chat_appl_call'] ?? '');
@@ -1261,7 +1264,7 @@ function cm_fido_axip_run(array $options): int
         $destination = (string) ($packet_config[$key] ?? '');
         if ($destination !== '' && $destination !== strtoupper((string) $config['nodecall'])
             && ($application !== 'CHAT' || CM_FIDO_Packet_Chat::enabled())) {
-            $application_logins[$destination] = new CM_FIDO_AXIP_Login($destination, $login_station, $application);
+            $application_logins[$destination] = new CM_FIDO_AXIP_Login($destination, $login_station, $application, $environment);
         }
     }
     $winlink = CM_FIDO_Winlink::settings();
@@ -1270,7 +1273,7 @@ function cm_fido_axip_run(array $options): int
         && $rms_application !== strtoupper((string) $config['nodecall'])
         && !isset($application_logins[$rms_application])) {
         require_once __DIR__ . '/class-cm-fido-winlink-gateway.php';
-        $application_logins[$rms_application] = new CM_FIDO_AXIP_Login($rms_application, $login_station, 'RMS');
+        $application_logins[$rms_application] = new CM_FIDO_AXIP_Login($rms_application, $login_station, 'RMS', $environment);
     } else {
         $rms_application = '';
     }
@@ -1284,7 +1287,12 @@ function cm_fido_axip_run(array $options): int
         },
         [$fbb_receiver, 'onLinkConnected'],
         (string) $config['nodecall'],
-        $queued_retry_backoff, journal: true
+        $queued_retry_backoff, journal: true, environment:$environment,
+        retireFrame:static function (string $id) use ($spool,&$spool_usage,$options,$log_link_event): void {
+            if (!cm_fido_axip_finish_spool($spool,$spool_usage,$id,(bool)$options['debug_spool'])) {
+                $log_link_event(['event'=>'spool_processed_record_cleanup_failed','queue_id'=>$id]);
+            }
+        }
     );
     $pressure = new CM_FIDO_AXIP_Pressure(fn()=>$link_engine->pendingBytes(),fn()=>$fbb_forwarder->pendingBytes());
     $link_engine->setPressure($pressure);
@@ -1297,6 +1305,8 @@ function cm_fido_axip_run(array $options): int
     $peer_calls = array_keys($peers);
     $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
 
+    $beacons = [];
+    $eligible_routes = $environment ? CM_FIDO_AXIP_Inbound_FBB::eligibleMaps($peer_calls,$forwarding_routes) : [];
     $last_forwarder_tick = 0.0;
     $last_forwarding_status = 0;
     $terminal_path = getenv('CM_FIDO_PORT1_TERMINAL_SOCKET');
@@ -1421,7 +1431,8 @@ function cm_fido_axip_run(array $options): int
             $read[] = $gateway->stream();
         }
         $except = null;
-        $wait_us = $fbb_service?->hasWork() ? 10000 : 250000;
+        CM_FIDO_AXIP_Application::reap();
+        $wait_us = ($fbb_service?->hasWork() || CM_FIDO_AXIP_Application::busy()) ? 10000 : 250000;
         if ($read === [] && $write === []) {
             usleep($wait_us);
             $selected = 0;
@@ -1543,23 +1554,33 @@ function cm_fido_axip_run(array $options): int
                 }
                 $announced = CM_FIDO_Mail_For::recipients($frame);
                 if ($announced !== []) {
-                    $fbb_forwarder->requestBeaconPoll($source_call, $forwarding_routes, $peer_calls,
-                        static function (string $peer) use ($peers, $stopped_maps, $tcp_peer, $raw, $remote_address, $remote_port): bool {
-                            if (isset($stopped_maps[$peer])) {
-                                return false;
+                    $verified = static function (string $peer) use (&$peers, &$stopped_maps, $tcp_peer, $raw, $remote_address, $remote_port): bool {
+                        if (isset($stopped_maps[$peer])) {
+                            return false;
+                        }
+                        if ($tcp_peer !== null) {
+                            return $peer === $tcp_peer;
+                        }
+                        $map = $peers[$peer];
+                        return $map['tcp_mode'] === '' && (bool) $map['raw'] === $raw
+                            && in_array($remote_address, (array) $map['resolved'], true)
+                            && ($raw || (int) $map['port'] === $remote_port
+                                || (is_array($map['endpoint']) && $map['endpoint']['address'] === $remote_address
+                                    && (int) $map['endpoint']['port'] === $remote_port));
+                    };
+                    $node = (string)$config['nodecall'];
+                    $bbs = (string)($packet_config['bbs_appl_call'] ?? '');
+                    // Verify the endpoint before starting SQL and again before reserving a poll.
+                    $fbb_forwarder->requestBeaconPoll($source_call,$forwarding_routes,$peer_calls,$verified,
+                        static function () use ($environment,&$beacons,$source_call,$verified,$announced,$node,$bbs): bool {
+                            if (!$environment) return CM_FIDO_Mail_For::forStation($announced,$node,$bbs);
+                            if (count($beacons)<4 && !isset($beacons[$source_call])) {
+                                $job = new CM_FIDO_AXIP_Application($environment,
+                                    ['role'=>'beacon','recipients'=>$announced,'node'=>$node,'bbs'=>$bbs]);
+                                $beacons[$source_call] = [$job,$verified];
                             }
-                            if ($tcp_peer !== null) {
-                                return $peer === $tcp_peer;
-                            }
-                            $map = $peers[$peer];
-                            return $map['tcp_mode'] === '' && (bool) $map['raw'] === $raw
-                                && in_array($remote_address, (array) $map['resolved'], true)
-                                && ($raw || (int) $map['port'] === $remote_port
-                                    || (is_array($map['endpoint']) && $map['endpoint']['address'] === $remote_address
-                                        && (int) $map['endpoint']['port'] === $remote_port));
-                        },
-                        static fn(): bool => CM_FIDO_Mail_For::forStation($announced, (string) $config['nodecall'],
-                            (string) ($packet_config['bbs_appl_call'] ?? '')));
+                            return false;
+                        });
                     if ($options['once']) {
                         break 2;
                     }
@@ -1612,7 +1633,7 @@ function cm_fido_axip_run(array $options): int
                         if (!$verified_map) {
                             cm_fido_axip_fail('RMS requires a configured and verified MAP endpoint.');
                         }
-                        $open_forwarding = static fn(): CM_FIDO_Winlink_AX25 => new CM_FIDO_Winlink_AX25($source_call);
+                        if (!$environment) $open_forwarding = static fn(): CM_FIDO_Winlink_AX25 => new CM_FIDO_Winlink_AX25($source_call);
                     }
                     $bbs_connect = $frame['destination'] === ($packet_config['bbs_appl_call'] ?? '')
                         && (((int) $frame['control'] & 0xEF) === 0x2F);
@@ -1621,7 +1642,7 @@ function cm_fido_axip_run(array $options): int
                         $base_event['destination'] = $frame['destination'];
                     }
                     if ($verified_map && $bbs_connect) {
-                        $route = CM_FIDO_AXIP_Inbound_FBB::eligibleRoute($callsign, $forwarding_routes);
+                        $route = $environment ? ($eligible_routes[$callsign] ?? null) : CM_FIDO_AXIP_Inbound_FBB::eligibleRoute($callsign, $forwarding_routes);
                         if ($route !== null) {
                             $existing_source = $application_login->forwardingPeers()[$callsign] ?? $source_call;
                             if (isset($fbb_forwarder->activePeers()[$callsign])
@@ -1630,7 +1651,7 @@ function cm_fido_axip_run(array $options): int
                                 cm_fido_axip_fail('Forwarding partner already has an active conversation.');
                             }
                             $map = $peers[$callsign];
-                            $open_forwarding = static function () use ($callsign, $source_call, $frame, $route, $spool, &$spool_usage, $map, $remote_address, $remote_port, $listener, $options, $log_link_event, $fbb_service, $pressure): CM_FIDO_AXIP_Inbound_FBB {
+                            $open_forwarding = static function () use ($callsign, $source_call, $frame, $route, $spool, &$spool_usage, $map, $remote_address, $remote_port, $listener, $options, $log_link_event, $fbb_service, $pressure, $environment): CM_FIDO_AXIP_Inbound_FBB {
                                 return new CM_FIDO_AXIP_Inbound_FBB(
                                     $callsign, (string) $frame['destination'], $route, $spool,
                                     static function (array $incoming) use ($spool, &$spool_usage, $map, $remote_address, $remote_port, $listener): string {
@@ -1642,7 +1663,7 @@ function cm_fido_axip_run(array $options): int
                                         }
                                     },
                                     $log_link_event,
-                                    $source_call, 'inbound-application:', $fbb_service, $pressure
+                                    $source_call, 'inbound-application:', $fbb_service, $pressure, $environment
                                 );
                             };
                         }
@@ -1882,7 +1903,7 @@ function cm_fido_axip_run(array $options): int
                         ? $source_call : '';
                     $open_mailbox = static function (string $destination, string $source) use (
                         $callsign, $terminal_bridge, $fbb_forwarder, $fbb_receiver, $application_logins,
-                        $forwarding_routes, $spool, &$spool_usage, $options, $log_link_event, $packet_config, $config, $fbb_service, $pressure
+                        $forwarding_routes, $spool, &$spool_usage, $options, $log_link_event, $packet_config, $config, $fbb_service, $pressure, $environment, $eligible_routes
                     ): ?CM_FIDO_AXIP_Inbound_FBB {
                         $direct = $application_logins[$packet_config['bbs_appl_call'] ?? ''] ?? null;
                         if (($terminal_bridge !== null && isset($terminal_bridge->reservedPeers()[$callsign]))
@@ -1891,7 +1912,7 @@ function cm_fido_axip_run(array $options): int
                             || ($direct !== null && isset($direct->forwardingPeers()[$callsign]))) {
                             return null;
                         }
-                        $route = CM_FIDO_AXIP_Inbound_FBB::eligibleRoute($callsign, $forwarding_routes);
+                        $route = $environment ? ($eligible_routes[$callsign] ?? null) : CM_FIDO_AXIP_Inbound_FBB::eligibleRoute($callsign, $forwarding_routes);
                         if ($route === null || ($destination === $config['nodecall'] && empty($route['netrom_mailbox']))) {
                             return null;
                         }
@@ -1904,7 +1925,7 @@ function cm_fido_axip_run(array $options): int
                                 }
                             },
                             static fn(array $event) => $log_link_event($event + ['transport' => 'netrom']),
-                            $source, 'inbound-netrom:', $fbb_service, $pressure
+                            $source, 'inbound-netrom:', $fbb_service, $pressure, $environment
                         );
                     };
                     $on_netrom = static function (string $peer_call, string $information) use (
@@ -2010,6 +2031,7 @@ function cm_fido_axip_run(array $options): int
         if ($snapshot !== null) {
             $prior_state = $config_state;
             if (isset($snapshot['error'])) {
+                $eligible_routes = [];
                 $recipients = null;
                 $config_state = $snapshot['error'];
                 $queue_snapshot = null;
@@ -2067,8 +2089,15 @@ function cm_fido_axip_run(array $options): int
                 $diagnostic_maps = array_filter($peers, static fn($map) => !empty($map['diagnostics']));
                 $forwarding_diagnostics = array_intersect_key($forwarding_diagnostics, $diagnostic_maps)
                     + array_fill_keys(array_keys($diagnostic_maps), []);
-                $forwarding_routes = $snapshot['routes'];
-                $queue_snapshot = $snapshot['queued'];
+                // Never authorize a new session against a MAP that failed to apply.
+                $eligible_routes = [];
+                if ($config_state === 'applied') {
+                    $eligible_routes = $snapshot['eligible'] ?? [];
+                    $forwarding_routes = $snapshot['routes'];
+                    $queue_snapshot = $snapshot['queued'];
+                } else {
+                    $queue_snapshot = null;
+                }
                 $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
             }
             if ($prior_state !== $config_state) $log_link_event(['event'=>'axip_configuration','state'=>$config_state]);
@@ -2083,6 +2112,20 @@ function cm_fido_axip_run(array $options): int
             }
             $last_forwarding_status = 0;
         }
+        foreach ($beacons as $source=>[$job,$verified]) {
+            try {
+                $answer = $job->poll();
+                if ($answer === null) continue;
+                if (!$port_stopped && ($answer['local'] ?? false) === true) {
+                    $fbb_forwarder->requestBeaconPoll((string)$source,$forwarding_routes,$peer_calls,$verified,static fn()=>true);
+                }
+            } catch (Throwable $error) {
+                $log_link_event(['event'=>'axip_mail_for_lookup_failed']);
+            }
+            $job->close();
+            unset($beacons[$source]);
+        }
+        $fbb_forwarder->pumpApplications($link_engine);
         $fbb_service?->tick();
         $interactive_login->tick();
         if (!$port_stopped && $chat_link !== null) {
@@ -2171,7 +2214,7 @@ function cm_fido_axip_run(array $options): int
             $health = [
                 'published_at' => $now,
                 'axip'=>cm_fido_axip_resources($sockets) + ['stations'=>$stations,'uptime'=>$now-$worker_started,'memory'=>memory_get_usage(true),
-                    'maintenance_errors'=>$maintenance_errors,'publisher_errors'=>$publisher_errors,'reader_ms'=>$reader_ms ?? null,'pressure'=>$pressure->refused(),'version'=>CM_FIDO_VERSION,'configuration'=>$config_state,'transfers'=>$transfers,'selection_errors'=>$selection?->errors() ?? 0,'spool'=>$spool_usage,'free_bytes'=>$space,
+                    'applications'=>CM_FIDO_AXIP_Application::count(),'maintenance_errors'=>$maintenance_errors,'publisher_errors'=>$publisher_errors,'reader_ms'=>$reader_ms ?? null,'pressure'=>$pressure->refused(),'version'=>CM_FIDO_VERSION,'configuration'=>$config_state,'transfers'=>$transfers,'selection_errors'=>$selection?->errors() ?? 0,'spool'=>$spool_usage,'free_bytes'=>$space,
                     'storage_errors'=>$storage_errors,'loop_peak_ms'=>$loop_peak,'dns'=>$resolver->health($peers),
                     'receiver'=>$fbb_service?->health(),'pending'=>$pending,'recovery'=>$recovery],
                 'history' => $forwarding_history,
@@ -2179,7 +2222,7 @@ function cm_fido_axip_run(array $options): int
                 'partners' => $fbb_forwarder->partnerStatus($forwarding_routes, $peer_calls, $link_engine, $fbb_receiver, $now),
             ];
             if (!$publisher) update_option('cm_fido_packet_forwarding_status',$health,false);
-            elseif (!$publisher->publish($health)) ++$publisher_errors;
+            elseif (!$publisher->publish($health + ['runtime'=>$fbb_forwarder->runtimeSnapshot()])) ++$publisher_errors;
             $last_forwarding_status = $now;
         }
         if ($nodes_pacer !== null) {
@@ -2324,8 +2367,10 @@ function cm_fido_axip_run(array $options): int
                         }
                         $result = "Disconnect requested on $reset idle Port 1 links. Skipped $skipped busy or unavailable links.";
                     } elseif ($action === 'forward_now') {
-                        $forwarding_routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
-                            CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners());
+                        if (!$environment) {
+                            $forwarding_routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
+                                CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners());
+                        }
                         $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
                         $queue_snapshot = null;
                         $result = $fbb_forwarder->requestPoll($peer, $forwarding_routes, $peer_calls, $unavailable_tcp);
@@ -2550,6 +2595,12 @@ function cm_fido_axip_run(array $options): int
         }
     }
 
+    $interactive_login->closeSource(null);
+    foreach ($application_logins as $login) $login->closeSource(null);
+    foreach ($netrom_inbound->peers() as $call=>$_) $netrom_inbound->reset((string)$call);
+    foreach (array_keys($fbb_forwarder->activePeers()) as $call) $fbb_forwarder->onLinkDisconnected((string)$call,'operator_stopped');
+    foreach ($beacons as [$job]) $job->close();
+    CM_FIDO_AXIP_Application::reap(true);
     $maintenance?->close();
     $selection?->close();
     $publisher?->close();

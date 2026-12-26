@@ -1,0 +1,141 @@
+<?php
+declare(strict_types=1);
+require __DIR__.'/fixtures/fbb_test_database.php';
+require_once dirname(__DIR__).'/worker/cm-fido-axip-worker.php';
+
+function app_check(bool $ok, string $label): void
+{
+    if (!$ok) throw new RuntimeException("FAIL: $label");
+    echo "PASS: $label\n";
+}
+
+function app_wait(callable $tick, callable $ready): void
+{
+    $end = microtime(true)+8;
+    do {
+        $tick();
+        if ($ready()) return;
+        usleep(2000);
+    } while (microtime(true)<$end);
+    throw new RuntimeException('Application did not progress');
+}
+
+global $wpdb;
+$table = CM_FIDO_Packet_Bulletins::outgoing_table();
+$now = gmdate('Y-m-d H:i:s');
+$peers = [fbb_test_peer(15),fbb_test_peer(8)];
+$ids = $writes = $clean = $turns = [];
+$sender = new CM_FIDO_AX25_FBB_Forwarder('K0BBS',static function ($peer,$bytes) use (&$writes) {
+    $writes[$peer][]=$bytes;
+    return true;
+},static function () {},static function ($peer) use (&$turns) { $turns[]=$peer; },
+    journal:true,environment:[$wpRoot,'localhost'],retireFrame:static function ($id) use (&$clean) { $clean[]=$id; });
+$property = new ReflectionProperty($sender,'sessions');
+if (PHP_VERSION_ID<80100) $property->setAccessible(true);
+$states = [];
+try {
+    foreach ($peers as $i=>$peer) {
+        $bid = strtoupper(bin2hex(random_bytes(5)));
+        $row = ['bid_key'=>$bid,'message_type'=>'P','from_user_id'=>0,'route_lines'=>'','raw_headers'=>'',
+            'raw_message'=>"MID: $bid\r\nTO: TEST\r\nBODY: 4\r\n\r\n".($i===0 ? random_bytes(180000) : 'test'),
+            'route_peer'=>$peer,'route_target'=>'TEST','from_callsign'=>'K0BBS','to_callsign'=>'TEST',
+            'subject'=>'test','area_tag'=>'SYSTEM-NONDELIVERY','state'=>'ready_route','last_error'=>'',
+            'created_at'=>$now,'updated_at'=>$now];
+        app_check($wpdb->insert($table,$row)===1,'disposable outbox row');
+        $ids[]=$row['id']=(int)$wpdb->insert_id;
+        $states[$peer]=['phase'=>'waiting_prompt','message'=>(object)$row,'remote_sid'=>'','reverse_due'=>$i===1,
+            'partner'=>['callsign'=>$peer,'allow_binary'=>true,'use_b1'=>true,'use_b2'=>true],
+            'buffer'=>'','sent_payload'=>false];
+    }
+    [$slow,$fast]=$peers;
+    $property->setValue($sender,$states);
+    $wpdb->query('START TRANSACTION');
+    $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE id=%d FOR UPDATE',$table,$ids[0]));
+    foreach ($peers as $i=>$peer) {
+        $flags = $i===0 ? 'B2' : 'B1';
+        $sender->handleInformation($peer,";FW: $peer\r[TEST-1-{$flags}FHIM$]\r>\r");
+    }
+    $tick=static fn()=>$sender->pumpApplications();
+    app_wait($tick,static function () use (&$writes,$fast) {return isset($writes[$fast][1]);});
+    app_check(count($writes[$slow])===1 && str_starts_with($writes[$fast][1],'FA P '),'second station offers B1 while first row is locked');
+    $sender->handleInformation($fast,'FS ','one');
+    $sender->handleInformation($fast,"+\r",'two');
+    app_check(!$clean,'parent retains staged input while child is busy');
+    app_wait($tick,static function () use (&$clean) { return count($clean)===2; });
+    app_check($clean===['one','two'] && $writes[$fast][2][0]==="\x01",'fragmented reply retired only after payload receipt');
+    $sender->handleInformation($fast,"FF\r",'three');
+    app_wait($tick,static fn()=>$sender->reverseMode($fast)==='FA');
+    app_check($turns===[$fast] && end($writes[$fast])==="FF\r" && count($writes[$slow])===1,'parent starts reverse turn while competing transaction waits');
+    $wpdb->query('ROLLBACK');
+    app_wait($tick,static function () use (&$writes,$slow) { return isset($writes[$slow][1]); });
+    $sender->handleInformation($slow,"FS +\r",'four');
+    app_wait($tick,static function () use (&$clean) { return in_array('four',$clean,true); });
+    app_check(strlen($writes[$slow][2])>131072,'binary B2 payload survives partial pipe writes');
+    $sender->handleInformation($slow,"FF\r",'five');
+    app_wait($tick,static fn()=>!$sender->applicationActive($slow));
+    app_check(end($writes[$slow])==="FQ\r" && count($clean)===5,'parent finishes direct outbound turn');
+    foreach ($ids as $id) app_check($wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE id=%d',$table,$id))==='sent','child committed matching delivery');
+    $terminal = new CM_FIDO_AXIP_Terminal([$wpRoot,'localhost'],['node'=>'K0BBS','bbs'=>'K0BBS','version'=>CM_FIDO_VERSION,
+        'welcome'=>'test','info'=>'','port_id'=>'','port1_id'=>'','mheard'=>false,'port2_mheard'=>false,'status_path'=>'',
+        'close_on_disconnect'=>false],'127.0.0.1','',$fast);
+    app_wait([$terminal,'tick'],static fn()=>$terminal->output!=='' || $terminal->closing);
+    app_check(!$terminal->closing && $terminal->output!=='','terminal greeting returned from separate WordPress process');
+    $terminal->end();
+
+    $pickup = new CM_FIDO_AX25_FBB_Forwarder('K0BBS',static function ($call,$bytes) use (&$writes) {
+        $writes[$call][]=$bytes;
+        return true;
+    },static function () {},transport:'pickup',journal:true,environment:[$wpRoot,'localhost']);
+    foreach (['FA'=>"FQ\r",'MBL'=>"*** DONE\r"] as $mode=>$quit) {
+        $pickup->beginIsolatedPickup($fast,$mode,['callsign'=>$fast,'personal_only'=>true]);
+        app_wait(static fn()=>$pickup->pumpApplications(),static fn()=>!$pickup->applicationActive($fast));
+        app_check(end($writes[$fast])===$quit,"empty $mode pickup returns control to parent");
+    }
+    $lookup = new CM_FIDO_AXIP_Application([$wpRoot,'localhost'],
+        ['role'=>'beacon','recipients'=>['K0BBS'],'node'=>'K0BBS-7','bbs'=>'K0BBS']);
+    $answer = null;
+    app_wait(static function () use ($lookup,&$answer) { $answer=$lookup->poll(); },
+        static function () use (&$answer) { return $answer!==null; });
+    app_check($answer['local']===true,'isolated MAIL lookup recognizes the local station');
+    $lookup->close();
+
+    // Kill a live sender after payload admission but before the remote FF.
+    $row = (array)$states[$slow]['message'];
+    unset($row['id']);
+    $row['bid_key'] = strtoupper(bin2hex(random_bytes(5)));
+    app_check($wpdb->insert($table,$row)===1,'disposable interrupted outbox row');
+    $ids[]=$row['id']=(int)$wpdb->insert_id;
+    $states[$slow]['message']=(object)$row;
+    $property->setValue($sender,[$slow=>$states[$slow]]);
+    $writes[$slow]=[];
+    $sender->handleInformation($slow,";FW: $slow\r[TEST-1-B2FHIM$]\r>\r");
+    app_wait($tick,static function () use (&$writes,$slow) { return isset($writes[$slow][1]); });
+    $sender->handleInformation($slow,"FS +\r",'six');
+    app_wait($tick,static function () use (&$clean) { return in_array('six',$clean,true); });
+    $process = new ReflectionProperty(CM_FIDO_AXIP_Application::class,'process');
+    if (PHP_VERSION_ID<80100) $process->setAccessible(true);
+    proc_terminate($process->getValue($sender->activePeers()[$slow]['application']),9);
+    app_wait($tick,static fn()=>!$sender->applicationActive($slow));
+    $state=$wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE id=%d',$table,$row['id']));
+    app_check($state==='in_transfer' && count($writes[$slow])===3,'lost child cannot replay or confirm an unacknowledged delivery');
+    $pickup->beginIsolatedPickup($fast,'FA',['callsign'=>$fast,'personal_only'=>true]);
+    $before = $writes[$fast];
+    $pickup->onLinkConnected($fast);
+    $pickup->pumpApplications();
+    app_check(!$pickup->activePeers() && $before===$writes[$fast],'SABM invalidates old application writes');
+
+    $pickup->beginIsolatedPickup($fast,'FA',['callsign'=>$fast,'personal_only'=>true]);
+    $deadline = new ReflectionProperty(CM_FIDO_AXIP_Application::class,'deadline');
+    if (PHP_VERSION_ID<80100) $deadline->setAccessible(true);
+    $deadline->setValue($pickup->activePeers()[$fast]['application'],0.0);
+    $pickup->pumpApplications();
+    app_check(!$pickup->activePeers() && $before===$writes[$fast],'expired application cannot transmit');
+    CM_FIDO_AXIP_Application::reap(true);
+    app_check(!CM_FIDO_AXIP_Application::busy() && CM_FIDO_AXIP_Application::count()===0,'all application children reaped');
+} finally {
+    $wpdb->query('ROLLBACK');
+    foreach ($peers as $peer) $sender->onLinkDisconnected($peer,'operator_stopped');
+    CM_FIDO_AXIP_Application::reap(true);
+    foreach ($ids as $id) $wpdb->delete($table,['id'=>$id]);
+    fbb_test_cleanup(...$peers);
+}

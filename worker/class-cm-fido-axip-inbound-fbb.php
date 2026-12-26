@@ -39,7 +39,8 @@ final class CM_FIDO_AXIP_Inbound_FBB
         private string $transportCall,
         string $sessionNamespace = 'inbound-application:',
         private ?CM_FIDO_AXIP_FBB_Service $service = null,
-        private ?CM_FIDO_AXIP_Pressure $pressure = null
+        private ?CM_FIDO_AXIP_Pressure $pressure = null,
+        private ?array $environment = null
     ) {
         $this->spool = Closure::fromCallable($spool);
         $this->finish = Closure::fromCallable($finish);
@@ -55,7 +56,12 @@ final class CM_FIDO_AXIP_Inbound_FBB
                     $this->closing = true;
                 }
                 return true;
-            }, $log, journal: $this->pressure !== null);
+            }, $log, transport:'pickup', journal:$this->pressure !== null,
+                environment:$this->environment, retireFrame:$this->finish);
+            if ($this->environment) {
+                $this->pickup = $sender;
+                return $sender->beginIsolatedPickup($this->peer,$this->mode==='MBL-IN' ? 'MBL' : $this->mode,$this->route);
+            }
             $routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes();
             $started = $this->mode === 'MBL-IN'
                 ? $sender->beginMblPickup($this->peer, $this->route, $routes)
@@ -87,6 +93,16 @@ final class CM_FIDO_AXIP_Inbound_FBB
             'destination' => $destination, 'local_sid' => $sid]);
     }
 
+    public static function eligibleMaps(array $peers,array $routes): array
+    {
+        $eligible = [];
+        foreach ($peers as $call) {
+            $route = self::eligibleRoute((string)$call,$routes);
+            if ($route !== null) $eligible[$call] = $route;
+        }
+        return $eligible;
+    }
+
     public static function eligibleRoute(string $peer, array $routes): ?array
     {
         global $wpdb;
@@ -102,6 +118,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
                 "SELECT user_id FROM %i WHERE callsign=%s AND approval_status='approved' AND bbs_user=1 AND excluded=0 LIMIT 1",
                 $profiles, $base
             ));
+            if (!empty($wpdb->last_error)) return null;
             if ((int) $profile > 0) {
                 return $route;
             }
@@ -126,7 +143,8 @@ final class CM_FIDO_AXIP_Inbound_FBB
         $this->lastInput = time();
         $id = ($this->spool)($frame);
         if ($this->pickup !== null) {
-            if ($this->pickup->handleInformation($this->peer, $bytes)) {
+            $deferred = $this->pickup->applicationActive($this->peer);
+            if ($this->pickup->handleInformation($this->peer, $bytes, $id) && !$deferred) {
                 ($this->finish)($id);
             }
             if (!$this->pickup->activePeers()) {
@@ -246,6 +264,10 @@ final class CM_FIDO_AXIP_Inbound_FBB
 
     public function tick(): void
     {
+        if ($this->pickup && $this->environment) {
+            $this->pickup->pumpApplications();
+            if (!$this->pickup->activePeers()) $this->closing = true;
+        }
         if (time() - $this->lastInput >= $this->inactivityTimeout()) {
             $this->closing = true;
         }

@@ -41,7 +41,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private const QUEUED_RETRY_BASE = 30;
     private const QUEUED_RETRY_MAX = 300;
 
-    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '', private bool $queuedRetryBackoff = false, private int $transportPort = 1, private string $transport = 'ax25', private bool $journal = false)
+    public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '', private bool $queuedRetryBackoff = false, private int $transportPort = 1, private string $transport = 'ax25', private bool $journal = false,
+        private ?array $environment = null, private ?Closure $retireFrame = null)
     {
         $this->bbsCall = strtoupper(trim($bbsCall));
         $this->sendText = $sendText;
@@ -49,7 +50,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $this->prepareIncoming = $prepareIncoming;
         $this->abandonIncoming = $abandonIncoming;
         $this->encoder = new CM_FIDO_FBB_Encoder();
-        $saved = get_option($this->runtimeOption(), []);
+        $saved = $this->environment && $this->transport === 'pickup' ? [] : get_option($this->runtimeOption(), []);
         $this->lastAttempt = is_array($saved) ? $saved : [];
     }
 
@@ -394,7 +395,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             if ($forwardDue || $reverseDue) {
                 $this->lastAttempt[$peer] = $last;
-                update_option($this->runtimeOption(), $this->lastAttempt, false);
+                if (!$this->environment) update_option($this->runtimeOption(), $this->lastAttempt, false);
             }
             ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'transport' => empty($route['netrom_mailbox']) ? $this->transport : 'netrom', 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue, 'manual_poll' => $manual, 'mail_for_poll' => $beaconPoll && $reverseDue]);
         }
@@ -438,6 +439,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
     public function onLinkConnected(string $peer): void
     {
         if (!isset($this->sessions[$peer])) {
+            return;
+        }
+        // A new SABM invalidates all pending writes from the previous sequence space.
+        if ($this->applicationActive($peer)) {
+            $this->fail($peer,'application_link_reset');
+            unset($this->netrom[$peer],$this->disconnectWhenIdle[$peer]);
             return;
         }
         if (!$this->usesNetrom($peer)) {
@@ -605,6 +612,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
     {
         if (!isset($this->sessions[$peer])) {
             return false;
+        }
+        if ($this->applicationActive($peer)) {
+            $this->sessions[$peer]['started_at'] = microtime(true);
+            try {
+                $this->sessions[$peer]['application']->submit(['op'=>'input','data'=>base64_encode($bytes)],$queueId);
+            } catch (Throwable $e) {
+                $this->fail($peer,'application_input_limit');
+            }
+            return true;
         }
         if ($this->sessions[$peer]['phase'] === 'reverse_receive') {
             $this->sessions[$peer]['started_at'] = microtime(true);
@@ -876,7 +892,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return true;
         }
         if ($state['phase'] === 'mbl_ready' && substr($line, -1) === '>') {
-            if (empty($state['message']) && empty($state['reverse_only'])) {
+            if (!$this->environment && empty($state['message']) && empty($state['reverse_only'])) {
                 $state['message'] = $this->nextMessage((string) $state['partner']['callsign'], $state['partner'], $state['mbl_routes'], $peer);
             }
             $this->sendProposal($peer, $state);
@@ -916,6 +932,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $this->finishMessage($peer, $state, 'forwarded');
             ($this->log)(['event' => 'packet_fbb_outbound_message_accepted', 'peer' => $peer, 'transport' => 'mbl']);
             $state['sent_payload'] = false;
+            $state['await_link'] = false;
             $state['message'] = $this->nextMessage((string) $state['partner']['callsign'], $state['partner'], $state['mbl_routes'], $peer);
             $this->sendProposal($peer, $state);
             return true;
@@ -923,10 +940,131 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return false;
     }
 
+    private bool $insideApplication = false;
+
+    /** Parent retains the link, script, reverse turn, scheduling and staged files. */
+    private function startApplication(string $peer, array &$state, string $role): void
+    {
+        $message = (array)($state['message'] ?? []);
+        foreach (['raw_message','raw_headers','subject'] as $field) {
+            if (isset($message[$field])) $message[$field] = base64_encode((string)$message[$field]);
+        }
+        $state['phase'] = 'application';
+        $state['application'] = new CM_FIDO_AXIP_Application($this->environment,[
+            'role'=>$role,'peer'=>$peer,'local'=>$this->localAx25Call,'bbs'=>$this->bbsCall,
+            'mode'=>$state['mode'],'partner'=>$state['partner'],'message'=>$message,
+        ]);
+        if ($state['buffer'] !== '') {
+            $state['application']->submit(['op'=>'input','data'=>base64_encode($state['buffer'])]);
+            $state['buffer'] = '';
+        }
+    }
+
+    /** Runs only on the dedicated application connection. Never shares an attempt across workers. */
+    public function applicationStep(string $peer, array $request): array
+    {
+        $this->insideApplication = true;
+        $op = $request['op'];
+        if ($op === 'start') {
+            $route = $request['partner'];
+            $mode = $request['mode'];
+            $routes = $mode==='MBL' || $request['role']==='pickup'
+                ? CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes() : [];
+            if ($request['role']==='pickup') {
+                $started = $mode==='MBL' ? $this->beginMblPickup($peer,$route,$routes)
+                    : $this->beginTrafficPickup($peer,$mode,$route,$routes);
+                if (!$started) return ['phase'=>'turn','sent'=>false];
+            } else {
+                $message = $request['message'];
+                foreach (['raw_message','raw_headers','subject'] as $field) {
+                    if (isset($message[$field])) $message[$field] = base64_decode($message[$field],true);
+                }
+                $row = $message ? (object)$message : $this->nextMessage($route['callsign'],$route,$routes,$peer);
+                $this->sessions[$peer] = ['partner'=>$route,'mode'=>$mode,'message'=>$row,'phase'=>'application',
+                    'script'=>['mbl'=>$mode==='MBL'],'mbl_routes'=>$routes,'buffer'=>'','started_at'=>microtime(true)];
+                $this->sendProposal($peer,$this->sessions[$peer]);
+            }
+        } elseif ($op === 'input') {
+            if (!$this->handleInformation($peer,base64_decode($request['data'],true))) {
+                throw new RuntimeException('Unexpected data during outbound turn.');
+            }
+        } elseif ($op === 'drain') {
+            $session = $this->sessions[$peer];
+            if (!empty($session['await_link'])) {
+                $session['message']->attempt->advance('queued','link_ack');
+                $this->sessions[$peer]['await_link'] = false;
+            }
+        } else {
+            throw new RuntimeException('Invalid application operation.');
+        }
+        $session = $this->sessions[$peer] ?? [];
+        return ['phase'=>$session['phase'] ?? 'failed','sent'=>!empty($session['sent_payload']),
+            'await_link'=>!empty($session['await_link']),'partial'=>!empty($session['buffer'])];
+    }
+
+    /** Nonblocking and fair across peers. A write receipt is issued only after complete local admission. */
+    public function pumpApplications(?CM_FIDO_AX25_Link_Engine $links = null): void
+    {
+        foreach (array_keys($this->sessions) as $peer) {
+            $app = $this->sessions[$peer]['application'] ?? null;
+            if (!$app) continue;
+            try {
+                $result = $app->poll(fn($bytes)=>($this->sendText)($peer,$bytes));
+                $state = &$this->sessions[$peer];
+                if ($result !== null) {
+                    foreach ($result['events'] as $event) {
+                        ($this->log)($event);
+                        if (in_array($event['event'],['packet_fbb_outbound_message_accepted','packet_fbb_outbound_duplicate_skipped'],true)) {
+                            unset($this->queuedRetry[$peer]);
+                        }
+                    }
+                    if ($result['phase']==='failed') throw new RuntimeException('Outbound application failed.');
+                    $state['sent_payload'] = $result['sent'];
+                    $state['await_link'] = $result['await_link'] ?? false;
+                    if ($result['frame'] !== '') {
+                        $state['reply_ids'][] = $result['frame'];
+                        if (count($state['reply_ids'])>256) throw new RuntimeException('Too many reply fragments.');
+                    }
+                    if (empty($result['partial'])) {
+                        foreach ($state['reply_ids'] ?? [] as $id) ($this->retireFrame)($id);
+                        unset($state['reply_ids']);
+                    }
+                    if (in_array($result['phase'],['turn','finished'],true)) {
+                        $app->close();
+                        unset($state['application']);
+                        if ($result['phase']==='turn') $this->finishSending($peer,$state);
+                        else $state['phase']='finished';
+                        continue;
+                    }
+                }
+                if ($links && $app->idle() && !empty($state['await_link']) && $links->transitWindowReady($peer)
+                    && (!$this->usesNetrom($peer) || (isset($this->netrom[$peer]) && $this->netrom[$peer]['pending']===''
+                        && $this->netrom[$peer]['circuit']->ready()))) {
+                    $app->submit(['op'=>'drain']);
+                }
+            } catch (Throwable $error) {
+                $this->fail($peer,'application_failed');
+            } finally {
+                unset($state);
+            }
+        }
+    }
+
+    public function applicationActive(string $peer): bool
+    {
+        return isset($this->sessions[$peer]['application']);
+    }
+
+    public function runtimeSnapshot(): array { return $this->lastAttempt; }
+
     private function finishSending(string $peer, array &$state): void
     {
         unset($state['message']);
         $state['sent_payload'] = false;
+        if ($this->insideApplication) {
+            $state['phase']='turn';
+            return;
+        }
         $mbl = ($state['mode'] ?? '') === 'MBL';
         if (!empty($state['reverse_due'])) {
             if (is_callable($this->prepareIncoming)) {
@@ -953,6 +1091,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private function sendProposal(string $peer, array &$state): void
     {
         $row = $state['message'] ?? null;
+        if ($this->environment && ($row || ($state['mode']==='MBL' && empty($state['reverse_only'])))) {
+            try {
+                $this->startApplication($peer,$state,'offer');
+            } catch (Throwable $error) {
+                $this->fail($peer,'application_start_failed');
+            }
+            return;
+        }
         if (!is_object($row)) {
             $this->finishSending($peer, $state);
             return;
@@ -1155,6 +1301,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         $state['phase'] = 'message_sent';
         $state['started_at'] = microtime(true);
+    }
+
+    public function beginIsolatedPickup(string $peer, string $mode, array $route): bool
+    {
+        $this->sessions[$peer] = ['partner'=>$route,'mode'=>$mode,'mbl_pickup'=>true,
+            'started_at'=>microtime(true),'buffer'=>'','reverse_due'=>false];
+        $this->startApplication($peer,$this->sessions[$peer],'pickup');
+        return true;
     }
 
     public function beginMblPickup(string $peer, array $route, array $routes): bool
@@ -1607,7 +1761,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private function markRemoteDuplicate(string $peer, object $row): void
     {
         if (isset($row->attempt)) {
-            if ($row->attempt->finish('sent','remote_duplicate')) unset($this->queuedRetry[$peer]);
+            if ($row->attempt->finish('sent','remote_duplicate')) {
+                unset($this->queuedRetry[$peer]);
+                ($this->log)(['event'=>'packet_fbb_outbound_duplicate_skipped','peer'=>$peer,'bid'=>$row->bid_key]);
+            }
             else ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer]);
             return;
         }
@@ -1738,6 +1895,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         if (!$this->usesNetrom($peer)) {
             $this->disconnectWhenIdle[$peer] = true;
+        }
+        if (isset($state['application'])) {
+            $state['application']->close();
+            ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer,'reason'=>$reason]);
         }
         if ($this->journal) {
             $attempt = $state['message']->attempt ?? null;

@@ -16,11 +16,19 @@ final class CM_FIDO_AXIP_Login
     private array $station;
     private string $application;
 
-    public function __construct(string $localCall, array $station, string $application = '')
+    public function __construct(string $localCall, array $station, string $application = '', private ?array $environment = null)
     {
         $this->localCall = $localCall;
         $this->station = $station;
         $this->application = $application;
+    }
+
+    private function terminal(string $address, string $call): object
+    {
+        if ($this->environment) {
+            return new CM_FIDO_AXIP_Terminal($this->environment,$this->station,$address,$this->application,$call);
+        }
+        return new CM_FIDO_Packet_Terminal_Session($this->station,false,$address,true,false,$this->application);
     }
 
     public function handle(array $frame, array $maps, $socket, string $remote, string $address, bool $verifiedBaseAlias = false, ?callable $reply = null, ?callable $openForwarding = null): bool
@@ -52,7 +60,7 @@ final class CM_FIDO_AXIP_Login
             $send = $reply ?? static function (string $peer, string $datagram) use ($socket, $remote): bool {
                 return @stream_socket_sendto($socket, $datagram, 0, $remote) === strlen($datagram);
             };
-            $terminal = ($openForwarding !== null ? $openForwarding() : new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true, false, $this->application));
+            $terminal = ($openForwarding !== null ? $openForwarding() : $this->terminal($address,$call));
             $this->sessions[$call] = [
                 'remote' => $remote, 'socket' => $socket, 'address' => $address, 'send' => $send,
                 'link' => new CM_FIDO_AX25_Link_Engine($this->localCall, 1, ''),
@@ -69,7 +77,7 @@ final class CM_FIDO_AXIP_Login
                 return false;
             }
             $session['terminal']->end();
-            $session['terminal'] = ($openForwarding !== null ? $openForwarding() : new CM_FIDO_Packet_Terminal_Session($this->station, false, $address, true, false, $this->application));
+            $session['terminal'] = ($openForwarding !== null ? $openForwarding() : $this->terminal($address,$call));
             $session['close_by'] = null;
         }
         $terminal = $session['terminal'];
