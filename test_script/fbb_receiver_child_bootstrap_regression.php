@@ -40,11 +40,7 @@ class wpdb {
     public function get_row($query, $output = null) { return null; }
     public function get_results($query, $output = null): array { return []; }
     public function insert($table, $data, $format = null): int {
-        $path = ABSPATH . 'startup.json';
-        $state = is_file($path) ? json_decode((string) file_get_contents($path), true) : [];
-        if (!is_array($state)) $state = [];
-        $state['db_writes'][] = ['table'=>$table,'data'=>$data];
-        file_put_contents($path, json_encode($state));
+        if (($data['record_type'] ?? '') === 'checkpoint' && is_file(ABSPATH . 'fail-checkpoint')) return 0;
         return 1;
     }
     public function query($query) { return 1; }
@@ -91,17 +87,59 @@ try {
     $info = json_decode((string) file_get_contents($root . '/startup.json'), true);
     bootstrap_check(is_array($info) && (int) ($info['pid'] ?? 0) > 0 && (int) $info['pid'] !== getmypid()
         && ($info['server'] ?? '') === 'fixture.example', 'WordPress bootstrap runs in a fresh process with configured server name');
-    $checkpointSaved = false;
-    foreach ((array) ($info['db_writes'] ?? []) as $write) {
-        if (($write['data']['record_type'] ?? '') === 'checkpoint') $checkpointSaved = true;
-    }
-    bootstrap_check($checkpointSaved, 'real receiver writes its isolated database checkpoint');
+    bootstrap_check($parent->readyForCleanup() === [$id], 'successful checkpoint write permits durable frame acknowledgment');
 } finally {
     $supervisor->stopAll(hrtime(true) / 1e9);
     $deadline = microtime(true) + 10;
     while ($supervisor->hasPeer($peer) && microtime(true) < $deadline) { $supervisor->tick(hrtime(true) / 1e9); usleep(10000); }
 }
 bootstrap_check(!$supervisor->hasPeer($peer), 'receiver child shuts down and is reaped');
+
+$failedPeer = 'K1ABC-2';
+$failedId = '20261226010001-0000000000000002';
+if (file_put_contents($root . '/fail-checkpoint', '1') === false) throw new RuntimeException('Cannot configure failed-checkpoint fixture');
+$failedSent = [];
+$failedSupervisor = new CM_FIDO_FBB_Child_Supervisor(static function (string $call, string $token) use ($root, $spool): CM_FIDO_FBB_Child_Transport {
+    return CM_FIDO_FBB_Native_Child::launch([PHP_BINARY, __DIR__ . '/../worker/cm-fido-fbb-receiver-child.php',
+        '--wp-path=' . $root, '--spool=' . $spool, '--local-call=KO4YAW-7', '--server-name=fixture.example'], $call, $token);
+});
+try {
+    $failedSession = $failedSupervisor->start($failedPeer);
+    $failedParent = new CM_FIDO_FBB_Parent_Dispatch($failedPeer, $failedSession, static function ($call, $bytes) use (&$failedSent): bool {
+        $failedSent[] = [$call, $bytes];
+        return true;
+    });
+    $failedPayload = json_encode(['id'=>$failedId, 'bytes'=>base64_encode("BBS\\r"), 'reverse'=>null], JSON_UNESCAPED_SLASHES);
+    bootstrap_check($failedParent->canRegister($failedId) && $failedSupervisor->enqueue($failedPeer, 'frame_input', $failedPayload), 'failed-checkpoint child accepts staged frame');
+    $failedParent->register($failedId);
+    $deadline = microtime(true) + 2;
+    $failures = [];
+    while (count($failedSent) === 0 && microtime(true) < $deadline) {
+        foreach ($failedSupervisor->tick(hrtime(true) / 1e9) as $event) {
+            if ($event['event'] === 'message') $failedParent->accept($event);
+            elseif (in_array($event['event'], ['child_exited','protocol_error','transport_error'], true)) $failures[] = $event['event'];
+        }
+        $failedParent->pump();
+        usleep(10000);
+    }
+    $deadline = microtime(true) + 0.25;
+    while ($failedParent->readyForCleanup() === [] && microtime(true) < $deadline) {
+        foreach ($failedSupervisor->tick(hrtime(true) / 1e9) as $event) {
+            if ($event['event'] === 'message') $failedParent->accept($event);
+            elseif (in_array($event['event'], ['child_exited','protocol_error','transport_error'], true)) $failures[] = $event['event'];
+        }
+        $failedParent->pump();
+        usleep(10000);
+    }
+    bootstrap_check($failures === [] && count($failedSent) === 1 && str_contains($failedSent[0][1], '[BPQ-0.1.1.0-B2F]')
+        && $failedParent->readyForCleanup() === [] && $failedParent->outstanding() === [$failedId],
+        'failed database checkpoint leaves the staged frame unacknowledged');
+} finally {
+    $failedSupervisor->stopAll(hrtime(true) / 1e9);
+    $deadline = microtime(true) + 10;
+    while ($failedSupervisor->hasPeer($failedPeer) && microtime(true) < $deadline) { $failedSupervisor->tick(hrtime(true) / 1e9); usleep(10000); }
+}
+bootstrap_check(!$failedSupervisor->hasPeer($failedPeer), 'failed-checkpoint child is reaped');
 
 $bad = new CM_FIDO_FBB_Child_Supervisor(static function (string $call, string $token) use ($base, $spool): CM_FIDO_FBB_Child_Transport {
     return CM_FIDO_FBB_Native_Child::launch([PHP_BINARY, __DIR__ . '/../worker/cm-fido-fbb-receiver-child.php',
