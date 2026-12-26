@@ -295,3 +295,32 @@ recovery before using these reports to remove production records.
 The native regression uses a real receiver child with temporary session
 storage and a database stub, then queues its greeting through a real AX.25 link
 engine. It does not transmit over a network or verify WordPress persistence.
+
+## WordPress receiver child entry point
+
+`worker/cm-fido-fbb-receiver-child.php` is a CLI receiver-child entry point.
+It starts in a new PHP process, loads the specified WordPress root through the
+worker bootstrap guard, creates its own WordPress database object, and connects
+the existing receiver bridge to the IPC runtime. WordPress startup output is
+buffered and discarded so it cannot be mistaken for a framed IPC message.
+The child uses the supplied existing, writable spool directory and the same
+receiver session namespace as the existing Port 1 receiver. The parent must
+therefore give the child exclusive ownership of that peer's session; running
+both receivers for one peer is unsafe.
+
+A future parent launches it through `CM_FIDO_FBB_Native_Child::launch()` with
+an argument array containing the PHP executable, child script,
+`--wp-path=...`, `--spool=...`, `--local-call=...`, and optionally
+`--server-name=...`. The supervisor appends the peer and fresh session ID.
+The entry point reserves stdout for IPC, reads and writes bounded chunks, and
+exits nonzero on invalid configuration, bootstrap failure, or IPC error. Its
+stderr is discarded by the current native supervisor. It does not initiate
+connections or own AX.25 link state.
+
+The bootstrap regression launches this entry point with a temporary WordPress
+fixture and stub database. It checks process separation, server name, startup
+output isolation, actual receiver greeting/session persistence, and a failing
+WordPress path. It does not validate a real WordPress database or mail delivery.
+The executable remains disconnected from the live worker; safe transmission
+recovery, production database testing, outbound/reverse/NET/ROM behavior,
+coordinated shutdown, and spool handoff still require integration.
