@@ -42,7 +42,7 @@ require_once __DIR__ . '/class-cm-fido-axip-inbound-fbb.php';
 require_once __DIR__ . '/class-cm-fido-bpq-chat-link.php';
 require_once __DIR__ . '/class-cm-fido-packet-map-reporter.php';
 require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
-require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
+require_once __DIR__ . '/class-cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
 require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
 require_once __DIR__ . '/class-cm-fido-netrom-nodes-pacer.php';
