@@ -24,6 +24,7 @@ if ($mode === '--lock-probe') {
     $peer = (string) ($argv[2] ?? '');
     echo CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer) ? "LOCKED\n" : "BUSY\n";
     if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+    if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer2)) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer2);
     exit(0);
 }
 if ($mode === '--lock-crash-probe') {
@@ -92,7 +93,6 @@ try {
     stream_get_contents($pipes[2]); fclose($pipes[2]);
     recovery_db_check(proc_close($crashProbe) === 0 && $crashOutput === 'LOCKED', 'helper process can acquire an independent peer owner');
     recovery_db_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($peer2), 'database connection exit releases a helper owner lock');
-    CM_FIDO_FBB_Recovery_DB::releaseOwner($peer2);
     $otherFrame = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
     recovery_db_check(CM_FIDO_FBB_Recovery_DB::claim($peer2, $session2, $otherFrame), 'a different peer can claim concurrently');
     recovery_db_check(CM_FIDO_FBB_Recovery_DB::beginIntent($peer2, $session2, 1, []), 'independent peer can record a send intent');
