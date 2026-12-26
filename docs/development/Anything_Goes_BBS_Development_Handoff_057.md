@@ -1,0 +1,925 @@
+# Anything Goes BBS development handoff — 0.5.7
+
+Repository: [cmolnar65/cm_fido](https://github.com/cmolnar65/cm_fido)  
+Development branch: [develop](https://github.com/cmolnar65/cm_fido/tree/develop)  
+Verified develop head before this documentation commit: `05d74ea363f8acd91e0982606d8572a532d970d9`  
+Plugin version: `0.5.7` (confirmed in `anything-goes-bbs.php`)  
+Current handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_057.md`
+
+This handoff records the current code and test state. Older operational observations and test results later in this document are historical unless the current sections say otherwise.
+
+## Immediate AX/IP and FBB status
+
+The receiver-child regression is still failing. The latest sysop run was on `14aa67b062918864a2de5a056b649c41f47666e5` and stopped at the first child greeting assertion:
+
+```text
+PASS: receiver child accepts staged frame
+FAIL: fresh child loads WordPress fixture and emits actual receiver greeting
+```
+
+The subsequent checkpoint-failure assertions did not run. The exact child-side failure has not been identified. Do not describe the bootstrap regression or recovery path as fixed or passing.
+
+Changes made in this conversation are committed on `develop` and are ancestors of the currently verified branch head. The attempts were not successful: `4c6e601` replaced the historical receiver include with the recovery-aware implementation and caused the greeting regression; `141e1d2` restored the legacy receiver file; `3275bd5` made the live worker load the recovery-aware class directly; `14aa67b` changed the child bridge to restore/save database checkpoints around the historical parser. The sysop then reran the regression at `14aa67b` and the greeting check still failed. These commits must be reviewed as one sequence before further edits; do not assume the `14aa67b` bridge design is correct.
+
+The current workspace used for the prior attempts did not have PHP CLI. The sysop’s laptop has native PHP and the required subprocess functions. Use a PHP-enabled execution environment if available; otherwise provide exact native commands and treat the sysop’s output as the test result. Capture the child failure reason safely instead of making another speculative receiver-path change.
+
+The FBB child/coordinator remains unconnected to the live AX/IP forwarding path. Existing live handling is still used for direct and outbound forwarding, reverse sessions and NET/ROM. The live receiver can perform database work in the worker process. Complete the authorized child integration with the parent retaining AX.25 link and transmit ownership, and preserve per-peer isolation, backpressure, lifecycle, shutdown, restart and recovery. Do not claim this integration is complete until the live paths and targeted regressions demonstrate it.
+
+## AX/IP C++ packaging scaffold
+
+At the verified head, `native/axip/README.md` and `scripts/build-axip-deb.sh` are committed. The PHP plugin builder remains separate and is intended to exclude `native/axip/`. The Debian script fast-forwards `develop`, requires an explicit Debian `PACKAGE_VERSION`, compares it against installed and local `dist/` package versions, and builds/packages through CMake and CPack. It currently stops because `native/axip/CMakeLists.txt` and the C++ service do not exist. This is packaging scaffolding, not a working native service. Do not run the script as part of this handoff task.
+
+The README gives the example form `0.1.0+git<UTC-build-time>.g<commit-id>` and requires the actual build time and commit ID. Keep Debian versions monotonic across development and release builds. The full C++ worker, CMake project, native tests, service behavior and PHP-to-native migration are not implemented by this scaffold.
+
+## Immediate next work
+
+1. Reproduce and identify the exact cause of the child greeting failure at the latest source, then make the smallest supported correction and rerun `test_script/fbb_receiver_child_bootstrap_regression.php` on native PHP.
+2. After the greeting case passes, run the injected failed-checkpoint case and confirm that a failed database checkpoint leaves the staged frame unacknowledged. Run `test_script/fbb_recovery_db_regression.php` only against a disposable local WordPress database when available.
+3. Complete integration of the FBB child/coordinator with live AX/IP direct, outbound, reverse and NET/ROM handling. Keep AX.25 link state and every transmit operation in the parent. Ensure that spool cleanup, claim completion and uncertain send outcomes stay coordinated across child exit and parent restart.
+4. Add or update focused regressions for the live connection and lifecycle paths. Do not treat fixture-only passes as live integration evidence.
+5. Keep the native AX/IP directory and Debian packaging scaffold isolated from the PHP plugin package. Do not add a runtime dependency to the installed plugin without explicit approval.
+
+## Testing and production boundary
+
+The sysop runs native PHP tests at `/home/cmoln/cmoln/code/cm_fido`. After a correction, the relevant command is:
+
+```bash
+php test_script/fbb_receiver_child_bootstrap_regression.php
+```
+
+The production checkout is `/home/cmolnar/code/cm_fido` and the service is `cm-fido-axip.service`. No deploy, build, service restart, transmission, bulletin post or live/remote test is authorized. Clearly distinguish source changes, native fixture results, real WordPress database behavior, installed revisions and on-air behavior.
+
+## Working rules
+
+Use the GitHub integration for repository changes. Work on `develop`; verify its head before work and immediately before publishing; preserve concurrent work; do not force-push. Do not use Git CLI for repository work. Stay within authorized scope, preserve existing PHP behavior and the current live AX/IP path until the child path is ready, and ask before adding a non-PHP runtime dependency to the installed plugin. Do not build, version-bump, merge, tag, release, deploy, restart, post or transmit without explicit direction. The user performs production and on-air testing. Keep Bowling Solitaire’s cards, wrappers and saved state untouched. Do not enable Winlink polling or connect to CMS.
+
+For each code change, update relevant help and documentation and add meaningful regressions. Update the handoff, test checklist and TODO only when explicitly requested. Run targeted tests, give exact commands and results, and do not infer behavior that the evidence does not establish.
+
+# Prompt 1 — Continue Anything Goes BBS development
+
+Continue development on `develop` in `cmolnar65/cm_fido`. First inspect the current branch head and this handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_057.md`. The plugin is version 0.5.7 and requires PHP 8.0.
+
+The receiver-child regression is currently failing at the greeting assertion. At `14aa67b`, the sysop ran `php test_script/fbb_receiver_child_bootstrap_regression.php`; only “receiver child accepts staged frame” passed, then it failed “fresh child loads WordPress fixture and emits actual receiver greeting.” The failed-checkpoint assertions did not run. The exact child-side error is unknown. Prior speculative changes across `4c6e601`, `141e1d2`, `3275bd5` and `14aa67b` did not fix it. Reproduce and capture the child failure safely before editing; do not claim a fix until the sysop’s native regression passes. Native PHP is available on the sysop’s laptop at `/home/cmoln/cmoln/code/cm_fido`; this workspace previously lacked PHP CLI.
+
+After the bootstrap/checkpoint regression is corrected, complete the authorized live FBB child/coordinator integration for direct, outbound, reverse and NET/ROM AX/IP sessions. Preserve the parent’s exclusive ownership of AX.25 links and transmission, maintain per-peer isolation and backpressure, and handle shutdown, child failure, restart, spool cleanup, claims and uncertain sends. Preserve the existing live path until the replacement is ready and covered by focused regressions.
+
+Current C++ AX/IP status: `native/axip/README.md` and `scripts/build-axip-deb.sh` are packaging scaffolding only. There is no `CMakeLists.txt` or native worker yet. The PHP plugin builder remains separate. Do not represent this as an implemented C++ service.
+
+Repository and process rules:
+
+- Use GitHub integration for repository work; no Git CLI for repository changes. Work on `develop`, verify the head before and after publishing, preserve concurrent work, and never force-push.
+- Keep the installed plugin in PHP. Ask before introducing a non-PHP runtime dependency. The user has discussed C++ architecture and authorized the directory/package scaffold, but has not authorized replacing the PHP production worker with a completed native runtime.
+- Do not deploy, restart, transmit, post, build packages, bump versions, merge, tag or release without explicit authorization. No live or remote testing.
+- Run targeted tests and report exact commands/results. Distinguish native fixture checks, real database tests, installed builds and live behavior. The user performs production tests.
+- Update relevant help/docs and regressions for code changes. Update the handoff, checklist and TODO only when explicitly requested.
+- Do not enable Winlink polling or connect to CMS. Leave Bowling Solitaire’s cards, wrappers and saved state alone. Avoid unrelated research and work.
+
+Repository: https://github.com/cmolnar65/cm_fido  
+Branch: https://github.com/cmolnar65/cm_fido/tree/develop  
+AX/IP worker details: `documents/axip.md`  
+FBB IPC/recovery protocol: `docs/FBB-IPC-Protocol.md`  
+Testing checklist: `docs/development/Anything_Goes_BBS_0.5.3_Test_Checklist.docx`  
+TODO: `docs/development/TODO.md`
+
+## Winlink mailbox polling — December 24, 2026
+
+The sysop reports Winlink polling is disabled pending resolution; the scope of the disabled switch was not supplied. Do not re-enable, poll, connect to CMS, change production settings, or send messages without authorization. Previously reported mailbox settings were cms.winlink.org TCP 8772 with TLS off and polling enabled at that earlier checkpoint; they are not proof of current settings. Account passwords and challenge material must never be recorded. Anything Goes BBS uses the native PHP B2F poller and identifies itself as \[ANYGO-\<plugin-version\>-B2FHM\$\].
+
+Production manual poll reached an unexpected server notice before accepting any proposals. The opt-in sanitized diagnostic reported type=server_notice, notice=other, marker=asterisks, indicators=unknown_term\|not_term\|server_term\|version_term, tokens=unknown\|client\|not\|allowed\|cms. Only allowlisted words are shown and intervening text was discarded: a client identification rejection is strongly indicated, but the exact notice, account authentication outcome, and server policy are not established. No message retrieval or delivery was verified by this poll. Diagnostics were committed through develop af20c291aec300b067c5c3a3f284c2ac2cd84b12; exact installed/running revisions were not verified.
+
+Winlink’s developer page reported new production client CMS access requests on hold while onboarding requirements are developed. Ask Winlink privately about registering ANYGO, SID format, required B2F compatibility and an authorized development/test process. The sysop is uncomfortable posting the draft to the public support forum; no message has been sent or public contact authorized. Pat is a separate open-source Linux client, not authorization to impersonate its identity or add a dependency. The sysop performs production testing; no additional diagnostics, dependencies, deployments or live connections are authorized by this status.
+
+## Current JS8 changes after 0.5.5
+
+- Use docs/development/TODO.md for development status. Items 1–6, 7A–7C, 10–12, 26–29 and scoped items 30–46 are implemented. The open checklist adds JS8 tests \#75–85, QWK \#86–88, caller files \#89–92, FidoNet file echoes \#93–98, scheduled packet forwarding \#99–101, APRS \#102–103, Internet mail \#104–105 and terminal customization/doors \#106–109, forwarding reliability and duplicate BID correction acceptance \#110, JS8Net receive/port conversion \#111 and JS8Modem production/on-air \#112; door security acceptance is included in \#109. Older checkpoints below describe earlier builds. The 38397d3a historical installation had all seven active workers automatically restarted. The later 25472220 installation is sysop-confirmed; AX/IP journal verifies actual inbound and outbound delivery, new diagnostics and cooldown, but current exact running identifiers and other worker restart/on-air acceptance remain unverified. All 16 original requested offline PHP regressions passed across their checkpoints; five more targeted runs at 143e2536 and four at ea768dc passed, with 14 changed-file syntax checks on ea768dc. See the later sections for transmission feedback, TRACK and the new forwarding, APRS, Internet mail and terminal customization/door scope. The previously deferred expanded scope was authorized; items 31, 32, 35, 36, 38, 40, 41 and 42 have expanded implementations described below; acceptance remains in the checklist. The sysop reports 25472220 installed; 30ef7fd9 passed on the development laptop but is not confirmed installed; db49553a BID correction wire regression passed at 2787689; production remains unverified. JS8Modem Port 7 production connection, decoded observations, Console receive display and local TX evidence are recorded in the final checkpoint. Do not infer exact running worker hashes or full acceptance from installation.
+
+- Port 7 • Conservative is the default. For overlapping replies with AUTO on, select BBS managed after confirming only KO4YAW is in the native auto-reply allowlist and native HB timer and HB ACK are off. JS8Call managed suppresses those BBS replies even with AUTO off. RIG STATUS cannot verify the list. The BBS never toggles AUTO.
+
+- Port saves • Confirmation persists independently of the mode. Reconfirm after identity or endpoint changes. Valid settings save together. The reopened card identifies rejected fields. Invalid limits and lists keep saved values or defaults. Unsafe dependent switches turn off. Both BBS blocklists can be empty. An empty native auto-reply allowlist permits native replies.
+
+- Console • DEBUG defaults off and SHOWHB defaults on per user. CLEAR and RESET clear only the display. HB SNR replies, including mail offers, never start or extend directed receive protection.
+
+- Routing and relaying • Outbound routing and inbound service are independent opt-ins. SEND prefers direct reciprocal evidence, then fewer hops and fresher links. Inbound assessment requires confirmed BBS ownership and native relay off. Forwarding, reverse ACKs and delayed deposits have separate controls. One blocked station per line covers routed destinations and hops.
+
+- Cross-callsign • Once enabled, approved signed-in users with verified callsigns can originate supported traffic from terminal and web unless blocked by WordPress ID or callsign. The worker rechecks authorization. Default limit is five attempts per user per hour. No prior grant lists were distributed.
+
+- Group mail and microblog • GROUPMAIL controls local subscriptions separately from modem membership. Group sender and recipient rules and redistribution author permissions still apply. BLOG REPOST and automatic redistribution share limits and duplicate protection.
+
+- Thin RF • JS8Call retains full RF services. JS8Net shares passive backend contract and histories; \#8 remains paused. \#7D/#7E BBS Phase 7 implemented using standalone JS8Modem API v1 and existing PHP worker; verified processing, TX/control scheduling and independent TX speed with full supported RX mask. Follow-up observation labels and shared Console receive display are production verified; see limits and remaining acceptance \#112 below.
+
+- Offline evidence • 7acda5ec passed 21 focused simulated save checks and four PHP syntax checks. Verify the installed revision and worker reload before live tests. Start with \#76–77 for the reported port issues, then \#75 for AUTO ownership. Record field results separately.
+
+## 0.5.1 development carried forward
+
+- JS8 MSG and MSG TO: storage, guest RF pickup and transfer on verification, and shared Packet Personal Mail for verified callers. Stable pickup IDs, duplicate suppression, optional post-save ACKs, JS8-origin-only defaults for existing and new verified users, ALL and OFF opt-ins, and LONG MESSAGE web fallback are in place. RF retrieval leaves the message unread.
+
+- JS8 map pins can open Send Query for eligible callers. The map reports why queries are unavailable. JS8 CONSOLE \[port\] provides full-screen ANSI and plain-text use. JS8 HEARD \<callsign\> reads the latest completed HEARING report, including replies addressed to another station. The console accepts HEARD, WHOHEARD, and ROUTE without a JS8 prefix.
+
+- Browser help is public under the configured BBS slug. The deployed slug is anythinggoes. The manual is at /anythinggoes/help/ and JS8 help is at /anythinggoes/help/js8/. The plugin default cm-fido remains a compatibility route. The BBS home links to Help and the map links to the JS8 topic.
+
+- The shared PSK Reporter cache is opt-in, uses WordPress Cron, PHP SimpleXML, and outbound HTTPS, and has a six-minute default and hard minimum between attempts. Who Heard Us, read-only route lookup, and the orange map layer share the cache. Failures back off and preserve the last good data. Locally heard RF pins are blue and our local pin is purple. Orange pins start off and require a recent report with a valid receiver grid.
+
+The map defaults to UTC and has a browser-local time toggle. The terminal cache reader was fixed to read current settings and results across processes. Node and Console help, the browser manual, and user and sysop guides clarify that verified callers set their own RF pickup preference from the Node, while sysops control port-wide availability.
+
+- The systemd update watcher can restart running PHP workers after a successful WordPress upgrade or same-version ZIP replacement. It needs one-time host setup and a fresh WordPress request after replacement. A build lacking the hook needs one manual restart during rollout. See the companion checklist \#9 for the remaining watcher checks. The December 22 replacement journal confirms one successful restart batch for all seven active workers, with stopped workers unaffected and ISP timer still running. The version-changing upgrade (as distinct from a development replacement) and failed-install checks remain pending in \#9.
+
+- The JS8Call companion patch and explicit-transmit workaround were reverted in 6f27f1f. Retain stock AppImage support. Do not make patch-and-rebuild the normal sysop workflow. With native AUTO on and KO4YAW as the only allowlisted station, a BBS-initiated HEARING? query transmitted unattended and got a complete remote reply. For unattended mailbox replies with AUTO on, use confirmed BBS managed mode and checklist \#75.
+
+## Historical 0.5.2 development checkpoint
+
+The 0.5.2 version is a return point on develop only, not a release. The historical checkpoint is 01690a9322784396458e0ef7509a22c0ea8e15c5. No main merge, tag or release was requested.
+
+- Optional ANSI artwork for all 19 registered menus and optional Telnet login; preserve native text menus and RF behavior. Sysops can configure custom screens and restore the defaults. All screens use the BBS name from General Settings (Anything Goes BBS on this site) and personalize the greeting with first name, approved callsign, username or Guest as appropriate. The default ANSI artwork commit is 6790cbe5f3a4cc9d1a60a1f4600a48863ebb596d.
+
+- DISPLAY TEXT selects native ASCII. DISPLAY ANSI is a friendly alias for CP437; modern UTF-8-capable clients use Unicode artwork, while classic ANSI-BBS Telnet with BINARY can receive CP437. DISPLAY UTF8 selects UTF-8. Mode changes redraw the appropriate menu; two-digit entries require Enter. EXPERT suppresses automatic menu output but allows explicit MENU, HELP and L; the saved caller preference overrides the profile default, and X toggles Packet BBS expert mode for the session. Corrective commit 2bf83ad57ab9b5c580c67b70c7176c062e474f17.
+
+- Plugin Check corrections at 5529afec0b8d75b639968e23a61c31eb682983bb include prepared JS8 queries, validation and translator comments, with narrowly documented exceptions for required local locked systemd marker writes and cross-process database access. Terminal help and manuals were updated for the menu and display work.
+
+- Use the companion checklist for open verification only. Do not restore completed tests.
+
+## JS8 multiband development — December 19, 2026
+
+December 19, 2026: multiband JS8 reception and Who Heard Us filtering implemented on develop at 550a5560c75ff23759c0aa4593e52df2b4830a7d. No deployment, worker restart, tuning or RF transmission was performed.
+
+- All phases 1–7 are implemented in code: band identification, separate callsign/port/band station snapshots, colored and grouped RF pins, common band filters for orange PSK Reporter and local HEARING, current-band-only filtering, per-band activity and reachability, and advisory map transmit warnings. RIG.GET_FREQ polls every 15 seconds, uses correlated RIG.FREQ, and never tunes. No new runtime dependency or schema change. The per-port snapshots remain bounded; legacy unknown frequency is not guessed. Existing shared cache, six-minute minimum, and one-hour PSK observation window unchanged.
+
+- Terminal Node: JS8 WHOHEARD \[band\], JS8 HEARD XX9XXX \[band\], JS8 ROUTE XX9XXX \[band\]. In the console omit JS8. WHOHEARD defaults to all bands and applies the band to both data sources. HEARD defaults to latest; ROUTE considers same-channel relay candidates. Read-only commands never queue or transmit. For implementation and test details see docs/reference/js8.md and tests \#31–38.
+
+## JS8 Maidenhead station distance (December 19, 2026)
+
+Implemented on develop at fbc7d175abebdf9a5b2225da475e3098b073cad5. Station cards retain Band, Frequency, Grid, Addressed to, Port, Local SNR and Received; Distance appears between Port and Local SNR when both reported station and configured BBS Maidenhead grids are valid. Both local RF and orange PSK Reporter popups show approximate great-circle miles and kilometers. Missing or invalid grids omit distance rather than estimating a location. No schema, RF behavior or terminal commands changed. See \#38.
+
+## Optional RF activity archive — December 19, 2026
+
+Implemented phases 1–8 on develop at 01690a9322784396458e0ef7509a22c0ea8e15c5. Implemented in version 0.5.2, retained in 0.5.5. General private archive supports JS8Call TCP and limited receive-only JS8Net API observations; AX.25/IP and Telnet are excluded. Per-port master switch off by default; independent RX, TX, events, overheard and content controls. 365-day default, 0 indefinite. Existing map/MON history unchanged. Existing worker writes private UTC daily JSONL to /var/lib/cm-fido-js8/radio-archive (configurable outside web root); checksums detect corruption, not tampering. The admin-only Radio Activity Log filters, pages, exports CSV and prints; UTC, WordPress local, and IST reporting. TX requested, failed/skipped and observed modem activity remain distinct. No claim of complete RF capture or legal compliance. JS8Net only exposes frame observations to this integration. See docs/reference/radio-activity-log.md and \#39–46. See the companion checklist for production results.
+
+## 0.5.3 development checkpoint — December 20, 2026
+
+- Version bump: 4e852d181260cd9d23d0640dfedd8f8bf18d3df9. Schema and HB visibility: 4d7c248c8841515ddc28066e734b79f259c1c41f. Independent-distribution cleanup: 1586348d40986bc6b032163a09c8e418bde605f9. Approved new-installation defaults and release documentation: 8b23a07843d620ab40a005ff580c8f879864175b. Production upgrade reported December 20; all workers running and matching installed build.
+
+- Database: schema installers verify actual required tables, columns and indexes before recording versions, perform one-time legacy verification, and retry incomplete installations. Includes nodelist and packet-user installers, not only new activation. Test with WP_DEBUG, failed schema creation/repair and upgrades.
+
+- JS8: MON/Console now shows outbound heartbeat requests, matching API responses, possible modem TX stages and unconfirmed RF outcome. Manual and recurring heartbeats keep existing preflight, transmit permissions, Listen only, native HB/HBACK and cooldown behavior. API acceptance and PTT are not remote RF decode. Separate busy/PTT and recent-TX cooldown skip logs and BBS-owned deferred HB retry are implemented: five-second retry, up to 300 seconds, retaining the due time through temporary busy/cooldown/preflight failure or disconnect; 30-second cooldown after BBS transmit submission. First scheduled HB is due after one interval; manual off-cycle HB preserves the schedule unless already due. No catch-up bursts or automatic second send after an attempted submission; pending state is in memory and resets on worker restart. Port disable, endpoint change, Listen only or invalid configuration cancels pending requests.
+
+- Authentication: migrate existing WP/BPQ chat actors to stable plugin-specific IDs using the non-autoloaded cm_fido_chat_identities_v1 option, preserving profile, presence, recent message and distinct WP/BPQ identities; never store the raw WP salt. Complete a normal WordPress load with original salts before rotating. Previously orphaned profiles cannot be matched without original salts. Retain option in database backup. Existing BPQ password, ISP Mail and Winlink encryption still derives keys from WordPress; independent key provisioning is a separate design decision, not current release work.
+
+- Request security: reviewed admin-post/AJAX nonce and ownership/capability checks; mail-rule renderer explicitly requires manage_options, chat requires POST, direct PHP library guards permit intended CLI use while rejecting direct HTTP outside WordPress. Context-specific browser validation for rule comments, bulletin text/BID, NTS, Winlink, scalar fields and script-path checks. Preserve valid literal message text, raw RF bytes, SQL parameterization and door JSON argument checks.
+
+- Assets: enqueue scoped packet route/node refresh, MAP row controls, radio port settings CSS, radio archive print CSS and Mark All Read dialog; no broad dashboard restyling. Worker bootstrap discovery supports nonstandard plugin depth, explicit WP_ROOT/--wp-path and invalid explicit root failure; setup checks PHP 8+, ISP checks PHPMailer dependency. Native systemd workers remain independent.
+
+- Private data: retain /var/lib and operator-configured private directories, file upload provenance, moderation, random object keys, permission checks and native streaming. Harden upload temporary path handling and collision rejection. Radio archive reads/writes/retention reject unsafe paths under resolved web/document/content roots, traversal, symlinks/nonregular daily files. Sysop must verify other web aliases and trusted shared-group permissions.
+
+- External services: readme describes actual endpoints, data sent, timing and controls, including BACKBONE.NA and PSK Reporter. Fresh installations opt in to Report to Packet Nodes, Report to BPQ Chat Map, Nodelist schedule (daily when enabled, weekly selectable) and BACKBONE.NA weekly schedule. Existing explicit and implicit defaults preserved by per-site cm_fido_external_service_defaults_v1 before schema setup; retain it on backup/restore/reactivation. Existing BACKBONE.NA weekly schedule stays enabled until disabled. New checkbox and Save BACKBONE.NA schedule under Echomail Areas → AreaFix requests; Refresh BACKBONE.NA now remains available. Both manual catalog downloads/caches remain independent of schedules. Stale callbacks must not fetch when disabled. Map flags match worker settings after normal restart. Other service/RF defaults unchanged.
+
+- Independent distribution is the chosen scope. Do not relocate private data to public uploads, change native CLI WordPress bootstrap or require wp_handle_upload merely for directory review. No formal third-party policy verification or WordPress.org submission work is required. If later requested, revisit external policy links, existing-installation consent and visitor map loading, CLI/PHPMailer, uploader and storage exceptions before any architectural change.
+
+- Historical notes in docs/Independent-Distribution-Cleanup.md and docs/Release-Notes-0.5.3.md describe the earlier checkpoint. The published 0.5.5 release supersedes that draft. Release status alone does not establish the installed or running build.
+
+- Migration fix at 09a4648: use the WordPress Options API, targeted option/notoptions cache invalidation and per-site request-local confirmed state to reconcile a persisted valid policy after an ambiguous write/readback. Genuine failed/invalid writes still fail closed; explicit and legacy options are preserved. No production cache flush or marker edit.
+
+- The same cleanup revision corrected repeated Plugin Check findings: necessary prepared, fresh cross-process database queries carry narrow query-specific direct-query/no-cache annotations; context-specific input handling, direct PHP guards (including nested CLI entry), global prefixes and CLI paths were cleaned up. Avoid blanket suppressions and stale object-cache reads; reuse WP APIs where they fit. No new direct queries in radio-control work.
+
+- JS8 sysop radio control implemented at e66b891: HB and HB STATUS, RIG STATUS, FREQ/BAND (per-port presets), OFFSET, SPEED, HALT, TUNE ON/OFF, RIG RESUME, FREE, FILTER, GROUPS and VERSION. Web JS8 port card and console are sysop-only, with nonce and worker-side authorization; private per-port radio-control-N.json and radio-hold-N.json in /var/lib/cm-fido-js8, shared trusted service group, directory 2770/file 0660, locked 20-second request mailbox. HALT overrides queued controls. TUNE uses default 20 seconds (5–30 per port), idle/no queued text/native AUTO/HB/HBACK off, timed TUNE OFF and reconnect/restart stop handling. HALT/TUNE and uncertain frequency/speed changes persist a BBS TX hold until idle RIG RESUME; it never enables native TX. Lost API link can prevent immediate physical stop; verify rig independently. Native JS8Net remains receive-only.
+
+- Console UTC default, optional WordPress-site local time per port (ANSI/plain, reopen console); MON and stored UTC unchanged. JS8 map now labels fresh per-port current band and dial MHz and omits stale/mismatched frequency. No public control. BBS owns heartbeat scheduling and responses for the future thin RF interface; no native HB scheduling delegation. Existing MSG/directed TX uses TX.SEND_MESSAGE; HB uses STATION.SEND_HB. Upstream API source pin a455f086c3b80aadeb7c66a8e68fb2ae31d52a18 in JS8_Mainwindow/networkMessage.cpp; validate installed AppImage compatibility.
+
+- Group outbound addressing at 0b9a83c: standard JS8 Console users with existing verified, station-matching transmit permissions may send @MYGROUP text, ordinary group queries (e.g. SNR?) and MSG through one TX.SEND_MESSAGE. Group names allow eight alphanumeric characters after @ with supported JS8 compound slash positions or predefined codes (e.g. @GROUP/1); @GROUPNAME is too long. @ALLCALL text is accepted; pinned JS8Call source processes normal subscribed-group MSG to the receiving station inbox, may send individual ACKs, and does not process SNR?/MSG addressed to @ALLCALL as a subscribed group. Group replies are monitor activity, not evidence of all-member delivery. Keep MAILBOX/GET correlation individual-only; no group relay or group HB/@HB, no Node/web map group transmit, separate opt-in group mail rules now govern inbound delivery. Existing user authorization and modem preflight/cooldown/hold remain.
+
+- Passive group discovery at fe393dd: records valid RX.DIRECTED FROM and TO group metadata independent of station grid, ignores @HB/@ALLCALL, self and ambiguous RX.ACTIVITY. New group notice per retained group/port in MON/Console. HEARDGROUPS \[BAND\] and HEARDGROUP @GROUP \[BAND\] are read-only standard-user commands; default all, including unknown; console UTC/local setting applies. Map Heard Groups section shares band/current-band and browser time filters and refresh; row per group/band/port, unique observed senders (not membership), first/last times, latest frequency and local subscription status Yes/No/Unknown. Expand sender timestamps. Retention uses js8_history_hours (default 24; 1–168), max 1,024 sender/group/band rows per port, private groups-port-N.json in /var/lib/cm-fido-js8, endpoint-bound and restored on restart. JS8Call TCP including Listen only; no JS8Net discovery or discovered-group automatic subscribe/transmit.
+
+- Sysop-only additive subscription in JS8 port card → Sysop radio controls → Heard groups on this port (Subscribe), and console GROUPS ADD @MYGROUP. Uses same nonce, private 20-second mailbox and worker reauthorization, fresh correlated idle preflight STATION.GET_CONFIG MY_GROUPS, preserves existing list, rejects missing/invalid list, unsupported groups and 16-group limit; already subscribed is no-op. STATION.SET_GROUPS correlated result checked as set, not order. Read-only modem config polling updates local subscriptions every 30 seconds; unknown if stale (\>90 seconds), disconnected or mismatched. Explicit subscription affects native reception/reply eligibility; BBS-owned HB and response rules unchanged. Existing GROUPS replace and CLEAR retained. No new direct database calls, schema or external dependency. Group inbox fan-out and thin RF backend remain separate future design work.
+
+- Directed receive protection at 459a8b4: JS8Call TCP port default ON, 6 slots (1–12). Incoming directed headers and unambiguous continuation, plus outgoing queries/MSG reserve receive time; unrelated BBS TX is deferred, sole completed-peer response allowed. Mode-aware time, Normal 90 seconds at default. HB retry ceiling remains 5 minutes; caller queue can extend up to ten minutes. RIG STATUS, MON/Console expose guard; HALT/TUNE OFF available, TUNE ON blocked. Native/manual modem TX and already-submitted traffic are not controllable by this guard.
+
+- Microblog milestone A at 541445d0: compatible complete ham-microblog POST reception into dedicated existing MICROBLOG area. Master under JS8 Bulletin Areas → Microblog Posts and per-port receive toggle both default OFF; group @BLOG configurable. No auto-subscribe; Listen only reception supported. Decode reference A–J timecode, reject incomplete/invalid/conflicting/self posts, deduplicate original author/time across ports/bands, preserve UTC and RF provenance (not authenticated). Existing bulletin readers, no Packet forwarding or new tables. See \#69.
+
+- Microblog milestone B at 6fa3d1b5: verified approved local publishing via bulletin compose, Packet BBS and JS8 Console, 120 ASCII characters uppercase; local post saved even when RF cannot queue. BLOG, BLOG NEW, BLOG BY CALLSIGN, BLOG READ ID, BLOG POST MESSAGE, BLOG QUERY \[TARGET \[AUTHOR\]\], BLOG HELP. Separate opt-in port flags (all OFF): station announcements, directed POST? replies, group POST? replies and sharing received named-author posts. Compatible POST envelopes; original author/time retained. Group response delay 1–3 slots, per-port queue rate limit 120 seconds; modem preflight, response ownership, guard and permissions apply. Sysop BLOG STATUS/QUEUE/ANNOUNCE ID/HOLD/RESUME; hold does not recall submitted TX. Redistribution requires separate milestone C controls. No RF ACK. See \#70–72 and docs/reference/js8.md; printable docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx ships with release, handoff/checklist do not.
+
+- Persistent JS8 message processing log (bc33c1c7): independent of optional Radio Activity Log switches. Private daily JSONL checksum envelopes store complete locally directed incoming/outgoing message content, trace IDs, parsing and delivery outcomes (guest/verified, duplicate, failure, BID/mail ID, ACK), queue/submission and possible TX/ACK observations. Incomplete messages retain metadata; unrelated overheard traffic is excluded. Default /var/lib/cm-fido-js8/message-log/port-7-js8-YYYY-MM-DD.jsonl, 0640, 30 UTC days; optional wp-config.php CM_FIDO_JS8_MESSAGE_LOG_DIR and CM_FIDO_JS8_MESSAGE_LOG_DAYS (1–365). Not retroactive. Write failure does not block mail or TX; inspect the worker journal. See \#73.
+
+- Heartbeat mailbox offer (62a1141): BBS replies append MSG ID \<id\> for oldest eligible unread mail, respecting existing JS8-only/all/off, guest eligibility, recipient identity, enabled port mail, and effective BBS response ownership. No new setting, schema, separate RF submission or read/claim on offer. Plain heartbeat response otherwise. Persistent log records origin heartbeat-mail-offer, mail_id, destination, content and possible TX lifecycle events. Remote pickup uses KO4YAW QUERY MSG \<id\>. See \#74.
+
+## Standing requirements for every feature or behavior change
+
+Update all relevant terminal HELP and in-context help screens, browser help pages, user and sysop manuals, feature documentation, and install or upgrade notes. In the browser manual, KO4YAW is the only actual callsign and XX9XXX is the placeholder for every remote example. Label it as a placeholder. Update only help and documentation relevant to the change. Include applicable administrative field descriptions and command references. Do not create extra planning or research documents unless requested. Update the handoff, test checklist and TODO.md only when I explicitly request each one. Every requested handoff must include the companion cumulative testing checklist and identify remaining work and known blockers. Keep only open tests and unfinished subtests, retaining original IDs. Remove passed testing and do not restore old results. Distinguish offline validation from production and on-air results.
+
+## Documentation entry points
+
+docs/INSTALL.md  
+docs/Upgrade-from-Fido-Packet.md  
+docs/Terminal-User-Guide.md  
+docs/Web-Sysop-Guide.md  
+docs/Features-and-Functionality.md  
+docs/deferred-roadmap.md  
+docs/reference/js8.md  
+docs/reference/radio-activity-log.md  
+docs/Independent-Distribution-Cleanup.md  
+docs/Release-Notes-0.5.3.md  
+docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx
+
+Use docs/development/Anything_Goes_BBS_Development_Handoff_053.docx and Anything_Goes_BBS_0.5.3_Test_Checklist.docx in the same folder on develop. The filenames are retained for continuity. Both are excluded from release packages. Read docs/development/TODO.md as the separate development backlog. The checklist tracks open items through \#109 and is authoritative for current test IDs. Consult the current copies for remaining steps and blockers.
+
+# Prompt 2 — Station and read-only references
+
+Anything Goes BBS station and reference handoff. Wait for the checklist in Prompt 3.
+
+## Production and endpoints
+
+- Shell host mail.cmolnar.com, account cmolnar. WordPress https://cmolnar.com/, root /var/www/cmolnar.com, database chribthd_wpcm.
+
+- Deployed plugin /var/www/cmolnar.com/wp-content/plugins/anything-goes-bbs. Production source checkout /home/cmolnar/code/cm_fido. Laptop /home/cmoln/cmoln/code/cm_fido on ChrisHPLaptop; offline test checkout.
+
+- The sysop confirms the tested build 38397d3a591c10d135c1f33bbe1a34faa1de7d0b is installed. The December 22 host output confirms all seven active workers restarted automatically from the installed plugin directory; see the current production checkpoint below. Explicit installed/running build identifier comparison is still pending. No further deployment or restart is authorized by this record. Distinguish source checkout, deployed files, and running PHP processes. Before any authorized restart, verify effective ExecStart and drop-ins. Scope evidence to the current invocation or PID. User-facing time is America/Denver. Worker JSON is usually UTC.
+
+- Cutover backups /var/backups/anything-goes-bbs-cutover.0K6v53/wordpress-before-cutover.sql and /var/backups/anything-goes-bbs-paths.w2m7lW. Preserve existing /etc/cm-fido\*, /var/lib/cm-fido\*, service names, and external storage.
+
+- BBS home /anythinggoes/, browser help /anythinggoes/help/, JS8 map /anythinggoes/packet/js8map/, JS8 help /anythinggoes/help/js8/. Other paths beneath that slug include /packet/, /packet/personal/, /packet/chat/, /netmail/, /echomail/, and /aprs/. Old /cm-fido/ links and the old JS8 map query URL remain compatibility paths.
+
+## Station and radio
+
+- Anything Goes BBS, sysop Chris Molnar. Node YAWNOD:KO4YAW-7, BBS KO4YAW-1 in the previous station reference (latest menu test displays configured BBS call KO4YAW; verify the effective service callsign if needed), Chat YAWCHT:KO4YAW-4 (APPL 2), APRS-IS KO4YAW-11. FidoNet 1:104/125, locator DM79oq75. KO4YAW-2 is a stale Chat callsign.
+
+- JS8 is Port 7. PHP worker worker/cm-fido-js8-worker.php through cm-fido-js8.service on mail. Snapshots live under /var/lib/cm-fido-js8. Station callsign KO4YAW and TCP API cmolnar.duckdns.org:2442. The old 2242 value was UDP.
+
+- RF host AppImage /home/cmolnar/Downloads/JS8Call-a4233d36-x86_64.AppImage. HF device Radio_HF, USB topology 05:00.4-1.3. Card numbers can move.
+
+- Current RF setup is stock JS8Call AUTO on, with only KO4YAW in the native auto-reply allowlist. Native automatic HB and HB ACK were turned off. Use default EOT ♢. The BBS sent WD4KAV HEARING? unattended and received a full reply. Verify effective settings before each live test. The allowlist matters because AUTO alone does not govern every native mailbox response.
+
+- KISS Port 3 VHF/APRS wire channel 2. Port 4 HF Net 105 wire channel 0, 900/1100 tones. Port 5 HF packet wire channel 4, 1900/2100 tones. HF packet was shut down and removed from Direwolf while bringing up JS8 on the shared radio. Recheck before testing.
+
+- VARA HF Port 6 must remain Listen only. cm-fido-vara.service on mail, radio-side vara-hf.service on ko4yaw under Wine. Sockets 8300/8301 and MON BUSY were observed. No completed RF session or shared-transmitter coordination test.
+
+## Packet peers and services
+
+- KO4YAW-15 is my Ubuntu LinBPQ test node at MAP hostname cmolnar.duckdns.org. Resolve again before filtering. Raw IPv4 Personal Mail worked both directions with NET/ROM mailbox mode off. Keep BBS in its connect script.
+
+- N2NOV-7 uses raw IPv4 protocol 93 at 44.68.41.1. Card N2NOV, remote BBS N2NOV-1, HA N2NOV.#RICH.NY.USA.NOAM, NET/ROM mailbox and B1 enabled, B2 disabled, recorded reverse interval 1200 seconds. Reports JNOS-2.0r-rc2. The 0.5.0 cutover had a completed reverse poll with FQ but no inbound commit in that excerpt.
+
+- KC2NJV-8 is the mail peer, card KC2NJV, HA kc2njv.#nass.ny.usa.noam. KC2NJV-11 is a distinct Chat peer. KC2NJV-11 and KO4YAW-14 reached bpq_chat_link_ready. KE0GB-7 completes direct AX.25 reverse polls. WW2HCA-7 can reach AX.25/NET/ROM and then fail with incompatible_fbb_sid. Transport fallback does not fix an SID mismatch.
+
+- cm-fido-axip.service uses UDP 10093 and raw protocol 93. Log /var/lib/cm-fido-packet/axip.jsonl, spool /var/lib/cm-fido-packet/ax25-inbound, link status /var/lib/cm-fido-packet/ax25-link-status.json. Drop-ins 20-fido-database-order.conf and override.conf. Its authorized self-restart uses exit 75.
+
+- cm-fido-binkp.service uses TCP 24554. Session log /var/lib/cm-fido/handshakes.jsonl and staging /var/lib/cm-fido/inbound. Distinguish completed files, skips, and toss results.
+
+- cm-fido-telnet.service serves Port 2 (TCP 8010) and backs the SSH terminal via its Unix socket. Restarting Port 2 updates both paths. The SSH daemon needs no restart for terminal command changes. Other units include KISS, VARA, NNTP, APRS-IS, mail, and ISP timer/oneshot.
+
+- 0.5.0 generates ANYGO and accepts CMFIDO and ANYGO in the AX/IP diagnostic parser. The conclusive cutover polls shown still advertised CMFIDO. Verify the active revision or a fresh ANYGO SID before claiming on-air validation.
+
+- Static IPGATEWAY uses the opt-in PHP FFI TUN adapter. 44Net allocation 44.61.0.70/32 for the FIDO host. Live return-path testing remains open. Preserve standalone Port 1 AX/IP.
+
+## Read-only references
+
+- JS8Call-improved https://github.com/JS8Call-improved/JS8Call-improved at a4233d362ff511c02c3d27441e95f315cfe3e977 for the AppImage. Relevant files JS8_Mainwindow/networkMessage.cpp, processCommandActivity.cpp, processBufferedActivity.cpp, buildQueryMenu.cpp, JS8_Main/Varicode.cpp, JS8_UI/mainwindow.cpp, and JS8_Logbook/ADIF.cpp. API and MessageServer documentation separately pinned at a455f086c3b80aadeb7c66a8e68fb2ae31d52a18. Verify the installed build. Stock TX.SEND_MESSAGE uses normal priority and may wait for Enter with native AUTO off.
+
+- JS8Core https://github.com/JS8Call-improved/JS8Core pin f609849cbd3ae27e2e9b1223a6668e458556baa6. JS8Net https://github.com/JS8Call-improved/JS8Net pin 5019ceb2e51b75ac655f47dc7d1edac6c6329ff4. Both remain read-only references. Separate JS8Modem project (historical repository initialization/license checkpoint; current BBS API pin below): https://github.com/cmolnar65/JS8Modem; main and develop at 61e81fb149101907fdf38ab2825cd06baa25bac1 after license correction. Dire Wolf architecture reference: https://github.com/wb2osz/direwolf. Weather https://github.com/f4iey/JS8Call-WX_Station. Microblog https://github.com/KD9YQK/ham-microblog. See docs/reference/js8.md.
+
+- PSK Reporter developer page https://pskreporter.info/pskdev. Saved summary PSK_Reporter_Developer_Reference.md in my Library. The authorized research covered that one public page. Verify live JS8 retrieval separately when directed. A receiver report is evidence it heard the configured sender and does not establish the return path or relay permission.
+
+- LinBPQ https://github.com/g8bpq/linbpq master last verified at 228047d76f410e13a564fb00787516f69b96ff44. Verify before relying on it. For IPGATEWAY start with IPCode.c. Prior scratch /workspace/scratch/dacf8cac2676/linbpq-reference and old config /workspace/scratch/653675204f66/upload/bpq32.cfg.
+
+- FlexNet overlay https://github.com/onionuser79/linbpq-flexnet main last reviewed at 39b58eae1664e092e13c9811bd8d4d9e2882e9c8. Design reference only. Preserve distinctions among IPv4 inside AX.25, outer AX/IP transport, NET/ROM, and native FlexNet transit.
+
+- JNOS 2.0k archive /workspace/scratch/631c898e7406/upload/jnos2.0k.tar.gz, previous extraction /workspace/scratch/dacf8cac2676/jnos-2.0k-reference/jnos/src/rsync/. If needed and absent, ask me to reattach it. Use newer 2.0r-rc2 source for N2NOV when available.
+
+- Wildcat notes in docs/Wildcat-3x-Gap-Analysis.md. WC30USER.TXT from WC30USER.ZIP is the preliminary November 4, 1991 v3.01 caller guide. Wildcat 4 Sysop Guide is the March 31, 1995 printing. Sources http://annex.retroarchive.org/cdrom/smsw-modmad-1/WILDCAT/index.html and https://archive.org/download/wildcat-4/Wildcat-4.pdf.
+
+- Preserve historical scratch copies /workspace/scratch/1fcc5965d306/cm-fido-bid-fix, /workspace/scratch/dacf8cac2676, and /workspace/scratch/8138172692a1. Verify source revisions before use. Never push to a reference repository.
+
+# Prompt 3 — Test checklist and next steps
+
+Carry the separate cumulative testing checklist into future handoffs. This document contains only outstanding work. Record Pass, Fail, or Blocked for each item, with dates, UTC log timestamps, build revision, worker invocation, and pickup IDs where relevant. Mark results as offline, production, or on-air. A local TX request, TX.START/TX.END, and a remote decode are separate observations. Use controlled stations and unique test bodies. Replace XX9XXX with the remote or test recipient callsign.
+
+The sysop tagged and released 0.5.5 on main. Confirm the actual deployed revision and each running worker separately when troubleshooting. Keep the production test record separate from offline results. Never infer installation or on-air success from a release or a local console preview.
+
+## Outstanding tests — pending, partial, blocked or deferred
+
+Open IDs from the companion checklist are \#2–5, \#8–9, \#20–23, \#26–27, \#31–45, \#48–49 and \#69–109. Preserve the original numbering and only the remaining steps. Use the companion checklist for the full procedures for \#75–109. The older summaries below provide context.
+
+## 73. Persistent JS8 message processing log
+
+PENDING live acceptance — With optional RF activity logging disabled, send a complete directed MSG and MSG TO: to KO4YAW from a controlled station; correlate assembled text, trace ID, parsing, guest or verified delivery, mailbox ID/BID, duplicate suppression and ACK disposition with actual Packet Personal Mail. Confirm incomplete and unrelated overheard messages do not produce stored message content. Send outgoing MSG and mailbox queries; correlate queued, rejected/deferred, submitted, possible TX and remote ACK events. Verify private daily JSONL files, 0640 permissions, UTC timestamps, default 30-day retention/overrides, restart persistence and no retroactive history. Verify log failure does not prevent normal mail processing. Do not infer RF delivery from API submission. Monitor: journalctl -u cm-fido-js8.service -f --utc; tail -F /var/lib/cm-fido-js8/message-log/port-7-js8-\*.jsonl. Decode each checksum envelope with jq -r ".record \| fromjson".
+
+## 74. Heartbeat mailbox message-ID offer
+
+PENDING live acceptance — On Port 7 with BBS HB replies and JS8 Mail enabled, matching identity and Conservative with AUTO off or confirmed BBS managed with AUTO on (#75), seed eligible unread mail for a controlled remote station. Verify reply CALL HEARTBEAT SNR -13 MSG ID \<id\> (actual SNR varies), matching oldest eligible unread ID, one modem submission, remote decode and persistent origin heartbeat-mail-offer / mail_id. Retrieve with KO4YAW QUERY MSG \<id\>; advertising alone must not consume or mark mail read. Repeat JS8-only, all, off, guest/expired guest, empty inbox, read/deleted, unrelated recipient and port mail disabled. Conservative with AUTO on, JS8Call managed or identity mismatch suppresses BBS mailbox offer; normal HB behavior remains. Confirm receive guard and heartbeat retries still work; API/TX events are not independent RF confirmation.
+
+## 69. Microblog milestone A — receive and storage
+
+PENDING live acceptance — Enable JS8 Bulletin Areas → Microblog Posts, then per-port Receive microblog posts into MICROBLOG and group @BLOG. Both default off; verify no automatic subscription, disabled area not silently re-enabled, Listen only reception, and master/port off, invalid group and unrelated destinations. Receive complete POST TIMECODE TEXT and POST AUTHOR TIMECODE TEXT to group/local, including relay provenance, ten-character A–J timecode, original UTC timestamp, \<=5 minutes future skew, printable ASCII \<=1,024 bytes. Reject incomplete, POST?, missing-frame marker, malformed, self and conflicting copies. Verify stable author/time BID across ports/bands and duplicate suppression, original author/transmitter/destination/date, port/band/frequency headers, ordinary bulletin visibility and no Packet forwarding entry.
+
+## 70. Microblog milestone B — local publish and reader
+
+PENDING live acceptance — On web bulletin compose, Packet BBS and JS8 Console, approved verified WordPress-linked sender publishes BLOG POST MESSAGE; reject unverified/unauthorized and 121-character, multiline or missing-frame-marker content. Verify 1–120 printable ASCII uppercase, original author/time and local provenance; ordinary bulletin composition unchanged. Verify BLOG, BLOG NEW, BLOG BY CALLSIGN, BLOG READ ID (area number, marks read), BLOG HELP and latest 30, existing web and terminal bulletin unread tracking. Read without RF permission. Local save survives disabled/unavailable/ambiguous/busy TX queue. No new schema or forwarding.
+
+## 71. Microblog milestone B — announcements, queries and interoperability
+
+PENDING live acceptance — Opt in independently to port announcements, directed replies, group replies and named-author sharing (all default OFF). Verify configured @BLOG POST TIMECODE TEXT on local station announcement; BLOG QUERY, BLOG QUERY CALLSIGN, BLOG QUERY TARGET AUTHOR send POST? through authorized modem queue. Test actual second ham-microblog station in both directions: bare query returns latest local post, named query returns latest requested stored author if allowed, directed replies preserve author and original time; absent or over-length post yields no reply. Group replies wait random 1–3 slots, at most one queued per 120 seconds per port, and do not block ordinary queries. Master/port opt-out, Listen only, Conservative with AUTO on for replies, invalid identity/endpoint, queue and directed receive protection prevent unauthorized/stale TX. Record remote decode independently; no automatic catch-up, RF ACK or third-party rebroadcast with redistribution off.
+
+## 72. Microblog milestone B — sysop controls and final acceptance
+
+PENDING live acceptance — Test BLOG STATUS, BLOG QUEUE, BLOG ANNOUNCE ID, BLOG HOLD and BLOG RESUME on selected port. Ordinary users denied sysop commands; queue only shows pending shared command (worker may already have claimed it). ANNOUNCE retries a locally authored station post under normal TX permissions; leave redistribution off for this test. Hold persists, blocks automatic replies/announcements before modem submission, does not stop ordinary operator commands or recall already-submitted TX. Resume and verify settings, HELP, web manual and two-page console command reference. Native PHP fixtures, live WordPress/MariaDB and controlled RF acceptance remain to be completed.
+
+## 48. JS8 outbound heartbeat console visibility
+
+REMAINING — Use connected Port 7 with authorized transmit configuration, native HB/HBACK off and a cooperating remote station. Test manual HB in JS8 CONSOLE 7, JS8 HB 7, web Send Heartbeat, and recurring HB. Verify remaining request variants, UTC timestamps, matching API response, possible TX.START/TX.END/PTT or frame observations in MON/Console; distinguish each from remote RF decode and archive data. Verify failed/unavailable/Listen only requests, busy/PTT and cooldown skips do not falsely show a transmission. Verify no duplicate requests and no effect on outgoing station messages.
+
+## 49. Stable chat identity migration and credential safety
+
+PENDING — Back up a disposable existing installation while its original WP salts are still present. Make known WP and BPQ chat profiles, presence and recent message references; load upgrade and confirm identities remain distinct, names/QTH and messages retain IDs. Rotate salts on the disposable site only, sign in again, confirm profiles remain reachable, new actors use stable IDs and the migration is idempotent; invalid DB read must not publish an incomplete migration. Back up cm_fido_chat_identities_v1. Existing BPQ, ISP and Winlink credentials remain salt-dependent: preserve original keys or plan credential re-entry; do not rotate production salts as part of this test.
+
+## 2. Receive in Listen only
+
+Enable JS8 Mail and RF Pickup. Leave Listen only on and ACK Stored JS8 Mail off. From the second station send KO4YAW MSG TO:XX9XXX TEST 02, using the verified test recipient in place of XX9XXX.
+
+Pass when One copy reaches the recipient’s Personal Messages in the browser and terminal. The sender, body, and JS8 source are correct. KO4YAW stays silent. Decoded RF text appears in MON 7, the JS8 Console, and web station activity.
+
+## 3. Direct mail and destination filtering
+
+Send KO4YAW MSG TEST 03, then let Port 7 overhear a message addressed directly to a different station.
+
+**Pass when** The first reaches the verified KO4YAW account. The overheard message creates no BBS inbox entry.
+
+## 4. ACK ownership and deduplication
+
+Confirm stock JS8Call is silent during a deposit with the BBS ACK off. When testing an RF reply mode, clear Listen only, enable ACK Stored JS8 Mail, and send a fresh deposit. Replay the same captured decode offline. Send the same text again as a fresh RF transmission.
+
+**Pass when** One BBS ACK follows durable storage when the reply mode permits it. A replay produces one row and no second ACK. A fresh transmission can create a new row. With AUTO on, use confirmed BBS managed ownership and test \#75. Record any missing prerequisites or remote evidence as blocked.
+
+## 5. Verified RF pickup
+
+Use two unread JS8 messages. From the owner’s station send KO4YAW QUERY MSGS, then KO4YAW QUERY MSG \<id\>. Read one message through the browser or terminal and query again.
+
+**Pass when** The listing gives the first ID and remaining count. Retrieval gives the body and next ID. RF pickup leaves unread state intact. Reading in the BBS changes the RF unread listing. With AUTO on, follow \#75 and record any missing prerequisites.
+
+## 8. Guest pickup and verification
+
+Deposit mail for an unverified callsign you control. List and retrieve it over RF, record the ID, verify the account, then look up the same ID. Send a new deposit.
+
+**Pass when** Before verification the guest can retrieve the message in a reply-capable setup. After verification one copy appears in Personal Messages with the same pickup ID. New deposits go directly to that inbox.
+
+## 9. Restart recovery and regressions
+
+PARTIAL — exactly-one restart batch/invocation evidence for version-changing upgrade and failed-install production tests remain pending.
+
+For the optional systemd watcher, exercise a version-changing upgrade and a failed install in production only when authorized. Confirm worker invocation IDs and preserve stored mail and existing activity.
+
+**Acceptance: a successful upgrade triggers exactly one restart batch of running workers; a failed install triggers none. Verify mail, station queries and map behavior after the upgrade.**
+
+### 20. JS8Net audio capture
+
+BLOCKED — December 18, 2026, 08:46:14 MST. JS8Net logged “miniaudio: failed to init capture device” and “Failed to start audio input.” Two PCM2906C devices share the same name. The default capture source was verified as the physical HF input at USB path 05:00.4-1.3 (card 4 at test time). Capture remained unresolved and testing was paused. Sysop now reports JS8Net running at http://192.168.2.200:18081/; fresh JS8Net HF decode not yet reported.
+
+The waterfall receives HF audio and JS8Net produces a fresh decode.
+
+### 21. JS8Net Listen only and MON 8
+
+PENDING — Port 8 configured for JS8Net and Port 7 disabled per sysop. JS8Net web server running; fresh decode and installed/running revision acceptance still needed.
+
+Expected: Last decode UTC advances; MON 8 and JS8 CONSOLE 8 show decoded text, SNR, offset, mode, and assembled observations. No unattended RF or authoritative message storage.
+
+### 22. Automatic SSH tunnel service
+
+DEFERRED — Use the manual tunnel for initial testing. After audio capture and MON 8 pass, configure a systemd service on the BBS host and verify startup at boot and automatic reconnection after a drop before production use.
+
+The tunnel starts at boot and reconnects after a dropped SSH connection without manual intervention.
+
+Historical: Stock JS8Call Port 7 is back in use. Earlier testing showed text-withheld entries with JS8 Mail enabled. Develop commit 54f05f6 removes incoming RF text masking from MON, the JS8 Console, and web Received Map station activity. Repeat the Listen only test after installing this build.
+
+JS8Net resumed. Receive backend landed originally at 887f64e. 652cf6a4 adds decoded monitoring and shared passive integration. Original stock JS8Call test results remain at reported builds.
+
+## 23. JS8 Console outbound commands — remaining commands
+
+Record the deployed revision containing the console changes from 63d5ea6. At the Node, enter JS8 CONSOLE 7, then HELP. Use stock JS8Call on Port 7, a verified operator whose approved callsign matches KO4YAW, and a transmit-enabled card for the positive tests. Use authorized, cooperating stations on the same dial frequency and submode.
+
+XX9XXX is a placeholder for the remote station, including the first relay hop. Replace every occurrence with the actual callsign for that test. For MSG TO: and relay, the second XX9XXX stands for a different controlled callsign. Use fresh test bodies or record each test’s UTC time to distinguish repeated runs. Use both \> separators in the native relay test. Enable outbound relay and directed text for the controlled path.
+
+For each accepted numbered request, record the queued ID and use TRACK ID. With DEBUG OFF expect submission, observed start and completion feedback. DEBUG ON adds TX/PTT details. See \#85. Record the remote decode separately. Mark the case passed only when the remote observation matches the row. Queueing and PTT alone do not establish delivery. Allow each transmission to finish before starting another.
+
+For mailbox tests, have the remote sysop enable the relevant storage or reply behavior. Seed a message for KO4YAW before testing QUERY MSGS. Replace 123 with an ID the remote station actually lists for KO4YAW. For AGN?, have the remote station send a known message immediately beforehand. When a command asks a question or requests a relay, arrange for the remote station to respond so the response can be tested.
+
+Repeat one directed command with Listen only enabled. With Listen only cleared, repeat under a verified account whose callsign differs from KO4YAW, with cross-callsign transmissions disabled or that account blocked by WordPress user ID or callsign. Both should be rejected with a clear port or authorization error and produce no new TX request. Restore the prior settings. Test eligible cross-callsign transmissions separately under \#81. EXIT should return to the Node and restore the prior monitor.
+
+<table>
+<colgroup>
+<col style="width: 35%" />
+<col style="width: 49%" />
+<col style="width: 14%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Command and exact test input</th>
+<th>Expected remote result</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td><p><strong>QUERY MSGS</strong></p>
+<p>XX9XXX QUERY MSGS</p></td>
+<td>The remote station decodes the listing request and replies with a message ID or count for KO4YAW. Record the ID it reports.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td><p><strong>QUERY MSG</strong></p>
+<p>XX9XXX QUERY MSG 123</p></td>
+<td>The remote station decodes the request for the selected ID and sends the seeded message body. Verify it in the BBS receive display.</td>
+<td>Pending</td>
+</tr>
+<tr class="odd">
+<td><p><strong>Relay</strong></p>
+<p>XX9XXX&gt;XX9XXX&gt;BBS RELAY TEST 23F</p></td>
+<td>The first station sees the relay request and the intended destination. When the first station relays it, the second receives the test body. Record both decodes.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td><p><strong>AGN?</strong></p>
+<p>XX9XXX AGN?</p></td>
+<td>The remote station decodes the repeat request. With automatic reply support or an operator response, the previous known transmission is repeated.</td>
+<td>Pending</td>
+</tr>
+<tr class="odd">
+<td><p><strong>QSL?</strong></p>
+<p>XX9XXX QSL?</p></td>
+<td>The remote station decodes the acknowledgment request. If the operator responds, the reply appears in the BBS receive display.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td><p><strong>QSL</strong></p>
+<p>XX9XXX QSL</p></td>
+<td>The remote station decodes QSL as a directed acknowledgment.</td>
+<td>Pending</td>
+</tr>
+<tr class="odd">
+<td><p><strong>YES</strong></p>
+<p>XX9XXX YES</p></td>
+<td>The remote station decodes YES as a directed confirmation.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td><p><strong>NO</strong></p>
+<p>XX9XXX NO</p></td>
+<td>The remote station decodes NO as a directed negative response.</td>
+<td>Pending</td>
+</tr>
+<tr class="odd">
+<td><p><strong>HW CPY?</strong></p>
+<p>XX9XXX HW CPY?</p></td>
+<td>The remote station decodes the copy question. Record the operator’s reply if sent.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td><p><strong>RR</strong></p>
+<p>XX9XXX RR</p></td>
+<td>The remote station decodes RR as a directed receipt confirmation.</td>
+<td>Pending</td>
+</tr>
+<tr class="odd">
+<td><p><strong>FB</strong></p>
+<p>XX9XXX FB</p></td>
+<td>The remote station decodes FB as a directed reply.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td><p><strong>73</strong></p>
+<p>XX9XXX 73</p></td>
+<td>The remote station decodes 73 as a directed sign-off.</td>
+<td>Pending</td>
+</tr>
+<tr class="odd">
+<td><p><strong>SK</strong></p>
+<p>XX9XXX SK</p></td>
+<td>The remote station decodes SK as a directed end-of-contact message.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td><p><strong>DIT DIT</strong></p>
+<p>XX9XXX DIT DIT</p></td>
+<td>The remote station decodes DIT DIT as a directed sign-off.</td>
+<td>Pending</td>
+</tr>
+</tbody>
+</table>
+
+## 26. JS8 bulletin commands and Packet Report counters
+
+Pending live verification. Confirm the running JS8 build matches the installed build on Worker Status. Open JS8 CONSOLE 7 to observe Port 7. Send the directed commands below from a cooperating remote JS8Call station. XX9XXX is a placeholder for that station’s callsign; KO4YAW is the BBS callsign.
+
+Successful replies produce a local line in the form “HH:MM:SS JS8 7 TX requested (query) XX9XXX …” (UTC). The example output below shows the text after the timestamp and port. Watch for TX.START and TX.END or PTT transitions, and separately confirm that the remote station decoded the reply.
+
+In Anything Goes BBS → JS8 Bulletin Areas, select the existing WX test area (or replace WX in the commands with an opted-in test area). Use a recent set of at least four eligible test bulletins including short and long examples. The IDs below are example global bulletin IDs. Substitute the IDs returned by your own listing; use the last listed ID for BEFORE. Use a long test article with two distinct nonblank opening lines.
+
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 60%" />
+<col style="width: 14%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Send exactly</th>
+<th>Expected local console output and checks</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>KO4YAW BULL AREAS?</td>
+<td>TX requested (query) XX9XXX BULL AREAS WX<br />
+Only enabled, opted-in tags appear. A long area list ends in MORE and preserves whole tags.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td>KO4YAW BULL?</td>
+<td>TX requested (query) XX9XXX BULL 124 STORM UPDATE / 121 NET TIME / 119 CLUB NEWS / MORE<br />
+Up to three newest eligible bulletins across opted-in areas.</td>
+<td>Pending</td>
+</tr>
+<tr class="odd">
+<td>KO4YAW BULL WX?</td>
+<td>TX requested (query) XX9XXX BULL 124 STORM UPDATE / 123 WIND ADVISORY / 122 ROAD CONDITIONS / MORE<br />
+Up to three newest eligible bulletins from WX only.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td>KO4YAW BULL 124?</td>
+<td>TX requested (query) XX9XXX BULL 124 STORM UPDATE / SHORT TEST BODY<br />
+Repeat with the long article ID. Example: TX requested (query) XX9XXX BULL 124 FIRST LINE / SECOND LINE / HTTPS://CMOLNAR.COM/B/124.</td>
+<td>Pending</td>
+</tr>
+<tr class="odd">
+<td>KO4YAW BULL BEFORE 119?</td>
+<td>TX requested (query) XX9XXX BULL 118 OLDER SUBJECT<br />
+Only entries older than the selected global ID appear.</td>
+<td>Pending</td>
+</tr>
+<tr class="even">
+<td>KO4YAW BULL WX BEFORE 122?</td>
+<td>TX requested (query) XX9XXX BULL 120 OLDER WX SUBJECT<br />
+Only older WX entries appear.</td>
+<td>Pending</td>
+</tr>
+</tbody>
+</table>
+
+In Packet Report → Bulletins by area, record the JS8 requests baseline for WX on the site-local report date. Run only the area, listing, and BEFORE commands and refresh. The baseline should stay the same. Request one eligible WX article by ID and refresh. The WX count and column total should each increase by 1; other area counts should remain unchanged. If you also request a second eligible article, expect a second increment.
+
+Count the RF reply text starting with the receiving callsign. Expect at most 160 characters, up to three articles per listing, and a preview from each of the first two nonblank body lines plus the short link for a long article. Check the link while signed in and signed out. Signed-in users should reach the regular article. Signed-out users should be sent to WordPress login. An enabled web area remains accessible through its short link when its JS8 checkbox is off.
+
+With at least one other JS8 area still enabled, request an ID from an area with JS8 off. Expect TX requested (query) XX9XXX BULL NOT AVAILABLE and no count increase for the excluded area. With all JS8 areas off, expect no bulletin reply. With Listen only enabled, expect no outbound response.
+
+## 27. JS8 weather command and Packet Report counters
+
+Pending live verification. Confirm the running JS8 build matches the installed build on Worker Status. Open JS8 CONSOLE 7 to observe Port 7. Send the directed commands below from a cooperating remote JS8Call station. XX9XXX is a placeholder for that station’s callsign; KO4YAW is the BBS callsign.
+
+On the saved JS8Call Port 7 card, enable Reply to directed WX? requests and save the port. Verify the shared Weather text file is /opt/cm-fido/weather/current.txt and the optional report location is AURORA CO. Use a fresh observation. The example below illustrates the known sample and timestamp; expect the actual file’s current values in a live run.
+
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 60%" />
+<col style="width: 14%" />
+</colgroup>
+<thead>
+<tr class="header">
+<th>Send exactly</th>
+<th>Expected local console output and checks</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>KO4YAW WX?</td>
+<td>TX requested (query) XX9XXX WX AURORA CO OBS 19/0144Z 46F WIND WNW 2G4 MPH RH 40% 1016.0 HPA RAIN 1H N/A TODAY 0.00 IN SOLAR 0 W/M2<br />
+Verify the UTC time matches the file header. Zero values stay visible. N/A means the field was absent.</td>
+<td>Pending</td>
+</tr>
+</tbody>
+</table>
+
+In Packet Report → JS8 weather requests, record Requests on date and Total requests before the test. After one eligible directed WX? request, refresh. The count for the current WordPress site-local report date and the total should both increase by 1. The bulletin counts should stay the same.
+
+In a controlled stale-file test, with WX replies enabled and Listen only off, send KO4YAW WX? once. Expect the directed RX decode and no TX request for a weather reply. The date and total counts still increase by 1 because they count eligible requests, even when no reply can be sent. With WX replies disabled or Listen only enabled, expect no reply and no count increase.
+
+## 31. Band changes and legacy snapshots
+
+PENDING live: confirm the Port 7 switch from 14.078 MHz to 7.078 MHz, then back. On the new build, verify both observations remain in the 24-hour map window. Earlier ALL.TXT shows first 40m entry 22:10:05 UTC, heartbeat TX 22:10:15 UTC and KD0MQO response 22:10:30 UTC on December 19; that was pre-change radio evidence, not a map pass.
+
+## 32. Map colors, shared grid popups and band filters
+
+PENDING full browser: select 20m, 40m and both; confirm local pins, station cards and Who Heard Us all respect selections and a shared grid pin popup lists all visible observations. Enable the orange overlay; confirm filtered orange reports and gridless reports in the list only. Turn it off without affecting RF pins. Reload and verify choices persist.
+
+## 33. Current radio bands only
+
+PENDING live/browser: enable Current radio bands only; switch the actual radio from 20m to 40m, wait up to 45 seconds for polling and web refresh, and confirm both layers change without losing history. Test multiple ports with distinct bands, Listen only, disconnect/reconnect, and no known active bands. Verify no RIG.SET_FREQ is sent.
+
+## 34. WHOHEARD, HEARD and ROUTE terminal commands
+
+PENDING production terminal: run JS8 WHOHEARD, JS8 WHOHEARD 20M and JS8 WHOHEARD 40M at Node; repeat without JS8 inside JS8 CONSOLE 7. Test JS8 HEARD XX9XXX 20M and JS8 ROUTE XX9XXX 40M (remote placeholder). Compare web list, check unknown data, invalid band and no new RF transmission.
+
+## 35. PSK Reporter cache and multiband history
+
+PENDING live: confirm the cache supplies both bands while propagation changes and that band selections and terminal commands make no new PSK Reporter fetch. Retain orange layer distinction.
+
+## 36. Frequency mismatch warnings
+
+PENDING full browser: open Send Query and Send Message against a 20m station with selected port on 40m; cancel and verify no queue/TX. Repeat with matching band and controlled remote only when authorized. The feature never retunes the radio.
+
+## 37. Regression and Plugin Check
+
+Open scope includes the DOM/Leaflet browser fixture, production verification and live RF. Chromium was previously unavailable. The sysop handles production and Plugin Check. Do not run broader tests without explicit direction.
+
+## 38. JS8 station distance
+
+PENDING live/browser: confirm KO4YAW grid DM79oq75 to EM52 is about 1,009 mi / 1,624 km; Distance appears between Port and Local SNR; all other fields and actions remain. Check both map popup types, band selection, refresh and narrow/mobile layout. Missing/invalid grid suppresses distance; gridless reports retain prior behavior. Real DOM/Leaflet fixture updated but Chromium executable unavailable. See the companion checklist for subsequent production results.
+
+## 39. Radio archive settings and scope
+
+PENDING — Additional isolation and disabled-file checks not separately confirmed.
+
+## 40. Receive archive and privacy
+
+PENDING — Additional unidentified/group-frame and Listen-only cases not separately confirmed.
+
+## 41. Outbound archive states
+
+PENDING — Individual skip/failure and modem-originated TX cases not separately confirmed.
+
+## 42. Frequency and station events
+
+PENDING — Additional reconnect, worker lifecycle, midnight and JS8Net cases not separately confirmed. API observations are not proof of physical station operation.
+
+## 43. Private sysop archive viewer
+
+PENDING — Additional paging, access control, time-zone and narrow-display browser checks not separately confirmed.
+
+## 44. CSV and printable logbook
+
+PENDING — Additional long-text and page-orientation checks not separately confirmed.
+
+## 45. Retention, storage and integrity
+
+PENDING — Supplemental host checks (permissions, backups, usage, retention boundaries and graceful restart) not separately confirmed. Checksum detects damaged records, not tampering or deleted files.
+
+## External-service migration history
+
+An earlier upgrade showed a policy-save warning even though cm_fido_external_service_defaults_v1 contained legacy. The reconciliation fix at 09a4648 is included in 0.5.5. Preserve existing choices. If the warning recurs, capture the installed revision and readback evidence before investigating. Do not reset the option or flush production caches.
+
+## JS8 heartbeat, radio controls and thin RF backend — follow-up
+
+Separate busy/PTT and recent-TX cooldown skip logs and BBS-owned deferred HB retry are implemented: five-second retry, up to 300 seconds, retaining the due time through temporary busy/cooldown/preflight failure or disconnect; 30-second cooldown after BBS transmit submission. First scheduled HB is due after one interval; manual off-cycle HB preserves the schedule unless already due. No catch-up bursts or automatic second send after an attempted submission; pending state is in memory and resets on worker restart. Port disable, endpoint change, Listen only or invalid configuration cancels pending requests. See \#48 for the remaining heartbeat monitor check.
+
+A sysop transmit hold persists across restarts. HALT, TUNE or an uncertain frequency or speed change can set it. Use RIG STATUS to check it. Only an authorized operator should issue RIG RESUME after confirming the rig is idle and correctly configured. Preserve BBS-owned heartbeats and responses. TXQUEUE RESUME does not clear a rig hold.
+
+Relay reference clarification: native JS8Call multi-station relay uses RELAYCALL\>DESTCALL\>MESSAGE (see https://js8call.com/downloads/JS8Call_User_Guide.pdf). Item 23 remains pending for on-air relay. Record both remote decodes and the path in TRACK where available. Do not assume end-to-end delivery.
+
+## Local JS8 pickup — implemented in 4e408cd
+
+A verified station operator can enter MSG TO:XX9XXX MESSAGE or MSG TO: XX9XXX MESSAGE in the JS8 Console. A leading remote callsign still requests remote storage by RF. In Personal Mail, approved senders with Permit Email can enter XX9XXX@JS8 or select Store for JS8 Pickup. The suffix checks the box. Clearing the box removes the suffix. Leave Home BBS blank. Web deposits use the lowest numbered enabled JS8 Mail port for logging and guest limits.
+
+## JS8 mailbox isolation and pending verification
+
+Both paths store one uppercase line of up to 160 JS8 characters in the existing mailbox and return its ID. No immediate RF, ACK job, Packet outbox entry or fallback to Packet is allowed. Verify guest locking on MariaDB, shared private log permissions and IDs, checkbox behavior, verified and guest pickup, JS8-only/all/off preferences, heartbeat offers and QUERY MSGS / QUERY MSG ID. Confirm advertising leaves mail unread and later forwarding scans skip deposits even with a valid Packet route. Check ordinary Packet routing separately.
+
+## JS8 Received Map — implemented in bc53101
+
+Heard within defaults to 24 hours and offers 30 minutes or 1, 2, 6, 12 or 24 hours. It combines with band filters for local pins, station cards, activity, Who heard us? and orange PSK Reporter pins. Scheduled fetches accumulate up to 4,096 map records over 24 hours. Longer windows fill gradually. Terminal WHOHEARD and route evidence retain the one-hour limit. Verify all windows in a live browser and confirm the time choice and collapsible Heard Groups state persist across automatic refresh and reload.
+
+## Private JS8 Console replies in 0.5.5 • be6f68ce
+
+Sysops can address the configured base callsign on Port 7, including in Listen only. KO4YAW BULLS? is a local alias for BULL?. The console displays \[LOCAL KO4YAW\] and uses the RF reply format without queueing TX. Station data comes from read-only modem polls. Mail lookup uses the verified operator. No SNR is invented and prefixed MSG commands do not store mail. Verify on the installed build that local queries stay private, ordinary callers are denied, no RF request counters increase and remote commands retain their checks.
+
+## Other deferred development (not release blockers unless explicitly scoped)
+
+Use docs/development/TODO.md as the authoritative separate development backlog and docs/deferred-roadmap.md for background. Completed \#7/#7D/#7E BBS integration entries removed from TODO.md at sysop request. Phase 7 BBS adapter implemented within API v1 limits; remaining production and on-air acceptance belongs to \#112, not a development item. Unsupported API v1 functions remain documented limitations, not newly authorized development. Outstanding numbered development: \#8 further JS8Net verified receive, TX, unattended services, radio controls and SSH tunnel/headless work paused; preserve current passive integration; \#9 NET/ROM over physical KISS; \#13 shared HF transmitter coordination between Dire Wolf and VARA (on hold); \#14 dynamic AX.25 ARP, \#15 connected-mode IPv4, \#16 IPv4 prefix routing, \#17 AMPRNet 44ENCAP and \#18 SNMP; \#19 native JNOS Convers worker, \#20 channel mapping, \#21 user management, \#22 messaging and \#23 BPQ Chat bridge; \#24 reverse RMS Relay SYNC and \#25 native Winlink Hybrid/MPS. Discuss scope before implementing.
+
+Previously deferred expanded scope for \#31, \#32, \#35, \#36, \#38, \#40, \#41 and \#42 was authorized. See the final checkpoint for the implementations, dependencies, limits and remaining acceptance tests.
+
+## JS8 Console transmission feedback and TRACK • 202344b7
+
+Implemented on develop after release 0.5.5. Test \#85 is open. The JS8 and Telnet workers both need the updated code. Verify each running build after an authorized deployment. No schema change or new port setting is required. Earlier requests cannot recover missing start and end times.
+
+Live Console • A numbered send in the current Console shows submission, observed TX start, completion and elapsed time even with DEBUG OFF. DEBUG ON adds raw frames and PTT changes. Live lines use the Console clock. OUTBOX lists recent requests. TRACK ID shows the caller’s UTC history on the same port after reconnecting.
+
+Interpretation • SUBMITTED records an API write. TRANSMITTING and TX COMPLETED use observed TX.START and TX.END. JS8Call provides no transaction ID for these events. Count elapsed time across frame gaps. Without a matched start and end, do not infer completion.
+
+Delivery • Individual MSG deposits have at least 60 seconds after observed completion for an ACK. Active frames keep long sends under observation. DELIVERY UNCONFIRMED can follow TX COMPLETED. Review TRACK before resending. No automatic retry follows a write attempt.
+
+ACK RECEIVED • POSSIBLE_ACK is a tentative direct match. RELAY_ACK covers only the first hop. DESTINATION_ACK follows the recorded reverse path. Preserve the distinction between modem activity, remote decode, mailbox storage and reading.
+
+Field example before this change • Port 7 request \#1981168 showed TX.START at 04:43:16 UTC and TX.END at 04:45:28 UTC on December 22, 2026. The interval was 2m 12s. The supplied log showed no matching ACK. This explains the change and does not establish delivery or acceptance of the new build.
+
+Offline validation • 40 focused checks passed, including the 132-second replay, a 260-second send, ACK matching, timeout, cancellation and caller isolation. Five PHP files passed syntax checks. Deployment and live verification remain unconfirmed.
+
+## QWK and offline mail • 1f5299e2
+
+Application commit 1f5299e2c321fd773d75ffe218dea11b30d3abe6 implements TODO items 40–42 in the scope below. No version bump, schema migration, new runtime dependency, build, deployment, worker restart or live hub contact occurred. The latest released version is still 0.5.5. Verify installed plugin and running Telnet worker separately after an authorized deployment.
+
+\#40 Terminal REP upload — QWK UPLOAD or QWK UPLOAD YMODEM receives one .REP archive up to 4 MiB over binary Telnet with both directions negotiated. A verified caller and PHP ZIP are required. The receiver validates block CRC, sequence, declared length and final empty YMODEM batch header; cancellation, timeout or incomplete transfer must not import. It uses the existing shared REP importer, permission checks, moderation, per-reply outcomes and retry receipts. QWK WEB remains the alternative for SSH/browser and other terminals; The later expansion adds ZMODEM uploads; see current expanded-scope checkpoint. See test \#86.
+
+\#41 Private QWK mail — QWK PRIVATE \[ON\|OFF\] and the browser Offline Mail controls enable or disable inclusion for an eligible verified WordPress-linked caller with an approved Packet profile. Default OFF. Conference 0 carries only the owner's unread, undeleted Packet Personal Mail; confirming transfer marks the included records read. Retained private packets require current authorization and message visibility. Toggling inclusion discards an unconfirmed staged packet. Private REP replies require the owned parent reference and derive the recipient from the original Packet sender, never the archive header; existing Permit Email and mail routing apply. Later expanded private REP supports new messages and ISP/JS8 pickup replies; the final follow-up adds inbound FidoNet NetMail export and referenced FTN replies, described in the final checkpoint. Keep private archives and database backups confidential. See test \#87.
+
+\#42 QWKnet — Initial compatibility target is Synchronet as explicitly authorized. Reference repository https://github.com/SynchronetBBS/sbbs at f051f1ff238eb35f7ae5221e58bf482a5b62d3a8, read-only. Relevant files exec/qnet-http.js, src/sbbs3/pack_qwk.cpp, pack_rep.cpp, un_qwk.cpp, msgtoqwk.cpp and qwk.h. The implementation is a node that connects to an existing hub, not a hub-server endpoint. Sysop configures CM_FIDO_QWKNET_HUBS privately in wp-config.php with hub ID, node ID/password, HTTPS qwk.ssjs URL, UTC starting date and remote conference-to-local enabled echomail area mappings. Each mapped area must have no FTN uplink; no shared area across hubs. Use classic CP437 ZIP, @MSGID and @VIA, and disable UTF-8/QWKE, voting, files and private federation mail at the hub.
+
+Sysop-only Anything Goes BBS → QWKnet → Poll now was the only network trigger at this historical checkpoint; optional automatic polling was subsequently implemented. Outbound published local posts at or after the configured UTC start time form a retained bounded REP with stable @MSGID values. HTTP 200 accepts REP; local receipts record exact message IDs. The accepted marker supports receipt recovery without another upload. If the result is uncertain, check the hub before manually retrying the retained archive. GET returns a QWK or HTTP 204. Validate mapped public records, import with duplicate and route-loop suppression, and acknowledge the received byte count only after successful import; HTTP 204 confirms the acknowledgment. Unknown, private, voting or missing-ID records prevent acknowledgment. Inbound posts use receipt time, do not forward to FidoNet and are not exported back to the hub. See test \#88.
+
+Testing evidence — The two targeted PHP fixtures test_script/qwk_codec_probe.php and test_script/qwk_terminal_upload_probe.php subsequently passed on the sysop’s offline checkout. Remaining isolated HTTP/mock cases, production Telnet/browser/WordPress and MariaDB acceptance, and controlled Synchronet interoperability remain pending. Do not claim confirmed interoperability. Use docs/Terminal-User-Guide.md, docs/Web-Sysop-Guide.md, docs/Features-and-Functionality.md, docs/INSTALL.md, docs/Upgrade-from-Fido-Packet.md and docs/deferred-roadmap.md for current usage; help screens were updated.
+
+Remaining QWK scope at this historical checkpoint was subsequently authorized. The expanded checkpoint below describes FTN inbox/reply support, hub service, private mail, file/voting exchange and UTF-8/QWKE; live interoperability remains outstanding.
+
+**Caller file system • 746aa2ef**
+
+Application commit 746aa2ef6650189797e891a766d420910e9230be implements TODO items 36–39 within the following scope. Version 0.5.5 remains the latest release; no schema migration, runtime dependency addition, ZIP build, deployment or worker restart occurred.
+
+\#36 Terminal uploads — FILES → AREAS → UPLOAD \<area-id\> \<description\>. Verified callers and upload-enabled area required, binary Telnet in both directions. Send one file using YMODEM (ZMODEM receive subsequently added); configurable catalog maximum and safe basename enforced. Completed stream becomes a private pending submission through the existing moderation queue; web submission and review remain available. Cancelled, incomplete, oversized and unauthorized uploads must not publish. See test \#89.
+
+\#37 Batch downloads — MARK \<ids\>, UNMARK \<ids\>, BATCH LIST, BATCH CLEAR, BATCH \[YMODEM\|ZMODEM\] (default caller preference). Select up to 20 published downloadable files across areas within FILES. Reject duplicate portable names; verify access per file. One protocol session, per-file receipts at the receiver's confirmation; confirmed files leave selection and remaining files stay selected after cancellation. GET still supports single-file transfer; browser downloads remain single-file. See \#90.
+
+\#38 Archive browsing — BROWSE \<id\> \[page\], or Browse ZIP in the web Files catalog. PHP ZIP metadata at this historical checkpoint; later bounded TAR browsing added, no extraction; published, list-enabled and downloadable ZIP only, maximum archive size 100 MiB and maximum 100,000 entries. Member names and original sizes, paged. No download receipt for browsing. See \#91.
+
+\#39 New-files scan — NEW uses a shared per-caller previous Files visit and UTC publication-date window; NEW YYYY-MM-DD retains site-time-zone explicit filter. First scan includes historical published files. Terminal window is fixed at FILES entry; browser uses a signed 30-minute visit cookie so paging and refresh do not advance it. Inclusive boundary seconds can repeat. Options store visit markers without schema changes; pending/rejected files are excluded. See \#92.
+
+Targeted fixtures added to test_script/qwk_terminal_upload_probe.php and test_script/terminal_download_probe.php. Both fixtures subsequently passed on the sysop’s offline checkout; the local/installed catalog, terminal transfer, archive browsing and previous-visit acceptance cases remain pending. No RF, live transfers or live hub contact. After authorized deployment verify installed plugin revision and Telnet worker separately; this work does not itself install or restart it. Later ZMODEM and expanded archive browsing are implemented and targeted offline fixtures passed; installed and additional-format acceptance remains open. All remaining development items are maintained in TODO.md independently of tests.
+
+**FidoNet file echoes • 8714321c**
+
+Application commit 8714321cac4cdfdc068c45ef3e7d82b0c6e550fa implements TODO items 30–35 within the scope below. Latest released version remains 0.5.5; the next version is unassigned. No version bump, package build, deployment, live connection or worker restart occurred. Updated PHP code requires the BinkP worker (and Telnet worker for Files help); distinguish source, installed plugin and running worker versions.
+
+Schema upgrade — Existing file schema 4 becomes 5. After authorized installation open WordPress File Settings as administrator to apply/verify the schema: retained incoming TIC metadata, replacement and transit state, pending fan-out/retry fields, delivery kind on the existing hatch queue, subscriptions and FileFix request receipts. Existing storage, feeds, file IDs, review decisions, manual hatch queues and transport receipts remain. No new dependency. New downstream routes, FileFix and transit areas are not enabled automatically. Retain private file storage and back up database; do not reset old options or bypass the upgrade.
+
+\#30–31 Downstream forwarding and distribution — Configure enabled authenticated peers in File Settings → BinkP file echoes — inbound feeds and downstream distribution. Downstream permitted mappings are TAG local-area-ID, one per line, initially subscribed. Independent inbound mappings/auto-create and ZIP prefix policy remain. Ordinary received files require approval before fan-out; rejection does not forward. Transit-only validated non-Replaces pairs are accepted without ordinary review. Queue delivery on normal authenticated BinkP poll/session; acceptance itself does not initiate a connection. Origin, prior Path and Seenby preserved; append local Path and ingress/local/destination Seenby; hop-specific From, To and TIC password. Reject return paths to Origin/From/ingress/Path/Seenby. Individual payload and TIC acknowledgments, retry and idle cancellation are retained. Unsubscribing/removing mapping blocks new claims; in-flight sessions may complete. Restoring subscription allows outstanding queued delivery; new mappings do not replay old files automatically. See tests \#93–94.
+
+\#32 FileFix — Enable the inbound service for the configured BinkP peer; save a separate printable FileFix password. FTN recipient mapping Sysop must designate a WordPress administrator for responses. Direct private netmail to FileFix at local AKA with password as subject, one command per line. Require authenticated configured peer, exact packet source/origin and local destination; deny unauthenticated/forwarded or invalid-password requests silently, never put password-bearing requests into ordinary mailboxes. Supported %HELP, %LIST, %QUERY, +TAG, -TAG. Subscriptions can change only within administrator-permitted mappings; reset subscriptions explicitly on the link card. Request identities deduplicated; private response queued directly to requesting node. See \#95.
+
+\#33 Rescan — %RESCAN TAG \[count\] or +TAG R; default 20, up to 50 retained files across a request and at most 50 commands/8192 bytes. Active permitted mapping required. Retained accepted received files with TIC metadata or previously delivered local hatches are eligible. Pending, rejected, superseded and legacy received files lacking metadata excluded. Rescan bypasses Seenby suppression for requester only, never Origin, From, ingress or Path. New request has distinct delivery identity; retransmitted same request does not duplicate queue. See \#96.
+
+\#34 Transit-only — Explicit area checkbox forces list, download and upload off. Validated matched non-Replaces pairs accepted privately with transit status and queued for downstream; no catalog publication. Replaces always requires review. Retained bytes available for forwarding and authorized rescans. Existing publications hidden while flags off; transit entries remain nonpublic. See \#97.
+
+\#35 Replaces — Exact stored filename of a previously accepted received file, matching original Origin and same local area; wildcard, local uploads, unknown/cross-origin targets and conflicting names held as conflicts. Pending uploads shows Approve replacement or Reject. Approval supersedes prior entry without deleting bytes/history; already queued deliveries can finish. Reject leaves previous file unchanged. Only explicitly approved Replaces metadata relayed. Later optional single-target wildcard matching is supported; no arbitrary deletion. See \#98.
+
+Verification — Added test_script/file_echo_relay_probe.php for origin/path/seenby, hop credentials, CRC/SHA, loop checks, stable delivery identity and approved Replaces; updated test_script/binkp_file_echo_test.php fixture. The sysop subsequently passed tic_inbox_test.php, binkp_file_echo_test.php and file_echo_relay_probe.php on the isolated development checkout. Controlled database/migration, production and actual peer interoperability pending; no production, on-air, or live BinkP tests performed. Review the Web Sysop Guide section Downstream file distribution and FileFix and the installation/upgrade docs. Check /var/lib/cm-fido/handshakes.jsonl and the Recent hatch and downstream deliveries display, distinguishing transport M_GOT from remote import/publication.
+
+Remaining scope — The later expansion adds outbound FileFix, retained-receipt legacy recovery and single-target wildcard replacement; see next current checkpoint. Other still-open development is listed separately in TODO.md. The six new acceptance items \#93–98 do not imply unfinished code for the implemented scope; no acceptance pass claimed.
+
+**Scheduled packet BBS forwarding and partner port selection • 06350a91**
+
+Application commit 06350a91ab5042e042f71a678c4ce61720e92d08 implements TODO \#10–12. Retains the existing FBB/B1/B2/MBL session, queue claims, per-partner delivery, BID and reverse-receive handling. No schema change or runtime dependency. Live develop at the start of the preceding forwarding/APRS document-only update was 7c7bf4daf71d259a1dd4fb0d0411b687737eecd1 (the latest application commit); verify the live HEAD again before working.
+
+\#10 Scheduled direct KISS/BPQtoAGW — In Anything Goes BBS → Packet BBS Forwarding, enable the approved partner and FBB blocked mode. Initial C 3 XX9XXX (substitute actual transmit-capable logical RF port and remote callsign) selects direct RF without MAP; put BBS on the next line if required, or C 3 XX9XXX\|BBS. Disable NET/ROM mailbox for direct RF. Allowed times and optional TIMES script bands use WordPress site-local time; forward/reverse intervals and Request reverse are independent. Send-new behavior, terminal reservations, disconnected/listen-only ports and existing beacon pickup remain respected. See \#99.
+
+\#11 VARA HF — The VARA worker uses its existing modem control and connected data stream to run outbound FBB and reverse pickup. Honors BUSY/PENDING, configured VARA interlock groups and terminal use; waits for queued data/modem buffer drain before graceful disconnect. No unsolicited inbound VARA FBB implementation; interactive incoming terminal access remains unchanged. Port 6 in production remains Listen only. Shared KISS/VARA transmitter coordination (#13) remains on hold; use an isolated non-shared setup for controlled verification. See \#100.
+
+\#12 Port selection — C 1 XX9XXX retains direct AX/IP MAP selection; older implicit MAP/NET/ROM scripts continue unchanged. C \<port\> XX9XXX selects enabled configured direct KISS, BPQtoAGW or VARA HF; no fallback to Port 1 for RF selection. Port 2, JS8 and unavailable ports cannot originate FBB. TIMES blocks can choose different ports at different times, subject to partner Allowed times. Status shows the selected port, poll eligibility, last connection and transfer history. FWD QUEUE and interval/flag controls remain available; FWD call NOW remains Port 1 only. See \#101.
+
+Validation — test_script/rf_fbb_schedule_probe.php added (synthetic AX.25 and local socket pair, no modem). The sysop passed ax25_fbb_wire_regression.php at d831bcab and the corrected rf_fbb_schedule_probe.php at bb096dac. Remaining isolated modem conditions, installed AX/IP and scheduled RF push/reverse, modem interoperability, per-partner delivery and actual on-air acceptance are unverified. After authorized installation verify effective cm-fido-axip.service, cm-fido-kiss.service, cm-fido-vara.service and cm-fido-telnet.service invocations as applicable; do not assume a commit is deployed. See INSTALL.md scheduled direct RF mailbox forwarding, Web Sysop Guide, Terminal User Guide, FWD HELP and browser help/packet-forwarding/. Keep partner disabled until authorized to test, and preserve all production settings.
+
+**APRS associated position gating and configurable RF downlink paths • 7c7bf4da**
+
+Application commit 7c7bf4daf71d259a1dd4fb0d0411b687737eecd1 implements TODO \#26–27 using APRS receive history, existing gateway queue, RF eligibility, third-party encapsulation and frame builder. Existing installations default to associated position OFF and blank/direct path. No schema change or new runtime dependency. See Anything Goes BBS → APRS → APRS-IS gateway.
+
+\#26 Associated position — Optional Gate associated sender position after an eligible APRS-IS message. After successful RF transport submission (not proof of reception), a separate lookup uses existing ten-second RF queue pacing and can see a companion APRS-IS position received shortly after the message. Exact sender callsign/SSID; timestamp and reception age checks (30 minutes); compatible compressed/uncompressed position including position-bearing weather; reject standalone positions, objects, unsupported Mic-E and sender-local timestamps, positionless weather, stale/disallowed packets, and recently RF-heard sender or no-longer-eligible recipient. Suppress unchanged coordinates/ambiguity/symbol independently per port for 30 minutes; failed position submission releases the duplicate reservation. APRS-IS filter must supply the position; no automatic Internet request. See \#102.
+
+\#27 Configurable downlink paths — Under APRS-IS RF downlink digipeater paths set per enabled transmit-capable RF port up to eight comma-separated valid RF calls/aliases (e.g., WIDE1-1). Blank direct. Internet/control tokens and repeated-mark syntax invalid. Applies only to outer RF frame of gated messages and associated positions; original third-party encapsulation and loop-prevention header unchanged. Does not expand recipient eligibility or change local station/weather beacons, caller messages or Mail For notices. See \#103.
+
+Validation — test_script/aprs_gateway_regression.php expanded for opt-in/defaults, position age/eligibility, independent paths, queue sequencing, duplicate reservation, failed submissions and recipient/sender changes. The sysop subsequently passed the expanded PHP APRS fixture at d831bcab. Production and on-air acceptance pending; earlier gateway verification does not establish new behavior. After authorized install verify effective cm-fido-aprs-is.service and cm-fido-kiss.service. Review INSTALL.md APRS-IS gateway, Features and Functionality, Web Sysop Guide, browser help/aprs-gateway/ and administrative descriptions. No live APRS-IS contact, TX, deployment or restart was performed.
+
+**Internet mail — shared ISP mailbox and attachments • c5822f81**
+
+Application commit c5822f815199dc9e193479bf843e657e0f680370 implements TODO \#28–29. This was the verified live develop HEAD when the preceding Internet-mail documentation-only update began. Release 0.5.5 remains current; next version unassigned. No new runtime dependencies or service units. No live provider transactions, deployment or service restart were performed.
+
+\#28 Shared inbound ISP mailbox — Anything Goes BBS → Packet Mail → ISP Mail retains dedicated recipient mode and existing legacy environment behavior. Shared mode is opt-in. Choose one provider-authoritative Delivered-To, X-Original-To or Envelope-To header. Provider must remove sender-supplied versions and deliver a separate copy with exactly one authoritative envelope recipient. Map one exact address CALLSIGN per line (e.g., chris@example.org KO4YAW and other@example.org XX9XXX, placeholder). Addresses are case-insensitive; duplicate aliases rejected. Recipients must resolve to approved linked Packet profiles with Permit Email. No To/Cc fallback, no default recipient or fan-out per copy. Unmapped/ambiguous/unapproved copies stay upstream and retry after one hour, with at most five due retries per poll. Do not change a shared mailbox containing pending user mail to dedicated mode. In shared POP collection, the first mapped alias for an authorized sending callsign supplies Reply-To; provider-authorized From is unchanged. See \#104.
+
+Receipt and upgrade behavior — Existing provider credentials, permissions, queue and receipts retained. Additive ISP schema version 2 adds outbox attachment storage and receipt attachment/retry columns, verified by the worker or an authorized submission before use. Previously unsupported retained owner-zero receipts are reconsidered under the expanded decoder; successful receipts remain valid. Provider account/host/port and UIDL scope suppress duplicates. Only confirmed durable local import and receipt permit optional upstream deletion; provider copies kept by default. Record accepted SMTP submission separately from end delivery.
+
+\#29 Expanded attachments — ISP plain text and supported multipart/alternative or multipart/mixed, including named/explicit files with base64, quoted-printable or 7bit/8bit. Up to three files, 1 MiB decoded aggregate, 2 MiB wire, 64 KiB plain body. No partial import of malformed/unsupported MIME; no HTML rendering or OAuth-only provider support. Owner-scoped private database storage, sanitized names, authenticated nonce-protected browser downloads as application/octet-stream, no public catalog or Media Library. Authenticated POP3S reconstructs MIME bytes; authorized SMTP of external mail and browser Personal Mail SMTP:recipient@example.org (normal delivery, blank Home BBS) accept attachments. Terminal SP SMTP: is text-only; RP/reader shows attachment notice. Packet, JS8 and QWK attachment bytes not supported. No malware scanning or automatic execution. Sent or permission-blocked queue entries clear attachment bytes; retry retains bytes and failed records follow existing 30-day cleanup. See \#105.
+
+Verification — Expanded test_script/isp_mail_regression.php fixture for exact route mapping, duplicate/missing envelope headers, dedicated fallback avoidance, nested MIME, limits, safe filenames and binary queue/POP reconstruction. The sysop subsequently passed isp_mail_regression.php and packet_mail_protocol_regression.php at bb096dac. The real MIME encoder boundary was shortened to the decoder’s 70-character maximum; the corrected fixtures verified body and binary attachment round trips, attachment-only mail and the ISP protocol path. Schema upgrade, controlled provider and production tests pending. Use \#104–105; no application testing was performed during this documentation update. Follow INSTALL.md Upstream ISP email gateway, Upgrade-from-Fido-Packet.md, Features-and-Functionality.md, Terminal-User-Guide.md and Web-Sysop-Guide.md. Both READMEs, browser help, terminal help and admin descriptions were updated. After authorized install verify installed revision, cm-fido-isp.timer and its next oneshot cm-fido-isp.service, and the running cm-fido-mail.service and Telnet worker; distinguish source, installed code and effective process. Restore saved configuration after controlled tests.
+
+**Terminal customization and native browser doors • 934e1cfa**
+
+Application commit 934e1cfad0813111ccf2b32e145630449ab0eaeb implements TODO \#43–46. This was the verified live develop HEAD at the start of this documentation-only update. Release 0.5.5 remains current; next version unassigned. No schema change, new runtime dependency, deployment, ZIP build, worker restart or production changes occurred. Existing menu hierarchy, caller preferences, screen options and door cards remain intact.
+
+\#43 Custom menu trees — Anything Goes BBS → Terminal Screens → Custom menu trees and caller profiles. Disabled by default; the editor seeds the existing Node actions. Create named menus, drag entry handles/menu links between menus to move or reorder, or use Up/Down and Move to end. Entry labels, unique letter shortcuts, help, access visibility, native command/context, submenu target and registered door ID are configurable. Native contexts: Node, Packet, FidoNet, Files and Doors. A selected native command runs through the original dispatcher after its context opens; never feed it into authentication or a draft. Invalid links, cycles, duplicate shortcuts and multi-command controls are rejected. Number/letter selection, MENU, MENU ROOT, BACK, HELP MENU and MENU OFF; RF remains text. Existing specialized menus and permissions remain authoritative. See \#106.
+
+\#44 Caller-specific menus — Ordered first-match rules choose a root based on blank/all callers or exact wp:ID / packet:ID, access (any, guest, pending, approved, verified, sysop) and transport (any, Telnet, SSH, web, RF). No match or disabled tree retains built-in navigation. Entry visibility is presentation, not authorization; native dispatch and door eligibility still apply. Recheck current root, paths, eligible entries and stale selections before executing. Preserve Expert/help and command-only preferences. See \#107.
+
+\#45 ANSI editor — In Terminal Screens, Edit ANSI artwork on built-in and saved custom menu cards loads the existing upload or bundled 80×25 CP437 artwork. Text/draw/erase, lines/boxes/fill, foreground/background palette, CP437 block/line characters, cursor, undo/redo, clear and fixed-width placeholders such as {CALLER_NAME:20}. Apply artwork stages bytes and bundled coordinates; Save screen validates the existing \<=32 KiB display-only ANSI format. The existing import/export, preview, restore bundled artwork and per-screen options remain. Reserve live menu/navigation/prompt rectangles. Normalizes to static cells; not animation or arbitrary ANSI escapes. Login artwork still uses the existing Terminal Settings upload. See \#108.
+
+\#46 Native browser doors — Existing Tic-Tac-Toe opt-in, key filter and state remain separate and unchanged. For other trusted native Standard I/O or Usurper launchers, enable Browser Door Access and separately Confirm this native door is suitable for browser keyboard/ANSI operation. An old opt-in alone does not activate other doors; changes to a previously confirmed executable, launcher, arguments, mode or encoding clear confirmation. Verified caller, enabled card and display-mode checks remain. General browser mode supports printable input, Enter, Backspace, Tab, Escape, navigation keys and a bounded 80×25 ANSI cursor/erase/color subset. It reuses the existing native worker, private DOOR32.SYS, owner/slot locks, time limits and cleanup. It is not full terminal emulation, PTY, binary transfer or DOS support. Verify each candidate before enabling; no Bowling Solitaire changes. See \#109.
+
+Verification — During implementation node --check assets/cm-fido-menu-editor.js and node --check assets/cm-fido-web-terminal.js passed. Eight simulated DOM/keyboard checks passed via test_script/menu_browser_mock.cjs: tree enablement, cross-menu drag/drop, profile creation, CP437 edit/undo/redo/staging, bundled coordinates, general cursor overwrite, keyboard bytes and legacy filter. The sysop subsequently passed menu_tree_regression.php and terminal_caller_regression.php at d831bcab, terminal_door_regression.php at bb096dac, and terminal_screen_regression.php at 38397d3a (317 checks). The synthetic door test exercised a local native process and cleanup; installed/browser launch and actual browser acceptance are still pending. The attempted headless Chromium fixture could not launch (missing /usr/lib/chromium/chromium, exit 127); no actual browser acceptance or live door session occurred. Follow \#106–109 without rerunning the passed simulated checks unnecessarily. Both READMEs, user/sysop guides, INSTALL.md, Upgrade-from-Fido-Packet.md, feature list, terminal/browser help, admin descriptions and TODO.md were updated in the application commit. After an authorized install verify source, installed plugin, effective Telnet/SSH/browser terminal workers and refreshed browser assets separately. Do not assume code is installed or a worker restarted.
+
+## Current offline verification and production checkpoint
+
+Sysop-reported offline verification, December 22, 2026 (Mountain time; December 23 UTC): all 16 requested PHP regression scripts passed across the three successive develop checkpoints below. PHP lint of the original development checkout reported no syntax errors before these fixes; no separate full lint rerun after the fixes was reported. Do not rerun the completed fixtures unless a correction directly affects them.
+
+Initial checkout d831bcab — 10 passed: qwk_terminal_upload_probe.php, qwk_codec_probe.php, terminal_download_probe.php, tic_inbox_test.php, binkp_file_echo_test.php, file_echo_relay_probe.php, ax25_fbb_wire_regression.php, aprs_gateway_regression.php, menu_tree_regression.php, terminal_caller_regression.php.
+
+Corrected checkout bb096dac — 5 passed: js8_microblog_receive_regression.php, rf_fbb_schedule_probe.php, isp_mail_regression.php, packet_mail_protocol_regression.php, terminal_door_regression.php.
+
+Final checkout 38397d3a — terminal_screen_regression.php passed all 317 checks, including CP437 authenticated login. All scripts were run using php test_script/\<filename\> from /home/cmoln/cmoln/code/cm_fido on the test laptop, not the installed plugin. The 16 passes are cumulative, not a full rerun at the final commit.
+
+Corrections committed on develop: bb096dacb64464a4581f814170cb2581a23d3b2d fixed a genuine ISP MIME boundary round-trip problem in worker/class-cm-fido-mail-wire.php and stale regression fixtures (missing JS8 settings/queue dependencies, physical KISS fixture parameters, ISP protocol codec, DEBUG display expectations, file-visit and door test initialization). 38397d3a591c10d135c1f33bbe1a34faa1de7d0b isolated the CP437 authenticated-login test from a saved ASCII preference. The SQLite3 CLI extension was installed on the test laptop for the microblog fixture; no new plugin runtime dependency. No application change in the final fixture-only commit. Initial failures are resolved; final results above supersede the earlier unrun/blocked PHP status.
+
+The sysop confirms production installation of 38397d3a591c10d135c1f33bbe1a34faa1de7d0b. Host output and the update journal confirm a successful automatic replacement restart at 21:01:21 MST on December 22, 2026: APRS-IS, AX/IP, BinkP, JS8, KISS, NNTP and Telnet all started together, use the installed plugin path and were running with zero automatic restarts. VARA and mail remained stopped; the ISP timer remained active and its 21:15:07 run succeeded. Exact installed/running build identifiers still require comparison in Worker Status; schema, browser, functional and on-air acceptance remain pending. No further restart is required on this evidence. Source: sysop-provided production output of scripts/fido-worker-status.sh, systemctl show and journalctl -u cm-fido-worker-update.service. PIDs at verification: APRS-IS 805999, AX/IP 806003, BinkP 806004, JS8 806013, KISS 806014, NNTP 806005, Telnet 806006. The watcher logged the seven-unit restart and successful completion at the same time; no restart was performed by the assistant. The ISP timer was active/waiting but disabled for boot; no settings were changed. See checklist \#9 for the remaining distinct version-changing and failed-install cases.
+
+Use the companion open checklist for remaining steps, including \#37 browser fixture and sysop Plugin Check, \#75–85 JS8, \#86–109 newer installed and controlled-peer acceptance. No live connections, RF transmissions, production transactions or production acceptance were performed as part of the offline runs. No version number assigned; main and release 0.5.5 unchanged.
+
+## Expanded file-echo, terminal transfer and QWK scope — installation not yet reported
+
+Authorized and implemented in the current follow-up: \#31 legacy TIC recovery from unique authenticated retained receipt matching original file ID, link, CRC, exact SHA-derived object and stored filename, optionally queueing eligible downlinks explicitly; no invented provenance or automatic replay. \#32 outbound FileFix panel with separately configured credential placeholder resolved at wire generation and direct existing netmail queue. \#35 opt-in safe basename glob Replaces only for a unique same-origin received file within the same area, revalidated at explicit approval, preserving bytes and history. No remote deletion.
+
+\#36/#40 share the new PHP ZMODEM single-file receiver alongside default YMODEM: UPLOAD ZMODEM area-id description or QWK UPLOAD ZMODEM. It validates headers/subpacket CRC, declared size, exact offset, safe names, bounded temporary stream, cancellation and ZFIN/OO, using existing moderation/import gates. \#38 adds bounded ordinary TAR, TAR.GZ/TGZ with existing zlib, TAR.BZ2/TBZ2 with existing bzip2 filter, without extraction or external tools. The final follow-up adds those formats; see next checkpoint.
+
+\#41 new private REP in conference 0 with empty/zero reference and explicit destination: base callsign, CALL@route, CALL@JS8, SMTP plus TO: email line, or FTN plus ADDRESS: FTN-address and TO: name lines. Existing online validation/queue paths and per-reply deduplication apply. Referenced ISP and JS8 pickup replies use stored sender; no RF directly from importer, no Packet fallback. The final follow-up adds NetMail inbox export and referenced replies.
+
+\#42 hourly WordPress Cron node polling opt-in via auto_poll true. Manual default, stale callback rechecks configuration, prior uncertain POST blocks auto resend until sysop verifies and explicitly authorizes manual retry. Last automatic result shown. Synchronet read-only reference reviewed: web/root/qwk.ssjs and exec/qnet-http.js at c067965619b50668735d5edcc363485b7ca3f8c2. The final follow-up implements those exchanges as described below. No new service, required runtime dependency, or database migration.
+
+Verification at the earlier implementation checkpoint: the executor lacked PHP CLI and its attempted probe exited 127. The subsequent sysop-reported passes at 143e2536 below supersede that blocked status. Prior production installation/worker restart applies to 38397d3a. At that earlier checkpoint no newer plugin installation or restart had been confirmed; see the later 25472220 installation. No live peer or RF tests were initiated.
+
+## Final expanded archive, private QWK and QWKnet follow-up — pending acceptance
+
+Baseline verified on develop 143e2536c648fce3b4ea3d1d18420eb7ffca2149. User confirmed PASS for five offline commands on that checkout: php test_script/expanded_transfer_probe.php; php test_script/file_echo_relay_probe.php; php test_script/tic_inbox_test.php; php test_script/qwk_codec_probe.php; php test_script/qwk_terminal_upload_probe.php. No installation of that revision or later code is inferred.
+
+\#38: optional libarchive-tools explicitly authorized; Debian/Ubuntu sudo apt install libarchive-tools. Web and CLI PHP need proc_open for fixed argv /usr/bin/bsdtar -tvf - with validated open input, C locale, timeout and output/entry limits; no extraction. Additional TAR.XZ/TXZ, 7z, RAR, LHA/LZH and extended TAR; PHP ARJ basic/extended CRC metadata parser. Earlier ZIP/TAR listing paths retained. Test actual format and decoder acceptance.
+
+\#41: verified linked callers can opt into private FTN NetMail even with Packet disabled. Owned unread NetMail export and acknowledgment use existing recipient predicates/read marks, reserved classic reference numbers above 8000000, fail-closed ambiguity checks and exact FTN receipt namespace. Reply to confirmed original owner-scoped reference uses stored origin, sender and original MSGID with ordinary queue, no new routing. Classic QWK number bounds remain.
+
+\#42: independent opt-in hub at HTTPS /qwk.ssjs with per-node credentials and maps, GET retained packet, POST REP and matching length acknowledgment. Public hub redistribution across mapped nodes preserves remote identity and VIA; no FTN bridging. Optional per-peer utf8, private_users, exchange_files and exchange_votes; UTF-8 HEADERS.DAT and QWKE; owner-scoped private peer mail via profile page, explicit admin file exchange and Synchronet poll/vote/close event exchange with VOTING.DAT and bounded durable queue, including explicit allowlisted private hub transit and opt-in voting relay across matching mapped areas; not a local voting tally engine or arbitrary private relay. No new systemd service. Reference Synchronet c067965619b50668735d5edcc363485b7ca3f8c2: qwk.ssjs, qnet-http.js, msgtoqwk.cpp, qwktomsg.cpp, qwk.cpp, un_rep.cpp and un_qwk.cpp.
+
+Sysop-reported on ea768dc03d4d915b498115a7d9eae05e04ea9e9d (development laptop /home/cmoln/cmoln/code/cm_fido): 14 of 14 changed PHP files passed syntax validation using git diff --name-only --diff-filter=AM 143e2536 ea768dc0 -- '\*.php' piped to php -l for each file. This is changed-file lint, not a fresh full-tree lint.
+
+All four targeted offline scripts passed: php test_script/expanded_transfer_probe.php (expanded transfers, FileFix, libarchive listing and archive metadata); php test_script/qwk_codec_probe.php (classic QWK and extended federation codec); php test_script/qwknet_exchange_probe.php (owner, file and relay checks); php test_script/qwk_terminal_upload_probe.php (terminal REP and caller-file receiver). No failures or skips were reported. Earlier successes were on their respective commits, not a comprehensive rerun on this revision.
+
+The sysop confirms libarchive-tools is installed on production. The laptop apt output reported 3.8.5-1ubuntu2.4 already installed; the production package version, actual /usr/bin/bsdtar execution and proc_open permissions for web PHP and CLI workers are not yet verified. At that checkpoint the 38397d3a installation/restart was confirmed; ea768dc installation/restart was not separately reported. The newer 25472220 installation and AX/IP evidence are recorded below. No new systemd service is required. No live connections, RF transmissions or production functional acceptance are established by the offline results.
+
+Continue with the companion checklist: \#86–88 QWK transfer/private mail/isolated HTTPS hub and controlled interoperability; \#89–92 caller files including actual archive formats and installed runtime; \#93–98 FidoNet file-echo policies/FileFix/rescan/transit/Replaces; all earlier open JS8, forwarding, APRS, ISP, terminal and door cases remain pending. Do not repeat completed offline fixtures unnecessarily. No version change; remaining unrelated development stays in TODO.md.
+
+## Forwarding reliability and diagnostic follow-up — offline passed; Port 1 production partial
+
+Read-only comparison: 0.5.0 tag e843f0c54ec471789c8210789f79193113bc287c through develop ecdd4e03b1b45a7fc7cee5ae342a07bd1e703210 found no functional Port 1 AX.25/UDP, NET/ROM, or FBB negotiation regression. KC2NJV-8 and -11 direct connection exhaustion, WW2HCA-7 incompatible SID, KE0GB-7 intermittent timeout and N2MH-7 timeout remain partner-specific investigations, not established application defects. Manual C 1 can select NET/ROM first. Some failures predate the December 22 21:01 MST restart.
+
+December 22–23 MST sysop journal analysis: 501 mailbox-ready events, 473 reverse FQ, six inbound N2NOV-7 bulletins stored/tossed, four outbound KO4YAW-15 messages accepted, one duplicate BID rejected. Individual outbound BIDs not recorded, so do not assert the same bulletins were redistributed. No physical KISS or VARA HF acceptance. This predates the 25472220 installation; distinguish source and installed/running workers.
+
+Authorized implementation: default 300-second per-peer, per-worker-port outbound failure cooldown applies to automatic forward/reverse polling, queued sends and RF Mail For pickup, including empty polls. No partner card edits, schema, new services or dependencies. Explicit Port 1 FWD call NOW can override once, subject to Allowed times and reservations. Cooldown is in-memory and clears on restart; legacy queued retry can also apply. Disconnected failed RF link cleanup releases stale reservations. The same B1/B2 negotiation remains unchanged. New failure diagnostics: phase, port, transport, remote_sid_received, payload_sent; SID rejection includes bounded remote_sid, sid_reason and local flags; timeout includes timeout_seconds and elapsed_seconds. Card shows cooldown/next poll, Port 1 diagnostic panel displays bounded metadata.
+
+Sysop-reported December 23, 2026 on the development laptop (/home/cmoln/cmoln/code/cm_fido), develop 25472220788525a3372764269a08bb6969d316a3: all seven changed PHP files passed php -l (git diff --name-only --diff-filter=AM ecdd4e03 25472220 -- '\*.php' piped to php -l); php test_script/rf_fbb_schedule_probe.php passed all 34 checks, including KISS/VARA simulation, empty polls, forward/reverse/queued and Mail For admission, per-peer isolation, expiry, one-shot manual override with reservations, RF cleanup, SID reason codes, B1 compatibility and timeout metadata. No failures or skips. This supersedes the executor PHP-unavailable result for this fixture; no full-tree lint or comprehensive regression rerun.
+
+The sysop reported production installation of 25472220 on December 23. The post-install AX/IP journal (PID 992075, 07:49:43–07:57:33 MST / 14:49:43–14:57:33 UTC) confirms the new code is running on Port 1. All five connection_retry_backoff records advertised 300 seconds and retry_at exactly five minutes after failure. KC2NJV-8 failed 07:50:29, eligible 07:55:29, started 07:55:30 (301 s; queued mail and reverse poll due); WW2HCA-7 failed 07:52:04, eligible 07:57:04, started 07:57:07 (303 s). The three later deadlines were outside the excerpt. KO4YAW-15 reached mailbox-ready four times and KE0GB-7 once; other peers continued during cooldown. Mailbox-ready is not confirmed delivery. No exact installed/running hashes for all workers or KISS/VARA restarts were supplied.
+
+Observed diagnostics: KC2NJV-8 session_timeout in connecting, AX.25, Port 1, no SID or payload, 120 s threshold / 122 s elapsed. KE0GB-7 timeout in waiting_prompt, no SID or payload, 120/122 s; it had a successful mailbox negotiation earlier. WW2HCA-7 returned BPQ-6.0.23.1-IHJM\$ over NET/ROM in waiting_prompt, SID received, no payload, local allow_binary/use_b1/use_b2 true, sid_reason remote_fbb_capability_missing. The advertised SID lacked FBB F and binary B flags in that session; negotiateMode correctly rejected it. These data support partner-specific investigation, not a proven remote configuration fault or code regression. Do not change B1/B2 or MAP settings without further evidence. N2MH-7 subsequently logged two connecting timeouts; KC2NJV-11 remains unresolved.
+
+Extended Port 1 production journal, December 23, 2026: same AX/IP PID 992075 after the 07:48:24 MST plugin restart. The detailed FBB filter through 09:25:17 MST (16:25:17 UTC) shows 111 starts, 72 mailbox-ready, 66 reverse FQ, 40 failures. All 40 backoff records specify 300 s. Of 36 observed retries, KC2NJV-8 (13) waited 301–302 s, WW2HCA-7 (18) 300–308 s, KE0GB-7 (4) 300–302 s and N2MH-7 (1) 58 min; no early retry. KO4YAW-15 completed 48 reverse polls; KE0GB-7 and N2NOV-7 also negotiated and completed reverse polls. No RF acceptance.
+
+Later delivery filter through 14:37:09 MST (21:37:09 UTC) confirms 292 mailbox-ready events (KO4YAW-15 201, KE0GB-7 64, N2NOV-7 27); 58 starts with queued mail to KC2NJV-8 without a mailbox-ready event (attempts, not distinct messages). N2NOV-7 sent three B1/FA bulletins, each decoded, committed and tossed: 20:28:24 UTC BID 26974_F6BVP, LINUX \#1; 20:29:25 UTC BID 21038_IR0AAB, LINUX \#2; 21:35:32 UTC BID NS0OE2XZR025, APRS \#2. Three outbound message_finished records with result forwarded to KO4YAW-15 at 20:29:46, 20:31:49 and 21:37:09 UTC establish actual outbound delivery as reported by the local FBB protocol. Outbound BIDs and remote mailbox receipts were not recorded, so individual bulletin redistribution correlation remains unverified. No physical KISS or VARA HF acceptance.
+
+Historical duplicate BID warning: N2NOV-7 reoffered 26974_F6BVP at 20:29:24 UTC; packet_fbb_duplicate_rejected (duplicate_bid) was logged, followed at 20:29:47 UTC by a WordPress database error: Duplicate entry '26974_F6BVP' for key 'PRIMARY' on INSERT into wpsr_cm_fido_packet_message_bids (type B, storage incoming, state receiving). The unique key prevented a duplicate row; subsequent forwarding succeeded. Cause identified and corrected in development; offline wire regression subsequently passed at 2787689; installed validation remains pending. No production data changes.
+
+Read-only comparison established the reservation cause: reserveBid() made the INSERT before looking up the existing BID, then classified the duplicate using the ledger row. The failed SQL values were timestamped 20:29:24 UTC, matching proposal rejection, not the 20:29:47 PHP journal arrival. Syslog and PHP output use different paths; delayed emission is plausible but not independently verified. Identical reservation function at tag 0.5.0, installed 25472220 and develop 5c5628f0. No evidence of a second stored message; no recent forwarding regression established.
+
+Implemented in db49553a091d12142cd9133a0edd232cfd82f055: FBB FA/FB, B2 FC and MBL share a lookup-first reserveBid() across AX/IP, NET/ROM, KISS and connected VARA. The unique primary key still arbitrates concurrent inserts; narrowly scoped wpdb suppress_errors(true) around the INSERT is restored in finally. A confirmed duplicate-key collision is classified by the current ledger state; an unknown/unconfirmed collision or other failure defers and logs packet_fbb_bid_reservation_error (peer, BID, type, stage, database_error). Existing completed states reject, receiving defers, new keys reserve; no schema, config, dependency or worker service changes. No ledger rows altered on production. No raw SQL logged from the suppressed insertion; genuine failures remain visible. The existing wire responses are unchanged.
+
+Duplicate BID wire regression subsequently passed on the sysop’s offline develop checkout 2787689. FA, FC and MBL rejection/deferral, reservations, competing committed/receiving BIDs, error suppression restoration, genuine error diagnostics, mixed proposals and storage/relay assertions passed. Earlier executor PHP-unavailable status is superseded for the wire test; changed-file lint on 2787689 passed 14/14, but separate lint of all original db49553a files was not reported. Installed duplicate rejection and actual remote delivery remain unverified.
+
+Remaining \#110: Verify source/installed/running identifiers and AX/IP/KISS/VARA status. Port 1 actual delivery is confirmed; verify specific outbound BID/remote mailbox receipt correlation and complete any unreported original changed-file lint, then verify clean duplicate rejection on an authorized installed revision; no production data changes. Verify administrative cooldown/next poll, optional Port 1 recent-diagnostics panel with diagnostics-enabled MAP and authorized manual FWD call NOW override (Allowed times/reservations still apply). Controlled KISS/BPQtoAGW and VARA HF cooldown, RF Mail For, reservation release, queued-message retention and actual physical-port transfers remain pending. Do not repeat passed offline, Port 1 delivery, automatic backoff or SID/timeout cases unless directly affected. No live actions without authorization.
+
+## Door control-key security follow-up — offline passed; installed acceptance pending
+
+Door security application commit 30ef7fd9167175bde1619f3e0b998aff454f9109: the shared child-input boundary discards non-game C0 bytes (including Ctrl+C, Ctrl+D, Ctrl+Z, Ctrl+\\ and flow controls), preserving printable input, Backspace, Tab, Enter, Escape, Delete and navigation; fragmented Telnet IP/BRK/AO is ignored during doors. SSH bridge disables terminal-generated signals, extended processing and software flow control and restores the prior terminal mode on normal exit; existing forced-command bridge and private pipes, no intermediate shell/PTY, remain. Existing cards and state preserved, no new dependencies. This is input hardening, not an OS sandbox; keep unsafe third-party doors disabled. Bowling Solitaire remains disabled and its cards, wrappers and saved state untouched.
+
+Offline verification at 30ef7fd9: two isolated PTY checks exercised stty flags, seven control-key bytes delivered as bytes rather than terminal actions, and restoration of terminal settings. Sysop reported 6/6 changed-file PHP lint (git diff --name-only --diff-filter=AM ff1c2a62 30ef7fd9 -- '\*.php' piped to php -l) and 203/203 PASS from php test_script/terminal_door_regression.php on /home/cmoln/cmoln/code/cm_fido, including its dependent display checks, all C0 filtering, mixed chunks/CRLF/UTF-8/navigation, closed input, fragmented Telnet commands, private drop files, normal exit, disconnect cleanup and argument-vector launch. No failures or PHP errors reported. No full-tree lint, live door acceptance or production installation of 30ef7fd9 reported.
+
+Remaining \#109: after authorized installation verify applicable terminal-serving workers and reconnect SSH. Use controlled trusted doors only, test interrupt/suspend/EOF/quit/flow controls and Telnet commands, normal play, graceful exit, disconnect/time-limit/revocation cleanup and absence of shell access across Telnet, SSH and compatible browser. Keep Bowling Solitaire disabled. No production door validation or deployment on this evidence; do not repeat the 203 passed offline checks unless directly affected.
+
+## JS8Net resumed — receive integration and card conversion
+
+- Application 652cf6a48c55d8a1499fc5ecd2245b6958649b34. Verified base a7e07c3f. Port 8 configured for JS8Net 192.168.2.200:18081 (/ws); sysop disabled Port 7 JS8Call. No remote API connection or production changes performed. Common RF backend contract and passive receive trait preserve JS8Call observation logic and existing TX worker dispatch. JS8Net decoded frames, rig/PTT diagnostics, UTC slots, contiguous first/last assembly with offset drift and bounded buffers, archive policy, Console, map, hearing and group observations implemented. History replay ignored. No verified directed message or POST storage: JS8Net's upstream bridge at 5019ceb2 discards original varicode class and exposes text/first-last-data bits, not a checksum-validated directed envelope. Never synthesize EOT for mail/microblog. At this historical checkpoint \#7D/#7E were pending; BBS JS8Modem Phase 7 is now implemented separately below. \#8 further JS8Net work paused, current passive implementation retained; \#13 unchanged.
+
+- Port conversion retains saved JS8 policy and prior intended Listen only setting; JS8Net forces receive-only and strips endpoint attestation. Returning to JS8Call restores preferences, leaves inbound relay inactive, and presents saved desired settings for renewed BBS/native-relay confirmation. No schema, new worker or plugin runtime dependency. JS8Call TX/queue, ACK, ownership and native AUTO logic unchanged. Sysop subsequently verified checkout 91625f29ee614e0c5f3466b9f54380e97571548f on /home/cmoln/cmoln/code/cm_fido: 11/11 changed PHP lint (git diff --name-only --diff-filter=AM a7e07c3f 652cf6a4 -- '\*.php' piped to php -l) and php test_script/js8_microblog_receive_regression.php: PASS 82 microblog receive and publish checks. Earlier executor PHP-unavailable attempts superseded for this scope only. \#111 retains production and on-air acceptance. No installation or worker restart of this build reported.
+
+## JS8Modem — Phase 7 BBS integration and acceptance
+
+Decision: do not expand or fork JS8Net. Retain the tested passive adapter and full JS8Call behavior. Standalone GPL-3.0 JS8Modem is built on pinned upstream JS8Core, with a Dire Wolf-style modem/application boundary. JS8Modem owns frame classification, assembly, integrity, modem TX and hardware; BBS owns mailbox, routing, relays, group mail, microblog, automatic replies and user policy. Reference repository https://github.com/cmolnar65/JS8Modem; integration API reference https://github.com/cmolnar65/JS8Modem/blob/39e7c0d9648e5ddcac2a9c0b88ea2dd39deda020/docs/API.md. Treat upstream as read-only; verify live HEAD before new integration work.
+
+JS8Modem Phase 7 is implemented in BBS develop (latest speed-control application checkpoint 5a0bef0c32473fac766d76cf1e7631de9dbe2dcd; adapter follow-up 2787689). Existing JS8Call and passive JS8Net drivers remain. The PHP worker uses authenticated newline-delimited JSON API v1, capability discovery, verified RX mask and subscription, correlation, TX queue/lifecycle, cancellation and loss recovery. Existing port preferences are preserved; JS8Modem SPEED selects BBS TX Normal/A, Fast/B or Slow/E, while all three RX modes remain active. Default TX Normal at worker start; preference persists across reconnect. No new BBS service or upstream change.
+
+Historical JS8Modem API checkpoint: later BBS changes added handling of specifically marked complete checksum-less observations and heartbeat replies under existing policy, without treating those observations as checksum-verified messages. Do not apply the earlier blanket rule that all RX.INCOMPLETE events are ineligible for automatic handling. Verify current source, port settings and authorization before changing behavior. TX.QUEUED is queue acceptance, TX.START is modulation start and TX.END is modem completion, not remote reception. Unknown transmit outcomes require reconciliation rather than automatic replay.
+
+Historical Port 7 endpoint and audio snapshot: earlier JS8Modem testing used 127.0.0.1:18083 via an SSH tunnel and a private API token. The hardware and ALSA card notes in earlier checkpoints may no longer be current; do not assume a radio, audio card, endpoint or token. Verify present station configuration with the sysop when relevant. Do not record secrets.
+
+Sysop-reported offline results, develop 278768937cd0ee7dc2f925ecc0e98e535fc2abc8: 14/14 changed PHP syntax checks passed; 8 of 12 regression scripts passed (ax25_fbb_wire_regression.php, axip_forwarding_queue_batch.php, js8_band_regression.php, js8_group_console_regression.php, js8_heartbeat_monitor_regression.php, js8_local_pickup_regression.php, js8_rx_protection_regression.php and js8modem_api_regression.php). JS8Modem API fixture passed all 59 checks: token/authentication, correlation, capability and full RX mask discovery, independent TX speed, verified directed receive gating, TX lifecycle, cancellation, reconnect uncertainty and fail-closed behavior.
+
+Develop 48934f57e9ad7eb1bf7b28b4443ddb2d8f736f32 corrected four stale expectations and missing archive fixture support without application changes. Sysop confirms all five targeted offline scripts passed: php test_script/js8_mail_bulletins_regression.php; php test_script/js8_radio_control_regression.php; php test_script/packet_bulletin_navigation_regression.php; php test_script/radio_archive_regression.php; php test_script/js8_group_console_regression.php. The group console rerun verifies integrity-checked private message archive records and unconfirmed TX submission status. Together with the prior eight passes this closes all 12 distinct requested regression scripts across the two revisions (group console counted once). No separate final lint count or stderr transcript was supplied for the five-script run. Do not repeat passed tests unnecessarily.
+
+December 24, 2026: BBS develop 7f271ca198f2cd87b93a1ed27059b9ec7c12d3d2 labels structurally complete RX.INCOMPLETE without message-level checksum “complete, unverified”; genuinely incomplete/inconsistent events retain “incomplete or unverified”. These are observations only, not verified directed messages or authorization for BBS mailbox, relay, microblog, automatic replies or delivery confirmation. JS8/radio-activity documentation updated. Adapter fixture passed 65 checks under PHP 8.4 WebAssembly with in-memory changes to the CLI guard and timestamp; native PHP was not run there. Sysop deployed and observed worker restarts and live heartbeat SNR reports with complete, unverified label: K4CTF: N2PPI HEARTBEAT SNR -22 and KD9ROL: N2PPI HEARTBEAT SNR -11.
+
+BBS develop e0a25f4f9bfcb37fae83f366da0b655b534e746d routes js8modem monitor snapshots through the same JS8 state directory as JS8Call and JS8Net. Existing shared JS8 Console, no new console; “JS8Modem observation” becomes “RX OBS” in the console to retain SNR and complete/unverified label at 80 columns. Terminal display regression passed 177 checks under PHP 8.4 WebAssembly, including monitor paths for JS8Call, JS8Net, JS8Modem, VARA, KISS and AGW; receive display for all three JS8 drivers, with DEBUG OFF and SHOWHB OFF checks for JS8Call/JS8Net. Native PHP and live JS8Call/JS8Net hardware were not tested in this run. Relevant JS8 docs updated. Sysop confirms shared JS8 Console receive display now works in production; exact installed/running hashes and log excerpts for this last deployment were not supplied.
+
+Separate JS8Modem develop: sysop installed 53262a3 (ALSA capture startup and recoverable PTT abort) and 40a0547 (preserve directed SNR report in observation fields, distinguish reported_snr_db from local snr_db). Logs after recovery show ALSA capture buffers, PTT on, non-silent TX audio, TX.END and PTT off for a heartbeat; sysop also reports transmit from existing JS8 Console. Actual RF reception by a remote station and full TX mode/lifecycle acceptance remain unverified. Live BBS heartbeat SNR observations confirm the reported SNR display. No JS8Core changes. Treat modem revisions as reported installation checkpoints, not assumed live HEAD.
+
+Remaining \#112: confirm exact installed/running revisions, settings retention and safe card reversibility, status/control/full RX mask and independent TX speed, all-mode receive and remote decode, native PHP affected-fixture follow-up if needed, verified directed application processing and negative receive gating, map/hearing/archive and delivery correlation, TX cancellation/error/hold/reconnect and no automatic replay. Live JS8Call and JS8Net shared Console display compatibility remains open; \#111 passive JS8Net acceptance likewise remains. No retransmission, live testing or restart without explicit authorization. API v1 capability limits remain unsupported, not tests to mark passed.
+
+## Where to resume
+
+Resume from the latest `develop` head and the failing greeting assertion recorded at the top of this document. First determine why the child does not emit the actual receiver greeting. Review all receiver-path commits from `4c6e601` through `14aa67b` and capture enough child-side diagnostics to distinguish bootstrap, receiver construction, database ownership/claim, checkpoint, and IPC-output failures. Do not make another speculative path substitution. Run the receiver-child bootstrap regression on native PHP after the correction; continue to the injected database-checkpoint case only after the greeting assertions pass.
+
+Then complete live FBB child/coordinator integration across direct, outbound, reverse, and NET/ROM AX/IP paths, preserving parent-owned link and transmit state. Add focused regression coverage for integration, lifecycle, shutdown, ownership, spool cleanup and uncertain sends. The C++ AX/IP directory and Debian script are scaffolding only; no C++ service exists yet. Keep production and on-air testing under the sysop’s control. Update relevant help/docs and regressions for each code change; update the handoff, checklist and TODO only when explicitly requested.
