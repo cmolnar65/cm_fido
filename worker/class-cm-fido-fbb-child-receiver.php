@@ -15,7 +15,7 @@ final class CM_FIDO_FBB_Child_Receiver
     private array $actions = [];
     private int $actionBytes = 0;
 
-    public function __construct(string $peer, string $localCall, string $spool, callable $log, bool $databaseCheckpoint = false, string $recoverySession = '')
+    public function __construct(string $peer, string $localCall, string $spool, callable $log, string $recoverySession)
     {
         $peer = strtoupper(trim($peer));
         if (!preg_match('/\A[A-Z0-9]{1,6}(?:-[0-9]{1,2})?\z/D', $peer)) {
@@ -32,7 +32,7 @@ final class CM_FIDO_FBB_Child_Receiver
                 $this->actions[] = $bytes;
                 $this->actionBytes += strlen($bytes);
                 return true;
-            }, $log, '', null, $databaseCheckpoint, $recoverySession);
+            }, $log, useDatabaseCheckpoint: true, recoverySession: $recoverySession);
     }
 
     /** Callback for the child frame handler; exclusive ownership is required. */

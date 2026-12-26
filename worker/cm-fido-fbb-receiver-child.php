@@ -63,7 +63,7 @@ try {
             error_log('FBB receiver child ' . strtoupper($peer) . ' ' . $name);
         }
     };
-    $bridge = new CM_FIDO_FBB_Child_Receiver($peer, $options['local-call'], $spool, $log, true, $session);
+    $bridge = new CM_FIDO_FBB_Child_Receiver($peer, $options['local-call'], $spool, $log, $session);
     $runtime = new CM_FIDO_FBB_Child_Runtime($peer, $session, [$bridge, 'receive'],
         [$bridge, 'nextTransmission'], [$bridge, 'transmissionQueued']);
     while (true) {
