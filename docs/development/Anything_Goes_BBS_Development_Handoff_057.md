@@ -217,7 +217,7 @@ docs/Independent-Distribution-Cleanup.md
 docs/Release-Notes-0.5.3.md  
 docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx
 
-Use docs/development/Anything_Goes_BBS_Development_Handoff_053.docx and Anything_Goes_BBS_0.5.3_Test_Checklist.docx in the same folder on develop. The filenames are retained for continuity. Both are excluded from release packages. Read docs/development/TODO.md as the separate development backlog. The checklist tracks open items through \#109 and is authoritative for current test IDs. Consult the current copies for remaining steps and blockers.
+The current handoff is docs/development/Anything_Goes_BBS_Development_Handoff_057.md. The companion checklist remains docs/development/Anything_Goes_BBS_0.5.3_Test_Checklist.docx; it is a historical 0.5.3-named file and should be checked against current source before treating its test IDs or status as current. Read docs/development/TODO.md as the separate development backlog. These development documents are excluded from release packages.
 
 # Prompt 2 — Station and read-only references
 
