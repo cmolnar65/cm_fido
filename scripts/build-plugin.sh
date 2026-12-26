@@ -135,12 +135,18 @@ TEMP_ZIP="${STAGING_DIR}/${PLUGIN_SLUG}.zip"
     cd -- "${STAGING_DIR}"
     zip -X -q -r "${TEMP_ZIP}" "${PLUGIN_SLUG}"
 )
-if unzip -Z1 "${TEMP_ZIP}" | grep -Eq '(^|/)docs/reference/|(^|/)bpq32\.cfg(\.example)?$'; then
+manifest="$STAGING_DIR/entries.txt"
+unzip -Z1 "$TEMP_ZIP" > "$manifest"
+if grep -Eq '(^|/)check-plugin[.]sh$' "$manifest"; then
+    printf 'Error: check-plugin.sh must stay outside the plugin package.\n' >&2
+    exit 1
+fi
+if grep -Eq '(^|/)docs/reference/|(^|/)bpq32\.cfg(\.example)?$' "$manifest"; then
     printf 'Error: the development-only BPQ reference must not be included in the plugin package.\n' >&2
     exit 1
 fi
 # Fail the build if any future copy step accidentally includes development handoff material.
-if unzip -Z1 "${TEMP_ZIP}" | grep -Eq '(^|/)docs/development(/|$)|(^|/)Anything_Goes_BBS_(Development_Handoff|.*Test_Checklist)[^/]*[.]docx$'; then
+if grep -Eq '(^|/)docs/development(/|$)|(^|/)Anything_Goes_BBS_(Development_Handoff|.*Test_Checklist)[^/]*[.]docx$' "$manifest"; then
     printf 'Error: development handoff and testing documents must not be included in the plugin package.\n' >&2
     exit 1
 fi
