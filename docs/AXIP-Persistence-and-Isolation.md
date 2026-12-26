@@ -114,7 +114,16 @@ native subprocess path with a database stub. It is not connected to live
 forwarding and does not resolve uncertain sends or database transactions.
 See [FBB IPC protocol](FBB-IPC-Protocol.md).
 
-### 3g. FBB session and spool integration — outstanding
+### 3g. Parent-side ordered dispatch — standalone step implemented
+
+The parent dispatcher gates child durable-frame reports behind earlier
+application-send requests, bounds per-peer queues, and fails closed on invalid
+or uncertain events. A native fixture connects a real receiver child to the
+actual AX.25 link engine without network traffic. It is not wired into the
+live worker; queue acceptance and spool cleanup remain non-atomic across a
+crash. See [FBB IPC protocol](FBB-IPC-Protocol.md).
+
+### 3h. FBB session and spool integration — outstanding
 
 Move FBB application session work behind the child boundary while keeping
 AX.25 link state and transmission ownership in the AX/IP worker. Define event
@@ -123,7 +132,7 @@ Retain each staged frame until the child reports a durable outcome, and define
 what happens if either process exits before a reply. Prevent stale responses,
 replays, duplicate message storage, and unbounded queues.
 
-### 3h. Recovery and operational rollout — outstanding
+### 3i. Recovery and operational rollout — outstanding
 
 Test concurrent peers, slow and crashed children, restart, partial frames,
 output backpressure, stale child replies, spool recovery, and duplicate BIDs.

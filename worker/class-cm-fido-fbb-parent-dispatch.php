@@ -1,0 +1,99 @@
+<?php
+declare(strict_types=1);
+
+if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+require_once __DIR__ . '/class-cm-fido-fbb-frame-handoff.php';
+
+/** Ordered, bounded child-event dispatch for a single peer/session. */
+final class CM_FIDO_FBB_Parent_Dispatch
+{
+    public const MAX_EVENTS = 64;
+    public const MAX_BYTES = 262144;
+    public const EVENTS_PER_PUMP = 16;
+    private string $peer;
+    private string $session;
+    private CM_FIDO_FBB_Frame_Handoff $handoff;
+    private $send;
+    private array $events = [];
+    private int $eventBytes = 0;
+    private int $nextSequence = 1;
+    private bool $sequenceExhausted = false;
+    private bool $failed = false;
+    private bool $closed = false;
+
+    /**
+     * $send(peer, bytes) returns true only after accepting ALL bytes, or false
+     * without accepting any. An exception means the outcome is unknown.
+     */
+    public function __construct(string $peer, string $session, callable $send)
+    {
+        $this->peer = strtoupper(trim($peer));
+        $this->session = $session;
+        $this->handoff = new CM_FIDO_FBB_Frame_Handoff($this->peer, $session);
+        $this->send = $send;
+    }
+
+    public function canRegister(string $id): bool { return !$this->failed && !$this->closed && $this->handoff->canRegister($id); }
+    public function register(string $id): void
+    {
+        if (!$this->canRegister($id)) throw new RuntimeException('Cannot register FBB parent frame.');
+        $this->handoff->register($id);
+    }
+
+    /** Queue each supervisor message exactly once and in the order returned. */
+    public function accept(array $event): void
+    {
+        if ($this->failed || $this->closed) throw new RuntimeException('FBB parent channel is closed.');
+        $payload = $event['payload'] ?? null;
+        $type = $event['type'] ?? null;
+        if (($event['event'] ?? null) !== 'message' || ($event['peer'] ?? null) !== $this->peer
+            || ($event['session'] ?? null) !== $this->session || !is_int($event['seq'] ?? null)
+            || $this->sequenceExhausted || $event['seq'] !== $this->nextSequence
+            || !in_array($type, ['send_application', 'frame_durable'], true)
+            || !is_string($payload) || $payload === '' || strlen($payload) > 65536
+            || ($type === 'frame_durable' && strlen($payload) > 8192)
+            || count($this->events) >= self::MAX_EVENTS || $this->eventBytes + strlen($payload) > self::MAX_BYTES) {
+            $this->failed = true;
+            throw new RuntimeException('Invalid or excessive FBB child event.');
+        }
+        $this->events[] = $event;
+        $this->eventBytes += strlen($payload);
+        if ($this->nextSequence === 2147483647) $this->sequenceExhausted = true;
+        else ++$this->nextSequence;
+    }
+
+    /** Retry a blocked send only when false guarantees no bytes were accepted. */
+    public function pump(): int
+    {
+        if ($this->failed || $this->closed) throw new RuntimeException('FBB parent channel is closed.');
+        $processed = 0;
+        try {
+            while ($processed < self::EVENTS_PER_PUMP && $this->events !== []) {
+                $event = $this->events[0];
+                if ($event['type'] === 'send_application') {
+                    $accepted = ($this->send)($this->peer, $event['payload']);
+                    if (!is_bool($accepted)) throw new RuntimeException('Invalid FBB send outcome.');
+                    if (!$accepted) break;
+                } else {
+                    $this->handoff->acceptDurable($event);
+                }
+                $this->eventBytes -= strlen($event['payload']);
+                array_shift($this->events);
+                ++$processed;
+            }
+        } catch (Throwable $error) {
+            $this->failed = true;
+            throw new RuntimeException('FBB parent dispatch failed; send outcome may be unknown.', 0, $error);
+        }
+        return $processed;
+    }
+
+    public function readyForCleanup(): array { return $this->handoff->readyForCleanup(); }
+    public function outstanding(): array { return $this->handoff->outstanding(); }
+    public function cleaned(string $id): void { $this->handoff->cleaned($id); }
+    public function queuedEvents(): int { return count($this->events); }
+    public function queuedBytes(): int { return $this->eventBytes; }
+    public function failed(): bool { return $this->failed; }
+    /** Never retry a queued send after closing: its outcome may be unknown. */
+    public function close(): void { $this->closed = true; $this->handoff->close(); }
+}

@@ -260,3 +260,38 @@ The receiver regression exercises an actual BBS greeting and session save in
 temporary storage. Its optional native child uses a stub `wpdb`, so neither
 regression establishes real WordPress database or production forwarding
 behavior.
+
+## Parent-side ordered dispatch
+
+`CM_FIDO_FBB_Parent_Dispatch` is a standalone per-peer/session dispatcher. It
+accepts supervisor `send_application` and `frame_durable` messages in exact
+sequence, limits queued messages to 64 and payload bytes to 262,144, and
+processes at most 16 messages per pump. It is not wired into live forwarding.
+The integration must call `accept()` on every supervisor message in order;
+invalid events, gaps, or a full queue fail that peer's dispatcher. Because the
+supervisor has already decoded those events, overflow is a channel failure,
+not permission to drop or replay a message. Stop the child and retain staged
+records for recovery. Other peers require independent dispatchers.
+
+The send callback is called with the verified peer and raw application bytes.
+It must return `true` only when it has accepted all bytes, and `false` only
+when it accepted none; a `false` result leaves the action and all later events
+queued for retry. A thrown exception or non-boolean result fails the channel
+and the send outcome must be treated as unknown. Do not blindly retry an
+uncertain send. The direct AX/IP link engine's `sendApplication` can be passed
+as this callback; disconnected links return false and connected links queue
+all bytes. The caller must preserve that all-or-nothing contract for any other
+transport.
+
+A `frame_durable` event reaches the existing frame handoff only after all prior
+send requests have been accepted by the callback. `readyForCleanup()` reports
+the child-reported durable IDs, while `cleaned()` must be called only after
+successful spool cleanup. A link-engine queue acceptance is in memory: it does
+not prove transmission or remote acknowledgment and does not make the action
+and spool cleanup atomic across a crash. The future live integration must
+resolve that crash window and coordinate shutdown, child reaping, and spool
+recovery before using these reports to remove production records.
+
+The native regression uses a real receiver child with temporary session
+storage and a database stub, then queues its greeting through a real AX.25 link
+engine. It does not transmit over a network or verify WordPress persistence.
