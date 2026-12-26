@@ -265,6 +265,21 @@ expect($forwarder->reverseMode($peer) === null
     && in_array('packet_fbb_reverse_fq_received', array_column($events, 'event'), true),
     'FQ ends the forwarder reverse turn and is recorded separately from a transport close');
 
+// Drive the forwarder's actual post-FQ cleanup. Port 1 must not discard
+// queued application data, and another idle peer must not wait for it.
+$otherPeer = 'KE0GB-7';
+$otherSabm = $inbound(0x2f);
+$otherSabm['source'] = $otherPeer;
+$engine->handle($otherSabm, $otherPeer, $send, $log);
+$disconnectWhenIdle = new ReflectionProperty(CM_FIDO_AX25_FBB_Forwarder::class, 'disconnectWhenIdle');
+if (PHP_VERSION_ID < 80100) {
+    $disconnectWhenIdle->setAccessible(true);
+}
+$disconnectWhenIdle->setValue($forwarder, [$peer => true, $otherPeer => true]);
+$forwarder->tick([], $engine, [$peer, $otherPeer], $send);
+expect($engine->isConnected($peer), 'Port 1 FBB cleanup waits for its unacknowledged application data');
+expect($engine->isDisconnecting($otherPeer), 'a different idle peer can close while the first peer drains');
+
 expect(!$engine->disconnectPeer($peer, $send, $log, true),
     'normal disconnect waits for queued SID and FF data');
 $engine->disconnectPeer($peer, $send, $log);

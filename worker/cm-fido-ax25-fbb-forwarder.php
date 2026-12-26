@@ -189,10 +189,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
     /** Check the independent forwarding and reverse poll schedules. */
     public function tick(array $routes, CM_FIDO_AX25_Link_Engine|CM_FIDO_VARA_Port $links, array $peerCalls, callable $sendFrame, array $terminalPeers = [], ?callable $hasInboundConversation = null, bool $batchQueueLookup = false): void
     {
+        // Keep each peer's queued and unacknowledged data until its AX.25
+        // window is drained; do not make other peers wait for that drain.
         foreach (array_keys($this->disconnectWhenIdle) as $peer) {
             if (!isset($this->netrom[$peer]) && !isset($terminalPeers[$peer])
                 && ((!$links->isConnected($peer) && !$links->isConnecting($peer) && !$links->isDisconnecting($peer))
-                    || $links->disconnectPeer($peer, $sendFrame, $this->log, $this->transportPort > 1))) {
+                    || $links->disconnectPeer($peer, $sendFrame, $this->log, true))) {
                 unset($this->disconnectWhenIdle[$peer]);
             }
         }

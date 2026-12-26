@@ -57,6 +57,9 @@ Open **Anything Goes BBS → Packet Ports** to configure the Port 1 AX/IP listen
 
 The **Packet Station → Routes** page separates connected-mode session state from recent peer activity. **Heard within 30 minutes** means the AX/IP worker accepted an inbound frame, including a NODES broadcast; it does not prove that a new connection will succeed. The exact last-heard UTC time remains visible. Direction and NET/ROM evidence are marked current, attempt, or last as applicable. While connected, Node-Node means an incoming NET/ROM frame was accepted or an outgoing NET/ROM frame was acknowledged. A missing or stale worker snapshot is unavailable.
 
+After a direct Port 1 FBB exchange, the worker waits for that peer's queued and unacknowledged application data before requesting an idle link disconnect. A different peer can drain or disconnect independently. This does not keep an FBB session or AX.25 neighbor link permanently open; see the [AX/IP persistence and isolation stages](AXIP-Persistence-and-Isolation.md).
+
+
 Port 1 resolves hostname MAPs in separate short-lived processes. A slow lookup for one peer can time out without waiting for other peers. If the worker cannot start a resolver process, it logs `map_resolver_start_failed` and `map_resolver_fallback` and uses the previous synchronous lookup. `map_resolve_timeout` identifies a lookup that exceeded 15 seconds. A learned UDP endpoint is retained while it is recent; after 15 minutes without that peer, a changed DNS address can replace it.
 
 
