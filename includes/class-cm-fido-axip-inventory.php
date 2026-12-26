@@ -183,11 +183,14 @@ final class CM_FIDO_AXIP_Inventory
             ['proposals'=>count($bids),'source'=>$record['source'],'destination'=>$record['destination']];
     }
 
-    public function rows(bool $archived=false,int $offset=0,int $limit=0): Generator
+    public function rows(bool $archived=false,int $offset=0,int $limit=0,string $after=''): Generator
     {
         $dir=$this->root.($archived ? '/.quarantine' : '');
         if (is_link($dir)) throw new RuntimeException('Unsafe directory.');
         $paths=array_filter(glob($dir.'/*.json') ?: [],static fn($file)=>preg_match('/^\d{14}-[a-f0-9]{16}\.json$/D',basename($file)));
+        if ($after !== '') {
+            $paths=array_filter($paths,static fn($file)=>strcmp(basename($file,'.json'),$after)>0);
+        }
         foreach (array_slice($paths,$offset,$limit ?: null) as $file) {
             $id = basename($file,'.json');
             if (!preg_match('/^\d{14}-[a-f0-9]{16}$/D',$id)) continue;

@@ -143,6 +143,8 @@ Open **Anything Goes BBS → Trace Bulletin by BID** and enter the exact BID. Th
 
 On the **Packet Station**, the bulletin reader offers **Reply** for a public follow-up and **Reply to Sender** for private Personal Mail. Both quote the original in the web draft. Public replies prefill the area and distribution. Review the selected distribution before posting, particularly on cards that forward by explicit distribution.
 
+For a large backlog, open **Tools → AX/IP spool** and use **Preview matches** with **All matching files across all pages**. Check the classifications and holds, back up the database and spool, then stop the AX/IP worker before confirming. The **Archive** tab supports bulk restore for inspection. See the [spool maintenance steps](AXIP-Persistence-and-Isolation.md#reviewing-a-historical-queue).
+
 Open **Packet Bulletin Quarantine** (page slug cm-fido-packet-quarantine) to review the source, BID, reason, and received message. Personal Mail and NTS traffic use separate private storage. Expand **View message** to see routing and control details. The AX/IP spool section shows staged records and allows diagnostic decoding. **Clean safe old records** applies its listed eligibility rules. Recovery references in the Packet Report identify frame IDs used by saved FBB sessions.
 
 ### NTS Traffic and legacy bulletin pages

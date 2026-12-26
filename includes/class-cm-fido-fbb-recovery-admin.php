@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 defined('ABSPATH') || exit;
 require_once __DIR__.'/class-cm-fido-axip-inventory.php';
+require_once __DIR__.'/class-cm-fido-axip-bulk.php';
 
 /** Authorized WordPress view and explicit resolution for retained FBB records. */
 final class CM_FIDO_FBB_Recovery_Admin
@@ -11,6 +12,7 @@ final class CM_FIDO_FBB_Recovery_Admin
     {
         add_action('admin_post_cm_fido_axip_control', [self::class, 'control']);
         add_action('admin_post_cm_fido_axip_summary', [self::class, 'download']);
+        add_action('wp_ajax_' . CM_FIDO_AXIP_Bulk::ACTION, [CM_FIDO_AXIP_Bulk::class, 'request']);
         add_action('admin_post_cm_fido_spool_move',[self::class,'moveFrame']);
         add_action('admin_menu', [self::class, 'menu']);
         add_action('admin_post_cm_fido_fbb_recovery_resolve', [self::class, 'resolve']);
@@ -111,12 +113,17 @@ final class CM_FIDO_FBB_Recovery_Admin
             echo '<p>Spool unavailable.</p></div>';
             return;
         }
-        echo '<table class="widefat striped"><thead><tr>';
+        CM_FIDO_AXIP_Bulk::controls($archive);
+        echo '<table class="widefat striped"><thead><tr><th class="column-cb"><input type="checkbox" data-spool-all aria-label="Check eligible files on this page"></th>';
         foreach (['Frame','MAP','From / To','Age','Classification','Recovery','Stored / proposed','Action'] as $label) echo '<th>'.esc_html($label).'</th>';
         echo '</tr></thead><tbody>';
         foreach (array_slice($rows,0,50) as $row) {
             $id=$row['id'];
-            echo '<tr>';
+            echo '<tr><th class="column-cb">';
+            if (CM_FIDO_AXIP_Bulk::eligible($row, $archive)) {
+                echo '<input type="checkbox" data-spool-frame value="'.esc_attr($id).'" aria-label="Select '.esc_attr($id).'">';
+            }
+            echo '</th>';
             foreach ([$id,$row['peer'] ?? '',($row['source'] ?? '').' / '.($row['destination'] ?? ''),
                 isset($row['age']) ? human_time_diff(time()-$row['age'],time()) : '',$row['kind'] ?? '',
                 $row['status'],($row['stored'] ?? 0).' / '.($row['proposals'] ?? 0)] as $value) echo '<td>'.esc_html($value).'</td>';

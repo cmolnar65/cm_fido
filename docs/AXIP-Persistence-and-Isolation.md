@@ -340,10 +340,27 @@ php worker/cm-fido-axip-inventory.php --wp-path=/var/www/wordpress \
 
 Stop the AX/IP worker before archive or restore. Make a backup of the spool
 and database first. For an individual frame, use **Archive** or **Restore**.
-For reviewed bulk maintenance, run the same CLI command with
+For bulk maintenance in **Tools → AX/IP spool**, use **Pending** to
+archive or **Archive** to restore. Enable JavaScript and follow these steps.
+
+1. Choose **All matching files across all pages** or check eligible rows on
+   the current page. Optionally narrow by exact MAP callsign (including
+   SSID), classification and minimum frame age in days.
+2. Choose **Preview matches**. You can preview with the worker running.
+   Check the totals by type and the reasons files will stay in place.
+   Only unclaimed node banners and empty SABM records at least 24 hours old
+   marked as archive candidates qualify for bulk archive. A restored frame
+   stays out of later bulk archives. Bulk restore accepts unblocked archived
+   records and never replays them.
+3. With a backup and the worker stopped, confirm the count once. Keep the
+   page open while it moves batches of up to 50 files. Previews expire
+   after 30 minutes and are specific to your administrator account.
+4. **Stop after current batch** leaves completed moves intact. After a stop,
+   error or expired preview, refresh and preview again to work on remaining
+   files. Check any skips, then restart the worker if you stopped it.
+
+The CLI alternative for bulk archive is the same inventory command with
 `--archive-candidates --actor=ID` using an administrator's numeric user ID.
-Only unclaimed node banners and empty SABM records at least one day old are
-candidates. A restored frame stays out of subsequent bulk selections.
 Recheck all statuses against the actual site database. A separate test
 database cannot know whether a production owner or transaction exists.
 
