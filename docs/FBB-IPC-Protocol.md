@@ -164,3 +164,37 @@ limit is reached, stop accepting new work and rotate the child session after
 all outstanding work is resolved; unresolved work requires recovery. Each
 JSON acknowledgment payload is limited to 8,192 bytes, so large groups must be
 split into ordered batches. Limits and cleanup apply independently per peer.
+
+## Child-side frame processing contract
+
+`CM_FIDO_FBB_Child_Frame_Handler` is a standalone child-side adapter for the
+receiver callback signature `(peer, bytes, queue ID, reverse mode)`. It is not
+yet connected to a running subprocess or live forwarding. The future child
+must open its own WordPress/database connection and use the existing receiver
+only after its callback's persistence and recovery behavior has been verified
+across process exits.
+
+The parent sends `frame_input` with a canonical JSON object containing exactly
+`id`, `bytes`, and `reverse`. `id` is the staged spool ID, `bytes` is canonical
+base64 of nonempty binary information, and `reverse` is null, `FA`, `FB`, `FC`,
+`MBL`, or `MBL-IN`. The JSON payload is at most 65,536 bytes, including base64
+and metadata. The child runtime must attach its known channel peer and session
+to the decoded event passed to the handler; IPC framing validates incoming
+identity and sequence. Do not log payloads.
+
+The handler gives the decoded bytes to its callback and accepts only a list of
+previously received, unresolved IDs as the callback's durable result. It
+returns `frame_durable` messages compatible with the parent handoff. Reports
+are split into batches of at most 200 IDs. The callback is responsible for
+persisting session and message state before returning IDs; this adapter cannot
+prove that persistence occurred. If processing fails, the channel fails and
+unresolved spool records must remain available for recovery.
+
+Replies remain in the child's bounded outbox until the IPC output queue accepts
+`nextReply()`, after which the runtime calls `replyQueued()`. While a reply is
+waiting, the runtime must stop delivering further input to this handler. The
+handler enforces this backpressure without failing the channel. Each session
+permits at most 256 unresolved frame IDs and 4,096 unique IDs; rotate only
+after outstanding work is resolved. On process failure, recover from the
+parent's spool and durable FBB/BID state; neither an IPC write nor this
+in-memory outbox proves that the parent received the reply.
