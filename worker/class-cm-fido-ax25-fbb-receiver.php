@@ -37,7 +37,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     private bool $recordSendIntents = false;
     private int $sendSequence = 1;
 
-    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '', private ?Closure $onReverseRequest = null, bool $useDatabaseCheckpoint = false, string $recoverySession = '', bool $recordSendIntents = false)
+    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '', private ?Closure $onReverseRequest = null, bool $useDatabaseCheckpoint = false, string $recoverySession = '', bool $recordSendIntents = false, private bool $supervised = false)
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->useDatabaseCheckpoint = $useDatabaseCheckpoint;
@@ -73,6 +73,9 @@ final class CM_FIDO_AX25_FBB_Receiver
         if ($peerCall === '' || $information === '' || !preg_match('/^\d{14}-[a-f0-9]{16}$/D', $queueId) || !class_exists('wpdb')) {
             return [];
         }
+        if ($this->supervised && !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall)) {
+            throw new RuntimeException('FBB owner lost.');
+        }
         if ($this->useDatabaseCheckpoint && !CM_FIDO_FBB_Recovery_DB::acquireOwner($peerCall)) {
             ($this->log)(['event'=>'packet_fbb_peer_owner_busy','peer'=>$peerCall]);
             return [];
@@ -80,6 +83,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         if ($this->useDatabaseCheckpoint) {
             if (!CM_FIDO_FBB_Recovery_DB::claim($peerCall, $this->recoverySession, $queueId, true)) {
                 ($this->log)(['event'=>'packet_fbb_frame_claim_blocked','peer'=>$peerCall]);
+                if ($this->supervised) throw new RuntimeException('FBB claim unavailable.');
                 if (!in_array($peerCall, $this->frameClaims, true)) CM_FIDO_FBB_Recovery_DB::releaseOwner($peerCall);
                 return [];
             }
@@ -1607,6 +1611,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         $path = $this->sessionPath($peerCall);
         if ($this->useDatabaseCheckpoint) {
             $saved = CM_FIDO_FBB_Recovery_DB::saveCheckpoint($peerCall, $state, true);
+            if (!$saved && $this->supervised) throw new RuntimeException('FBB checkpoint unavailable.');
             if ($saved) $this->sessions[$peerCall] = $state;
             return $saved;
         }
@@ -1647,7 +1652,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         if (!CM_FIDO_FBB_Recovery_DB::completeClaim($peer, $this->recoverySession, $frameId, true)) return false;
         unset($this->frameClaims[$frameId]);
         $state = $this->sessions[$peer] ?? [];
-        if (self::isEmptySession($state) && !in_array($peer, $this->frameClaims, true)) {
+        if (!$this->supervised && self::isEmptySession($state) && !in_array($peer, $this->frameClaims, true)) {
             CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
         }
         return true;

@@ -62,6 +62,27 @@ $route = [
     'connect_script' => "C 1 KO4YAW-15\r\nBBS",
 ];
 
+// Interleave two direct forwarding sessions without opening a transport.
+$concurrentWrites = [];
+$concurrent = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW',
+    static function (string $call, string $bytes) use (&$concurrentWrites): bool {
+        $concurrentWrites[$call][] = $bytes;
+        return true;
+    }, static function (array $event): void {});
+$other = 'N2NOV-7';
+$otherRoute = array_replace($route, ['callsign'=>'N2NOV', 'connect_script'=>"C 1 N2NOV-7\r\nBBS"]);
+$concurrentEngine = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 1, '');
+$concurrent->tick([$route, $otherRoute], $concurrentEngine, [$peer, $other], static fn(): bool => true);
+$concurrent->onLinkConnected($peer);
+$concurrent->onLinkConnected($other);
+$concurrent->handleInformation($peer, ";FW: KO4YAW-15\r[BPQ-6.0-B1F$]\r");
+$concurrent->handleInformation($other, ";FW: N2NOV\r[BPQ-6.0-B1F$]\rde N2NOV>\r");
+expect($concurrentWrites[$peer] === ["BBS\r"] && end($concurrentWrites[$other]) === "FF\r",
+    'a peer waiting for a prompt does not block a concurrent reverse poll');
+$concurrent->handleInformation($peer, "de KO4YAW-15>\r");
+expect(end($concurrentWrites[$peer]) === "FF\r" && $concurrent->reverseMode($peer) === 'FA'
+    && $concurrent->reverseMode($other) === 'FA', 'explicit SSID 15 and bare station claims negotiate independent reverse turns');
+
 $pollEngine = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 1, '', false, false);
 $pollForwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $sendText, $log);
 $lastAttempt = new ReflectionProperty(CM_FIDO_AX25_FBB_Forwarder::class, 'lastAttempt');
@@ -223,6 +244,10 @@ expect($signonHandled === [$signonId, $promptId], 'completing the mailbox prompt
 expect($writes === ["BBS\r", ";FW: KO4YAW\r[ANYGO-0.2.0-B1FHIM$]\r", "FF\r"],
     'B12 offer with B1-only card yields B1 SID followed by FF');
 expect($forwarder->reverseMode($peer) === 'FA', 'the negotiated B1 mode governs the reverse receive turn');
+expect(CM_FIDO_FBB_Calling_Station::matches(';FW: KO4YAW-15', 'KO4YAW-15'), 'six-character calling station accepts explicit SSID 15');
+expect(CM_FIDO_FBB_Calling_Station::matches(';FW: KO4YAW', 'KO4YAW-15'), 'bare station also matches the verified SSID 15 link');
+expect(!CM_FIDO_FBB_Calling_Station::matches(';FW: KO4YAW-15', 'KO4YAW-7'), 'SSID 15 cannot impersonate a sibling link');
+expect(!CM_FIDO_FBB_Calling_Station::matches(';FW: KO4YAW-16', 'KO4YAW-16'), 'invalid AX.25 SSID is rejected');
 expect(CM_FIDO_FBB_Calling_Station::matches(';FW: N2NOV', 'N2NOV-7'), 'a bare claim matches the verified station');
 expect(!CM_FIDO_FBB_Calling_Station::matches(';FW: N2NOV-1', 'N2NOV-7'), 'a different claimed SSID cannot substitute for the transport SSID');
 expect(!CM_FIDO_FBB_Calling_Station::matches(';FW: N2NOV OTHER', 'N2NOV-7'), 'additional polling identities are not accepted');

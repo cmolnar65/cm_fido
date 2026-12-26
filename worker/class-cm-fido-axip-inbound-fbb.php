@@ -20,7 +20,9 @@ final class CM_FIDO_AXIP_Inbound_FBB
     private bool $callerVerified = false;
     private array $sidIds = [];
     private ?string $mode = null;
-    private CM_FIDO_AX25_FBB_Receiver $receiver;
+    private ?CM_FIDO_AX25_FBB_Receiver $receiver = null;
+    private ?Closure $reverse;
+    private bool $started = false;
     private Closure $spool;
     private ?CM_FIDO_AX25_FBB_Forwarder $pickup = null;
     private Closure $finish;
@@ -28,14 +30,15 @@ final class CM_FIDO_AXIP_Inbound_FBB
 
     public function __construct(
         public string $peer,
-        string $destination,
+        private string $destination,
         private array $route,
         string $spoolDirectory,
         callable $spool,
         callable $finish,
         callable $log,
         private string $transportCall,
-        string $sessionNamespace = 'inbound-application:'
+        string $sessionNamespace = 'inbound-application:',
+        private ?CM_FIDO_AXIP_FBB_Service $service = null
     ) {
         $this->spool = Closure::fromCallable($spool);
         $this->finish = Closure::fromCallable($finish);
@@ -43,36 +46,34 @@ final class CM_FIDO_AXIP_Inbound_FBB
         $this->lastInput = time();
         $script = CM_FIDO_AX25_FBB_Forwarder::connectSteps((string) ($route['connect_script'] ?? ''));
         $text = !empty($script['mbl']);
-        $this->receiver = new CM_FIDO_AX25_FBB_Receiver(
-            $destination, $spoolDirectory,
-            function (string $peer, string $line): void {
-                $this->output .= $line;
-                if ($line === "FQ\r") {
+        $this->reverse = !$text && (empty($route['forward_nts']) || empty($route['nts_pickup_only'])) ? null : function () use ($destination, $log): bool {
+            $sender = new CM_FIDO_AX25_FBB_Forwarder($destination, function (string $peer, string $bytes): bool {
+                $this->output .= $bytes;
+                if ($bytes === "FQ\r" || $bytes === "*** DONE\r") {
                     $this->closing = true;
                 }
-            },
-            $log,
-            $sessionNamespace,
-            !$text && (empty($route['forward_nts']) || empty($route['nts_pickup_only'])) ? null : function () use ($destination, $log): bool {
-                $sender = new CM_FIDO_AX25_FBB_Forwarder($destination, function (string $peer, string $bytes): bool {
-                    $this->output .= $bytes;
-                    if ($bytes === "FQ\r" || $bytes === "*** DONE\r") {
-                        $this->closing = true;
-                    }
-                    return true;
-                }, $log);
-                $routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes();
-                $started = $this->mode === 'MBL-IN'
-                    ? $sender->beginMblPickup($this->peer, $this->route, $routes)
-                    : $sender->beginTrafficPickup($this->peer, $this->mode, $this->route, $routes);
-                if (!$started) {
-                    return false;
-                }
-                $this->pickup = $sender;
                 return true;
+            }, $log);
+            $routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes();
+            $started = $this->mode === 'MBL-IN'
+                ? $sender->beginMblPickup($this->peer, $this->route, $routes)
+                : $sender->beginTrafficPickup($this->peer, $this->mode, $this->route, $routes);
+            if (!$started) {
+                return false;
             }
-        );
-        $this->receiver->onLinkConnected($peer);
+            $this->pickup = $sender;
+            return true;
+        };
+        if ($this->service === null) {
+            $this->receiver = new CM_FIDO_AX25_FBB_Receiver(
+                $destination, $spoolDirectory,
+                function (string $peer, string $line): void {
+                    $this->output .= $line;
+                    if ($line === "FQ\r") $this->closing = true;
+                }, $log, $sessionNamespace, $this->reverse
+            );
+            $this->receiver->onLinkConnected($peer);
+        }
         $binary = !empty($route['allow_binary']);
         $flags = $binary ? 'B' : '';
         $flags .= $binary && !empty($route['use_b1']) ? '1' : '';
@@ -163,17 +164,44 @@ final class CM_FIDO_AXIP_Inbound_FBB
             }
             ($this->log)(['event' => 'packet_fbb_inbound_sid_negotiated', 'peer' => $this->peer,
                 'proposal_format' => $this->mode]);
-            $this->receiver->beginFbbConversation($this->peer);
+            if ($this->service !== null) {
+                try {
+                    $this->service->mailbox($this->peer, $this->destination,
+                        function (string $peer, string $bytes): bool {
+                            if ($this->closing || strlen($this->output) + strlen($bytes) > 262144) return false;
+                            $this->output .= $bytes;
+                            return true;
+                        },
+                        $this->reverse === null ? null : function (): void {
+                            if (!(($this->reverse)())) {
+                                $this->output .= $this->mode === 'MBL-IN' ? "*** DONE\r" : "FQ\r";
+                            }
+                        },
+                        function (): void { if ($this->pickup === null) $this->closing = true; },
+                        function (): void { $this->closing = true; });
+                    $this->started = true;
+                } catch (Throwable $error) {
+                    $this->closing = true;
+                    throw $error;
+                }
+            } else {
+                $this->receiver->beginFbbConversation($this->peer);
+            }
             if ($this->mode === 'MBL-IN') {
                 $this->output .= ">\r";
             }
             $bytes = $this->sidBuffer;
             $this->sidBuffer = '';
             array_pop($this->sidIds);
-            foreach ($this->sidIds as $sidId) {
+            if ($this->service === null) foreach ($this->sidIds as $sidId) {
                 ($this->finish)($sidId);
             }
+            if ($this->service === null) $this->sidIds = [];
+        }
+        if ($this->service !== null) {
+            $this->service->submitMailbox($this->peer, $bytes, $id, $this->mode, $this->sidIds);
             $this->sidIds = [];
+            return;
         }
         foreach ($this->receiver->handleInformation($this->peer, $bytes, $id, $this->mode) as $handled) {
             ($this->finish)($handled);
@@ -224,6 +252,10 @@ final class CM_FIDO_AXIP_Inbound_FBB
         if ($this->pickup !== null) {
             $this->pickup->onLinkDisconnected($this->peer, 'link_disconnected');
         }
-        $this->receiver->onLinkConnected($this->peer);
+        if ($this->started) {
+            $this->service->stop($this->peer);
+            $this->started = false;
+        }
+        $this->receiver?->onLinkConnected($this->peer);
     }
 }

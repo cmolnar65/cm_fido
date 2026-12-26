@@ -141,6 +141,22 @@ final class CM_FIDO_FBB_Recovery_DB
         unset(self::$ownedPeers[$peer]);
     }
 
+    /** A new transport session must not replace unreconciled work from a dead owner. */
+    public static function canStartReceiver(string $peer): bool
+    {
+        global $wpdb;
+        $peer = self::normalizePeer($peer);
+        if (!self::ownerIsHeld($peer)) return false;
+        $table = self::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Read current recovery barriers under the peer lock.
+        $pending = $wpdb->get_var($wpdb->prepare(
+            "SELECT record_id FROM %i WHERE peer=%s AND ((record_type='claim' AND state='claimed')
+             OR (record_type='intent' AND (state='uncertain' OR resolution='do_not_retry'))) LIMIT 1",
+            $table, $peer
+        ));
+        return $wpdb->last_error === '' && $pending === null && self::ownerIsHeld($peer);
+    }
+
     public static function claim(string $peer, string $session, string $frameId, bool $requireOwner = false): bool
     {
         self::ready();

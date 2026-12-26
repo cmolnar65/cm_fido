@@ -28,7 +28,7 @@ final class CM_FIDO_FBB_Parent_Dispatch
      * without accepting any. An exception means the outcome is unknown.
      */
     public function __construct(string $peer, string $session, callable $send,
-        CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents = null)
+        CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents = null, private ?Closure $control = null)
     {
         $this->peer = strtoupper(trim($peer));
         $this->session = $session;
@@ -53,7 +53,8 @@ final class CM_FIDO_FBB_Parent_Dispatch
         if (($event['event'] ?? null) !== 'message' || ($event['peer'] ?? null) !== $this->peer
             || ($event['session'] ?? null) !== $this->session || !is_int($event['seq'] ?? null)
             || $this->sequenceExhausted || $event['seq'] !== $this->nextSequence
-            || !in_array($type, ['send_application', 'frame_durable'], true)
+            || (!in_array($type, ['send_application', 'frame_durable'], true)
+                && ($this->control === null || !in_array($type, ['frame_done', 'pickup', 'receiver_log'], true)))
             || !is_string($payload) || $payload === '' || strlen($payload) > 65536
             || ($type === 'frame_durable' && strlen($payload) > 8192)
             || count($this->events) >= self::MAX_EVENTS || $this->eventBytes + strlen($payload) > self::MAX_BYTES) {
@@ -94,8 +95,10 @@ final class CM_FIDO_FBB_Parent_Dispatch
                     $accepted = ($this->send)($this->peer, $event['payload']);
                     if (!is_bool($accepted)) throw new RuntimeException('Invalid FBB send outcome.');
                     if (!$accepted) break;
-                } else {
+                } elseif ($event['type'] === 'frame_durable') {
                     $this->handoff->acceptDurable($event);
+                } else {
+                    ($this->control)($this->peer, $event['type'], $event['payload']);
                 }
                 $this->eventBytes -= strlen($event['payload']);
                 array_shift($this->events);

@@ -1,9 +1,49 @@
 # FBB IPC framing contract
 
-This document describes the first building block for FBB process isolation. The
-codec is not wired into the AX/IP worker: existing FBB forwarding, spool
-handling, and packet operation are unchanged. It does not start or supervise a
-child process.
+## Port 1 live receiver
+
+The long-running AX/IP worker uses one supervised PHP receiver per active
+peer, up to 32 children. The parent owns the sockets, AX.25 sequence and
+retry state, NET/ROM circuits, outbound forwarder, link queues and spool.
+Direct receive, incoming mailbox sessions and reverse turns from outbound
+polls use the same pool. The parent handles outgoing offers, responses and
+mailbox negotiation. It hands off receiver bytes with the negotiated mode
+and routes replies back to the originating link, mailbox or NET/ROM circuit.
+
+The parent starts the receiver entry point with `--live=direct`,
+`--live=reverse`, `--live=mailbox` or `--live=pickup`. The last three start
+with the greeting already negotiated. The live driver uses the database
+receiver directly. The older file bridge and separate journal service
+described below remain available for standalone tests. The live receiver
+performs its own journal operations under its connection's peer lock.
+
+1. The parent keeps the original spool file and submits one frame per peer
+   at a time. The input queue and outstanding IDs share a 256-frame limit.
+2. The child claims the ID, parses the input and persists its checkpoint
+   before publishing buffered actions. It records an uncertain intent before
+   each `send_application` or `pickup`. Only the parent can enqueue bytes or
+   start the requested pickup. A blocked queue stalls only this peer.
+3. The parent replies `accepted` with the current frame ID after local
+   acceptance. The child matches the receipt before resolving the intent.
+   This says nothing about remote acceptance. An exception or lost receipt
+   leaves the intent uncertain.
+4. The child emits `frame_durable` for safe IDs. The parent validates the
+   batch, finishes the spool records and returns one `cleaned` receipt per
+   successful ID. Only then can the owning child complete each database
+   claim. A crash between cleanup and claim completion leaves a claim for
+   operator review. No automatic replay is attempted.
+5. An ordered `frame_done` contains the current ID and parser phase.
+   A partial command may finish its processing turn without retiring its ID.
+   `receiver_log` carries an event name only. Malformed replies, failures
+   and a 30-second processing timeout stop the affected channel. The parent
+   reaps children before releasing reservations. A new owner refuses to
+   reset unresolved claims, uncertain sends or partial checkpoints.
+
+Only the child waits synchronously for confirmations. Shutdown leaves
+unconfirmed work for review in **Tools → FBB Recovery**. The parent still
+performs disk cleanup and outbound WordPress operations synchronously.
+This protocol does not provide an atomic commit spanning InnoDB, disk and
+the remote peer.
 
 ## Channel and frame
 
@@ -108,28 +148,14 @@ calling `start()` again. Each new start gets a distinct session ID. A failed
 or malformed child channel must not cause another peer's channel to be closed.
 The native adapter supervises the direct child, not arbitrary descendants.
 
-This supervisor is not connected to live FBB sessions yet.
-
-## Durability and later work
-
-The codec does not acknowledge AX.25 frames, commit FBB messages, remove spool
-files, or provide exactly-once processing. A successful frame decode means only
-that a local event was framed correctly.
-
-The later integration must define which process owns each staged frame, what
-constitutes durable acceptance, and when the parent may retire a spool record.
-If a process or channel fails before the required acknowledgment, the work
-must remain recoverable under the existing spool and BID rules. Process
-supervision, actual FBB isolation, fallback behavior, and native socket tests
-are subsequent steps in the
-[AX/IP persistence and isolation plan](AXIP-Persistence-and-Isolation.md).
+The supervisor handles process lifetime. The Port 1 service owns the
+spool decisions described above.
 
 ## Staged-frame handoff contract
 
 The standalone `CM_FIDO_FBB_Frame_Handoff` records frame IDs for one peer and
 one supervisor session. It does not enqueue events, start a child, persist
-state, or delete spool files; the live worker does not yet use it. A future
-integration must retain the staged spool record throughout this handoff.
+state or delete spool files. The live service retains the staged spool record throughout this handoff.
 
 Before enqueueing a frame, the parent checks `canRegister($queueId)`. If the
 supervisor accepts the event, the parent calls `register($queueId)` immediately
@@ -168,11 +194,8 @@ split into ordered batches. Limits and cleanup apply independently per peer.
 ## Child-side frame processing contract
 
 `CM_FIDO_FBB_Child_Frame_Handler` is a standalone child-side adapter for the
-receiver callback signature `(peer, bytes, queue ID, reverse mode)`. It is not
-yet connected to a running subprocess or live forwarding. The future child
-must open its own WordPress/database connection and use the existing receiver
-only after its callback's persistence and recovery behavior has been verified
-across process exits.
+receiver callback signature `(peer, bytes, queue ID, reverse mode)`. The live child initializes WordPress and its own database connection
+before invoking the receiver.
 
 The parent sends `frame_input` with a canonical JSON object containing exactly
 `id`, `bytes`, and `reverse`. `id` is the staged spool ID, `bytes` is canonical
@@ -266,7 +289,7 @@ behavior.
 `CM_FIDO_FBB_Parent_Dispatch` is a standalone per-peer/session dispatcher. It
 accepts supervisor `send_application` and `frame_durable` messages in exact
 sequence, limits queued messages to 64 and payload bytes to 262,144, and
-processes at most 16 messages per pump. It is not wired into live forwarding.
+processes at most 16 messages per pump. Live mode also validates ordered control messages.
 The integration must call `accept()` on every supervisor message in order;
 invalid events, gaps, or a full queue fail that peer's dispatcher. Because the
 supervisor has already decoded those events, overflow is a channel failure,
@@ -288,9 +311,7 @@ send requests have been accepted by the callback. `readyForCleanup()` reports
 the child-reported durable IDs, while `cleaned()` must be called only after
 successful spool cleanup. A link-engine queue acceptance is in memory: it does
 not prove transmission or remote acknowledgment and does not make the action
-and spool cleanup atomic across a crash. The future live integration must
-resolve that crash window and coordinate shutdown, child reaping, and spool
-recovery before using these reports to remove production records.
+and spool cleanup atomic across a crash. The live confirmation protocol above retains uncertain outcomes for review.
 
 The native regression uses a real receiver child with temporary session
 storage and a database stub, then queues its greeting through a real AX.25 link
@@ -308,7 +329,7 @@ receiver session namespace as the existing Port 1 receiver. The parent must
 therefore give the child exclusive ownership of that peer's session; running
 both receivers for one peer is unsafe.
 
-A future parent launches it through `CM_FIDO_FBB_Native_Child::launch()` with
+The AX/IP parent launches it through `CM_FIDO_FBB_Native_Child::launch()` with
 an argument array containing the PHP executable, child script,
 `--wp-path=...`, `--spool=...`, `--local-call=...`, and optionally
 `--server-name=...`. The supervisor appends the peer and fresh session ID.
@@ -321,15 +342,10 @@ The bootstrap regression launches this entry point with a temporary WordPress
 fixture and stub database. It checks process separation, server name, startup
 output isolation, actual receiver greeting/session persistence, and a failing
 WordPress path. It does not validate a real WordPress database or mail delivery.
-The executable remains disconnected from the live worker; safe transmission
-recovery, production database testing, outbound/reverse/NET/ROM behavior,
-coordinated shutdown, and spool handoff still require integration.
-
 ## Per-peer receiver coordinator
 
 `CM_FIDO_FBB_Receiver_Coordinator` combines a dedicated child supervisor with
-one parent dispatcher per peer. It is a standalone integration step and is
-not connected to the live AX/IP worker. Its send callback must obey the parent
+one parent dispatcher per peer. Its send callback must obey the parent
 dispatcher's all-or-nothing contract. A child is started explicitly with
 `start()`, and a successful `submit()` queues a canonical `frame_input` and
 reserves its spool ID to that peer/session in the same event-loop turn.
@@ -349,12 +365,8 @@ blindly replay any transmission with an uncertain outcome.
 
 Each coordinator prevents the same spool ID being assigned to two of its
 sessions; separate coordinators or processes require an external ownership
-mechanism. The current coordinator deliberately has no spool-deletion method,
-so the existing 256-outstanding-frame limit applies until a safe cleanup
-protocol is integrated. Parent process failure loses these in-memory
-reservations. Durable ownership, response/spool crash consistency, link and
-receiver lifecycle integration, forward/reverse/NET/ROM behavior, and live
-rollout remain outstanding.
+mechanism. The service calls `cleaned()` after successful physical cleanup, freeing
+the ID for capacity accounting. A session cannot reuse a retired ID.
 
 The native coordinator regression starts the actual receiver-child entry point
 with an isolated WordPress fixture and stub database, exercises BBS greeting
@@ -370,7 +382,7 @@ A peer-level database lock serializes the check-and-create operation across
 journal helpers. An earlier unresolved intent blocks a later send for that
 peer.
 
-The live receiver records an intent before calling its existing send callback.
+The in-process fallback records an intent before calling its send callback.
 A true callback result is recorded as `accepted_by_link_queue`; this confirms
 only that the local AX.25/NETROM queue accepted the bytes. A false result is
 recorded as `confirmed_not_sent`, under the callback's all-or-nothing
@@ -399,6 +411,12 @@ WordPress through the bootstrap guard, opens its own database connection, and
 performs the recovery-table operation. The parent dispatcher waits for a
 matching prepared response before calling the send callback.
 
+The outer IPC envelope carries the journal supervisor's channel token.
+The nested `session` is the receiver's 32-character lowercase hexadecimal
+session ID. The journal validates the envelope with its codec and uses the
+nested ID for the database operation and reply. The parent checks both
+identities. A journal channel may outlive a receiver session.
+
 A request has a 30-second timeout measured from the service's first tick after
 submission. A stale, duplicated, invalid, or missing helper reply fails the
 affected request. The peer is stopped and its staged frames remain. If a helper
@@ -413,9 +431,29 @@ may wait on database I/O; measure that behavior on the target database. Process
 startup and OS resource limits still apply. No PHP `fsync()` or extra runtime
 language is required.
 
-The database-backed regression uses native subprocesses against a disposable
+The database-backed regressions use native subprocesses against a disposable
 WordPress test database. Fixture-only runs do not establish database commit
 durability or production behavior.
+
+### Running the FBB regressions
+
+Set `CM_FIDO_TEST_WP_ROOT` to a disposable local WordPress installation
+with this checkout activated and a private InnoDB database. Never use
+production. The live AX/IP, async intent, frame claim, recovery DB and restart scripts
+write synthetic records. Run from the checkout root with PHP CLI and the
+process functions enabled.
+
+```sh
+for test in test_script/*fbb*regression.php; do
+    php "$test" || exit 1
+done
+```
+
+Check for SKIP lines, especially legacy file tests on PHP without `fsync`.
+The restart test kills one of its own receiver children, removes its
+temporary parser cache and resumes from the database. The second peer
+continues independently. Its send callback is local. These tests do not
+exercise an installed radio service or establish remote delivery.
 
 ## Durable staged-frame claims
 
@@ -442,9 +480,7 @@ after the BID ledger and storage tables are checked; the retry decision never
 removes the spool record. A corrupt checkpoint remains blocked until explicit
 review.
 
-The existing child coordinator can issue the same database claims through its
-journal helper, but its outbound child path is still a separate later
-integration. The native database regression covers same-ID competition across
+The standalone coordinator can also issue claims through its journal helper. The native database regression covers same-ID competition across
 sessions, active-owner subprocess protection, corrupt checkpoints, BID
 reconciliation, and operator ordering. It must run against a disposable local
 WordPress database.

@@ -189,6 +189,10 @@ sudoedit /etc/systemd/system/cm-fido-axip.service
 
 Set `WP_SERVER_NAME`, the PHP and worker paths in `ExecStart`, and the service account. The supplied unit uses `RuntimeDirectory=cm-fido-port1`, mode `0700`, and sets `CM_FIDO_PORT1_TERMINAL_SOCKET=/run/cm-fido-port1/terminal.sock` for the terminal bridge.
 
+Port 1 now starts a supervised PHP receiver for each active FBB peer. Install the worker files together. The CLI account needs `proc_open`, `proc_get_status`, `proc_terminate`, `proc_close`, readable WordPress files and enough database connections for the parent and up to 32 children. PCNTL enables orderly SIGTERM and SIGINT handling. Check the startup log's `supervised_fbb` field. The diagnostic `--once` path runs in-process.
+
+For an explicit rollback, stop forwarding, review outstanding recovery records, and set `CM_FIDO_AXIP_FBB_CHILDREN=0` in the service environment before the next start. Never run two Port 1 workers on the same station. A child failure does not trigger an automatic switch to the in-process receiver. See [FBB IPC and recovery](FBB-IPC-Protocol.md).
+
 For raw IPv4 MAPs only, confirm sockets support, then edit a systemd drop-in.
 
 ```sh

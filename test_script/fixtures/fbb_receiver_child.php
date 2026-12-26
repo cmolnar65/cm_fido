@@ -2,12 +2,13 @@
 declare(strict_types=1);
 
 // Offline fixture: real receiver with a minimal database stub and temporary spool.
-class wpdb {}
+require __DIR__ . '/fbb_wp_stub.php';
 require_once dirname(__DIR__, 2) . '/worker/class-cm-fido-fbb-child-runtime.php';
 require_once dirname(__DIR__, 2) . '/worker/class-cm-fido-fbb-child-receiver.php';
 if (PHP_SAPI !== 'cli' || $argc !== 4) exit(2);
 try {
-    $bridge = new CM_FIDO_FBB_Child_Receiver($argv[2], 'KO4YAW-7', $argv[1], static function (array $event): void {});
+    if (!CM_FIDO_FBB_Recovery_DB::acquireOwner($argv[2])) throw new RuntimeException('Fixture owner unavailable');
+    $bridge = new CM_FIDO_FBB_Child_Receiver($argv[2], 'KO4YAW-7', $argv[1], static function (array $event): void {}, $argv[3]);
     $runtime = new CM_FIDO_FBB_Child_Runtime($argv[2], $argv[3], [$bridge, 'receive'],
         [$bridge, 'nextTransmission'], [$bridge, 'transmissionQueued']);
     while (true) {

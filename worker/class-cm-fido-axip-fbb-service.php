@@ -1,0 +1,228 @@
+<?php
+declare(strict_types=1);
+if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+require_once __DIR__ . '/class-cm-fido-fbb-receiver-coordinator.php';
+
+/** One bounded receiver pool for Port 1. Only this parent touches links and spool files. */
+final class CM_FIDO_AXIP_FBB_Service
+{
+    private CM_FIDO_FBB_Child_Supervisor $supervisor;
+    private CM_FIDO_FBB_Receiver_Coordinator $coordinator;
+    private array $peers = [];
+    private array $reverse = [];
+    private array $blocked = [];
+
+    public function __construct(string $root, string $server, string $spool, private string $local,
+        private Closure $send, private Closure $finish, private Closure $log)
+    {
+        $this->supervisor = new CM_FIDO_FBB_Child_Supervisor(function ($peer, $token) use ($root, $server, $spool) {
+            $entry = $this->peers[$peer];
+            return CM_FIDO_FBB_Native_Child::launch([PHP_BINARY, __DIR__ . '/cm-fido-fbb-receiver-child.php',
+                '--wp-path=' . $root, '--server-name=' . $server, '--spool=' . $spool,
+                '--local-call=' . $entry['local'], '--live=' . $entry['role']], $peer, $token);
+        });
+        $this->coordinator = new CM_FIDO_FBB_Receiver_Coordinator($this->supervisor,
+            function ($peer, $bytes): bool {
+                $entry = $this->peers[$peer];
+                if ($entry['current'] === null) throw new RuntimeException('Unexpected receiver output.');
+                $result = ($entry['send'])($peer, $bytes, $entry['netrom']);
+                if ($result === false) return false;
+                if ($result !== true) throw new RuntimeException('Unknown FBB send result.');
+                $this->receipt($peer, 'accepted', $entry['current']);
+                return true;
+            }, null, null, Closure::fromCallable([$this, 'control']));
+    }
+
+    private function receipt(string $peer, string $type, string $payload): void
+    {
+        if (!$this->supervisor->enqueue($peer, $type, $payload)) {
+            throw new RuntimeException('Cannot confirm receiver operation.');
+        }
+    }
+
+    private function control(string $peer, string $type, string $payload): void
+    {
+        $entry = &$this->peers[$peer];
+        if ($type === 'receiver_log' && preg_match('/\Apacket_[a-z0-9_]{1,73}\z/D', $payload)) {
+            ($this->log)(['event'=>$payload, 'peer'=>$peer]);
+            return;
+        }
+        if ($entry['current'] === null) throw new RuntimeException('Unexpected receiver control.');
+        if ($type === 'pickup' && $payload === 'request' && $entry['role'] === 'pickup') {
+            ($entry['pickup'])();
+            $this->receipt($peer, 'accepted', $entry['current']);
+            return;
+        }
+        if ($type !== 'frame_done' || !preg_match('/\A([0-9]{14}-[a-f0-9]{16}):(active|idle|complete)\z/D', $payload, $m)
+            || $m[1] !== $entry['current']) {
+            throw new RuntimeException('Unexpected receiver result.');
+        }
+        $entry['current'] = null;
+        $entry['phase'] = $m[2];
+        $entry['last'] = hrtime(true) / 1e9;
+        if ($m[2] === 'complete' && $entry['complete'] !== null) ($entry['complete'])();
+    }
+
+    private function open(string $peer, string $role, string $local, bool $netrom, Closure $send,
+        ?Closure $pickup = null, ?Closure $complete = null, ?Closure $failed = null): void
+    {
+        if (isset($this->peers[$peer])) throw new RuntimeException('FBB receiver busy.');
+        $this->peers[$peer] = compact('role','local','netrom','send','pickup','complete','failed')
+            + ['queue'=>[], 'current'=>null, 'phase'=>'active', 'last'=>hrtime(true)/1e9, 'stopping'=>false, 'prefix'=>[]];
+        try {
+            $this->coordinator->start($peer);
+        } catch (Throwable $error) {
+            unset($this->peers[$peer]);
+            throw $error;
+        }
+    }
+
+    public function mailbox(string $peer, string $destination, Closure $send, ?Closure $pickup,
+        Closure $complete, Closure $failed): void
+    {
+        $this->open($peer, $pickup ? 'pickup' : 'mailbox', $destination, false, $send, $pickup, $complete, $failed);
+    }
+
+    public function submitMailbox(string $peer, string $bytes, string $id, string $mode, array $prefix): void
+    {
+        if (!isset($this->peers[$peer]['complete'])) throw new RuntimeException('Mailbox unavailable.');
+        if ($prefix) $this->peers[$peer]['prefix'][$id] = $prefix;
+        $this->queue($peer, $bytes, $id, $mode);
+    }
+
+    public function beginFbbConversation(string $peer): void
+    {
+        $this->reverse[$peer] = true;
+    }
+
+    public function onLinkConnected(string $peer): void
+    {
+        unset($this->blocked[$peer], $this->reverse[$peer]);
+        if (!isset($this->peers[$peer]['complete'])) $this->stop($peer);
+    }
+
+    public function handleInformation(string $peer, string $bytes, string $id, ?string $mode, bool $netrom = false): array
+    {
+        if (isset($this->blocked[$peer]) || isset($this->peers[$peer]['complete'])) {
+            throw new RuntimeException('FBB receiver unavailable for this link.');
+        }
+        if (!isset($this->peers[$peer])) {
+            $role = isset($this->reverse[$peer]) || $mode !== null ? 'reverse' : 'direct';
+            try {
+                $this->open($peer, $role, $this->local, $netrom, $this->send);
+            } catch (Throwable $error) {
+                $this->blocked[$peer] = true;
+                throw $error;
+            }
+        }
+        if ($this->peers[$peer]['netrom'] !== $netrom) {
+            $this->fail($peer, 'transport_changed');
+            throw new RuntimeException('FBB transport changed.');
+        }
+        $this->queue($peer, $bytes, $id, $mode);
+        return []; // Cleanup is driven exclusively by the asynchronous durable report.
+    }
+
+    private function queue(string $peer, string $bytes, string $id, ?string $mode): void
+    {
+        $entry = &$this->peers[$peer];
+        if ($entry['stopping'] || $id === '' || $bytes === '' || strlen($bytes) > 4096
+            || count($entry['queue']) + count($this->coordinator->status($peer)['outstanding']) >= 256) {
+            $this->fail($peer, 'input_limit');
+            throw new RuntimeException('FBB input refused; frame retained.');
+        }
+        $entry['queue'][] = [$id, $bytes, $mode];
+    }
+
+    public function hasActiveConversation(string $peer): bool
+    {
+        return isset($this->peers[$peer]);
+    }
+
+    public function hasWork(): bool
+    {
+        foreach ($this->peers as $entry) {
+            if ($entry['current'] !== null || $entry['queue'] || $entry['stopping']) return true;
+        }
+        return false;
+    }
+
+    public function busy(): bool
+    {
+        return $this->peers !== [];
+    }
+
+    private function fail(string $peer, string $reason): void
+    {
+        if ($this->peers[$peer]['stopping']) return;
+        ($this->log)(['event'=>'packet_fbb_child_failed', 'peer'=>$peer, 'reason'=>$reason]);
+        $this->blocked[$peer] = true;
+        $this->stop($peer);
+        if ($this->peers[$peer]['failed'] !== null) ($this->peers[$peer]['failed'])();
+    }
+
+    public function stop(string $peer): void
+    {
+        unset($this->reverse[$peer]);
+        if (!isset($this->peers[$peer]) || $this->peers[$peer]['stopping']) return;
+        $this->peers[$peer]['stopping'] = true;
+        $this->coordinator->stop($peer, hrtime(true)/1e9);
+    }
+
+    public function tick(): void
+    {
+        $now = hrtime(true)/1e9;
+        $this->coordinator->tick($now);
+        foreach (array_keys($this->peers) as $peer) {
+            $entry = &$this->peers[$peer];
+            $status = $this->coordinator->status($peer);
+            if ($status['state'] !== 'running') {
+                if (!$entry['stopping']) $this->fail($peer, $status['reason']);
+                if (!$status['child_running']) {
+                    $this->coordinator->retire($peer);
+                    unset($this->peers[$peer]);
+                }
+                continue;
+            }
+            try {
+                $ready = $status['reported_durable'];
+                if ($ready) {
+                    foreach ($ready as $id) {
+                        foreach ($entry['prefix'][$id] ?? [] as $fragment) {
+                            if (!(($this->finish)($fragment))) throw new RuntimeException('SID cleanup failed.');
+                        }
+                        if (!(($this->finish)($id))) throw new RuntimeException('Frame cleanup failed.');
+                        unset($entry['prefix'][$id]);
+                        $this->receipt($peer, 'cleaned', $id);
+                        $this->coordinator->cleaned($peer, $id);
+                    }
+                }
+                if ($entry['current'] === null && $entry['queue']) {
+                    [$id, $bytes, $mode] = $entry['queue'][0];
+                    if ($this->coordinator->submit($peer, $id, $bytes, $mode)) {
+                        array_shift($entry['queue']);
+                        $entry['current'] = $id;
+                        $entry['last'] = $now;
+                    }
+                } elseif ($entry['current'] !== null && $now - $entry['last'] > 30) {
+                    $this->fail($peer, 'receiver_timeout');
+                } elseif ($entry['current'] === null && !$entry['queue']
+                    && (($entry['phase'] !== 'active' && !$status['outstanding']) || $now - $entry['last'] > 120)) {
+                    $this->stop($peer);
+                }
+            } catch (Throwable $error) {
+                $this->fail($peer, $status['reported_durable'] ? 'cleanup_failed' : 'handoff_failed');
+            }
+        }
+    }
+
+    public function shutdown(): void
+    {
+        foreach (array_keys($this->peers) as $peer) $this->stop($peer);
+        $until = microtime(true) + 12;
+        while ($this->busy() && microtime(true) < $until) {
+            $this->tick();
+            usleep(10000);
+        }
+    }
+}

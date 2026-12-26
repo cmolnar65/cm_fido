@@ -1322,7 +1322,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     }
 
     /** Publish status metadata only. Dates represent eligibility, subject to link availability. */
-    public function partnerStatus(array $routes, array $peerCalls, CM_FIDO_AX25_Link_Engine|CM_FIDO_VARA_Port $links, CM_FIDO_AX25_FBB_Receiver $receiver, int $now): array
+    public function partnerStatus(array $routes, array $peerCalls, CM_FIDO_AX25_Link_Engine|CM_FIDO_VARA_Port $links, CM_FIDO_AX25_FBB_Receiver|CM_FIDO_AXIP_FBB_Service $receiver, int $now): array
     {
         $status = [];
         $windowDue = [];

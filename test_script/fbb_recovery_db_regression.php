@@ -24,12 +24,11 @@ if ($mode === '--lock-probe') {
     $peer = (string) ($argv[2] ?? '');
     echo CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer) ? "LOCKED\n" : "BUSY\n";
     if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
-    if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer2)) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer2);
     exit(0);
 }
 if ($mode === '--lock-crash-probe') {
     $peer = (string) ($argv[2] ?? '');
-    echo CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer) ? "LOCKED\\n" : "BUSY\\n";
+    echo CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer) ? "LOCKED\n" : "BUSY\n";
     // Exit without RELEASE_LOCK: closing this helper's DB connection must release ownership.
     exit(0);
 }
@@ -61,8 +60,12 @@ catch (RuntimeException $error) { $authorizationBlocked = $error->getMessage() =
 remove_filter('wp_die_handler', 'recovery_db_wp_die_handler');
 wp_set_current_user($previousUser);
 recovery_db_check($authorizationBlocked, 'unauthorized WordPress user cannot invoke recovery resolution');
-$peer = 'FBBTEST-1';
-$peer2 = 'FBBTEST-2';
+$station = 'FB' . strtoupper(bin2hex(random_bytes(2)));
+$peer = $station . '-15';
+$peer2 = $station . '-2';
+if (CM_FIDO_FBB_Recovery_DB::listPeer($peer) || CM_FIDO_FBB_Recovery_DB::listPeer($peer2)) {
+    throw new RuntimeException('Test station in use');
+}
 $otherSession = bin2hex(random_bytes(16));
 $session2 = bin2hex(random_bytes(16));
 $session = bin2hex(random_bytes(16));
@@ -115,6 +118,14 @@ try {
     recovery_db_check(!CM_FIDO_FBB_Recovery_DB::beginIntent($peer, $otherSession, 2, []), 'uncertain prior send gates the next session');
     recovery_db_check(CM_FIDO_FBB_Recovery_DB::saveCheckpoint($peer, ['peer'=>$peer,'phase'=>'fbb','pending_queue_ids'=>[$frame]]), 'checkpoint is stored in the database');
     recovery_db_check((CM_FIDO_FBB_Recovery_DB::loadCheckpoint($peer)['pending_queue_ids'][0] ?? '') === $frame, 'checkpoint survives a new store read');
+    $wpdb->query('START TRANSACTION READ ONLY');
+    try {
+        $checkpointRejected = !CM_FIDO_FBB_Recovery_DB::saveCheckpoint($peer, ['peer'=>$peer, 'phase'=>'discard'], true);
+    } finally {
+        $wpdb->query('ROLLBACK');
+    }
+    recovery_db_check($checkpointRejected && (CM_FIDO_FBB_Recovery_DB::loadCheckpoint($peer, true)['pending_queue_ids'][0] ?? '') === $frame,
+        'failed checkpoint update preserves the prior committed pending frame');
 
     // Deliberately corrupt the isolated test checkpoint; the reader must fail
     // closed and leave the record for sysop review.
@@ -153,6 +164,7 @@ try {
     recovery_db_check(proc_close($resolved) === 0 && $resolutionOutput === 'RESOLVED', 'operator resolution is accepted only after active owner exits');
 } finally {
     if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+    if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer2)) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer2);
     // Remove only the unique test peer's records from the disposable DB.
     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Isolated test cleanup.
     $wpdb->delete($table, ['peer'=>$peer]);

@@ -107,36 +107,37 @@ async_check($coordinatorSent === [['K4ABC-4','receiver reply']]
     && $coordinator->status('K4ABC-4')['reported_durable'] === [$idA], 'coordinator pumps helper and sends only after preparation');
 
 if (PHP_SAPI === 'cli' && function_exists('proc_open') && function_exists('proc_get_status')
-    && function_exists('proc_terminate') && function_exists('proc_close') && function_exists('fsync')) {
-    $dir = sys_get_temp_dir() . '/fbb-async-intent-' . bin2hex(random_bytes(8));
-    if (!mkdir($dir, 0700, true)) throw new RuntimeException('Cannot create asynchronous journal fixture');
-    $nativeSupervisor = new CM_FIDO_FBB_Child_Supervisor(static function ($peer, $channel) use ($dir): CM_FIDO_FBB_Child_Transport {
-        return CM_FIDO_FBB_Native_Child::launch([PHP_BINARY, __DIR__ . '/fixtures/fbb_slow_journal_child.php', '--directory=' . $dir], $peer, $channel);
+    && function_exists('proc_terminate') && function_exists('proc_close')) {
+    require __DIR__ . '/fixtures/fbb_test_database.php';
+    $fastPeer = fbb_test_peer(15);
+    $factoryPeer = fbb_test_peer(8);
+    $nativeSupervisor = new CM_FIDO_FBB_Child_Supervisor(static function ($peer, $channel) use ($wpRoot): CM_FIDO_FBB_Child_Transport {
+        return CM_FIDO_FBB_Native_Child::launch([PHP_BINARY, __DIR__ . '/fixtures/fbb_slow_journal_child.php', '--wp-path=' . $wpRoot], $peer, $channel);
     });
     $native = new CM_FIDO_FBB_Process_Intent_Store($nativeSupervisor);
     try {
-        async_check($native->request('K1ABC-1', $sessionA, 1, [$idA]) && $native->request('K2ABC-2', $sessionB, 1, [$idB]), 'native helpers accept independent requests');
+        async_check($native->request('K1ABC-1', $sessionA, 1, [$idA]) && $native->request($fastPeer, $sessionB, 1, [$idB]), 'native helpers accept independent requests');
         $result = null; $deadline = microtime(true) + 6;
         while ($result === null && microtime(true) < $deadline) {
             $native->tick(hrtime(true) / 1e9);
-            $result = $native->result('K2ABC-2', $sessionB, 1);
+            $result = $native->result($fastPeer, $sessionB, 1);
             usleep(10000);
         }
         async_check($result === true && $native->result('K1ABC-1', $sessionA, 1) === null, 'native slow journal child does not delay another peer');
-        $disk = new CM_FIDO_FBB_File_Send_Intent_Store($dir);
-        $records = $disk->inspect('K2ABC-2');
-        async_check(count($records) === 1 && $records[0]['valid'] && $records[0]['state'] === 'uncertain', 'native helper syncs an uncertain intent');
+        $records = CM_FIDO_FBB_Recovery_DB::listPeer($fastPeer);
+        async_check(count($records) === 1 && $records[0]['record_type'] === 'intent'
+            && $records[0]['owner_session'] === $sessionB && $records[0]['intent_frame_count'] === 1
+            && $records[0]['state'] === 'uncertain', 'native helper persists an uncertain receiver-session intent');
         $newSession = str_repeat('d', 32);
-        async_check($native->request('K2ABC-2', $newSession, 1, [$idB]), 'replacement session can request a journal check');
+        async_check($native->request($fastPeer, $newSession, 1, [$idB]), 'replacement session can request a journal check');
         $result = null; $deadline = microtime(true) + 6;
         while ($result === null && microtime(true) < $deadline) {
             $native->tick(hrtime(true) / 1e9);
-            $result = $native->result('K2ABC-2', $newSession, 1);
+            $result = $native->result($fastPeer, $newSession, 1);
             usleep(10000);
         }
         async_check($result === false, 'native helper blocks earlier unresolved session');
-        $factory = CM_FIDO_FBB_Process_Intent_Store::native($dir);
-        $factoryPeer = 'K8ABC-8';
+        $factory = CM_FIDO_FBB_Process_Intent_Store::native($wpRoot);
         try {
             async_check($factory->request($factoryPeer, $sessionA, 1, [$idA]), 'native factory starts production journal child');
             $result = null; $deadline = microtime(true) + 6;
@@ -145,7 +146,7 @@ if (PHP_SAPI === 'cli' && function_exists('proc_open') && function_exists('proc_
                 $result = $factory->result($factoryPeer, $sessionA, 1);
                 usleep(10000);
             }
-            async_check($result === true && count($disk->inspect($factoryPeer)) === 1, 'production journal child writes a synced intent');
+            async_check($result === true && (CM_FIDO_FBB_Recovery_DB::listPeer($factoryPeer)[0]['owner_session'] ?? '') === $sessionA, 'production journal child persists the receiver intent');
         } finally {
             $factory->stopPeer($factoryPeer, hrtime(true) / 1e9);
             $deadline = microtime(true) + 10;
@@ -155,17 +156,15 @@ if (PHP_SAPI === 'cli' && function_exists('proc_open') && function_exists('proc_
     } finally {
         $now = hrtime(true) / 1e9;
         $native->stopPeer('K1ABC-1', $now);
-        $native->stopPeer('K2ABC-2', $now);
+        $native->stopPeer($fastPeer, $now);
         $deadline = microtime(true) + 10;
-        while (($nativeSupervisor->hasPeer('K1ABC-1') || $nativeSupervisor->hasPeer('K2ABC-2')) && microtime(true) < $deadline) {
+        while (($nativeSupervisor->hasPeer('K1ABC-1') || $nativeSupervisor->hasPeer($fastPeer)) && microtime(true) < $deadline) {
             $native->tick(hrtime(true) / 1e9); usleep(10000);
         }
-        foreach ((array) glob($dir . '/*') as $file) @unlink($file);
-        foreach ((array) glob($dir . '/.fbb-*.lock') as $file) @unlink($file);
-        @rmdir($dir);
+        fbb_test_cleanup($fastPeer, $factoryPeer);
     }
-    async_check(!$nativeSupervisor->hasPeer('K1ABC-1') && !$nativeSupervisor->hasPeer('K2ABC-2'), 'native journal helpers are reaped');
+    async_check(!$nativeSupervisor->hasPeer('K1ABC-1') && !$nativeSupervisor->hasPeer($fastPeer), 'native journal helpers are reaped');
 } else {
-    echo "SKIP: native asynchronous journal checks require CLI PHP, proc functions and fsync\n";
+    echo "SKIP: native asynchronous journal checks require CLI PHP, proc functions\n";
 }
 echo "PASS: FBB asynchronous intent checks\n";

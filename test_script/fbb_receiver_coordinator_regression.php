@@ -113,15 +113,7 @@ if (PHP_SAPI === 'cli' && function_exists('proc_open') && function_exists('proc_
     $base = sys_get_temp_dir() . '/fbb-coordinator-' . bin2hex(random_bytes(8));
     $root = $base . '/wp'; $spool = $base . '/spool';
     if (!mkdir($root, 0700, true) || !mkdir($spool, 0700, true)) throw new RuntimeException('Cannot create native fixture directories');
-    $wpStub = <<<'PHP'
-<?php
-define('ABSPATH', __DIR__ . '/');
-class wpdb { public function prepare($query, ...$args) { return $query; } public function get_col($query): array { return []; } }
-class CM_FIDO_Packet_Bulletins { public static function incoming_table(): string { return 'fixture_incoming'; } }
-function get_option($name, $default = false) { return $default; }
-$wpdb = new wpdb();
-PHP;
-    if (file_put_contents($root . '/wp-load.php', $wpStub) === false) throw new RuntimeException('Cannot create native WordPress fixture');
+    if (!copy(__DIR__ . '/fixtures/fbb_wp_stub.php', $root . '/wp-load.php')) throw new RuntimeException('Cannot create native WordPress fixture');
     $nativeSupervisor = new CM_FIDO_FBB_Child_Supervisor(static function ($call, $session) use ($root, $spool): CM_FIDO_FBB_Child_Transport {
         return CM_FIDO_FBB_Native_Child::launch([PHP_BINARY, __DIR__ . '/../worker/cm-fido-fbb-receiver-child.php',
             '--wp-path=' . $root, '--spool=' . $spool, '--local-call=KO4YAW-7'], $call, $session);

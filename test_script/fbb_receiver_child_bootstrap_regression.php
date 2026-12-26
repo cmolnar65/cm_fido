@@ -21,45 +21,14 @@ $spool = $base . '/spool';
 if (!mkdir($root, 0700, true) || !mkdir($spool, 0700, true)) throw new RuntimeException('Cannot create fixture directories');
 $wpStub = <<<'PHP'
 <?php
-define('ABSPATH', __DIR__ . '/');
-define('FBB_TEST_FIXTURE_ROOT', __FBB_FIXTURE_ROOT__);
-class wpdb {
-    public string $prefix = 'wp_';
-    public string $last_error = '';
-    public function prepare($query, ...$args) { return $query; }
-    public function get_col($query): array {
-        if (strpos($query, 'SHOW COLUMNS') === false) return [];
-        return ['record_id','record_type','peer','owner_session','sequence_no','frame_id','state','payload',
-            'version','resolution','resolution_note','resolved_by','created_at','updated_at'];
-    }
-    public function esc_like($text): string { return $text; }
-    public function get_var($query) {
-        if (strpos($query, 'SHOW TABLES') !== false) return 'wp_cm_fido_fbb_recovery';
-        if (strpos($query, 'GET_LOCK') !== false || strpos($query, 'IS_USED_LOCK') !== false) return 1;
-        return null;
-    }
-    public function get_row($query, $output = null) { return null; }
-    public function get_results($query, $output = null): array { return []; }
-    public function insert($table, $data, $format = null): int {
-        $recordType = (string) ($data['record_type'] ?? 'unknown');
-        $failCheckpoint = $recordType === 'checkpoint' && is_file(FBB_TEST_FIXTURE_ROOT . '/fail-checkpoint');
-        file_put_contents(FBB_TEST_FIXTURE_ROOT . '/db-insert-events.log', $recordType . ':' . ($failCheckpoint ? 'reject' : 'accept') . "\\n", FILE_APPEND);
-        return $failCheckpoint ? 0 : 1;
-    }
-    public function query($query) { return 1; }
-}
-class CM_FIDO_Packet_Bulletins {
-    public static function incoming_table(): string { return 'fixture_incoming'; }
-}
-function get_option($name, $default = false) { return $name === 'cm_fido_fbb_recovery_schema' ? '1' : $default; }
-function wp_json_encode($value, $flags = 0) { return json_encode($value, $flags); }
-$wpdb = new wpdb();
+define('FBB_TEST_FIXTURE_ROOT', __DIR__);
+require __STUB__;
 file_put_contents(FBB_TEST_FIXTURE_ROOT . '/startup.json', json_encode(['pid'=>getmypid(), 'server'=>$_SERVER['SERVER_NAME'], 'fixture_root'=>FBB_TEST_FIXTURE_ROOT, 'fail_marker'=>is_file(FBB_TEST_FIXTURE_ROOT . '/fail-checkpoint')]));
 echo "WordPress plugin startup output must not enter IPC\n";
 PHP;
-$wpStub = str_replace('__FBB_FIXTURE_ROOT__', var_export($root, true), $wpStub);
+$wpStub = str_replace('__STUB__', var_export(__DIR__ . '/fixtures/fbb_wp_stub.php', true), $wpStub);
 if (file_put_contents($root . '/wp-load.php', $wpStub) === false) throw new RuntimeException('Cannot write bootstrap fixture');
-$peer = 'K1ABC-1';
+$peer = 'KO4YAW-15';
 $id = '20261226010000-0000000000000001';
 $sent = [];
 $supervisor = new CM_FIDO_FBB_Child_Supervisor(static function (string $call, string $token) use ($root, $spool): CM_FIDO_FBB_Child_Transport {
@@ -139,14 +108,15 @@ try {
     $outstanding = $failedParent->outstanding();
     $insertEvents = is_file($root . '/db-insert-events.log') ? trim((string) file_get_contents($root . '/db-insert-events.log')) : '(none)';
     $failedStartup = json_decode((string) file_get_contents($root . '/startup.json'), true);
-    $failedCheck = $failures === [] && count($failedSent) === 1 && str_contains($failedSent[0][1], '[BPQ-0.1.1.0-B2F]')
+    $failedCheck = $insertEvents === "claim:accept\ncheckpoint:accept\nclaim:accept\ncheckpoint:reject"
+        && $failures === [] && count($failedSent) === 1 && str_contains($failedSent[0][1], '[BPQ-0.1.1.0-B2F]')
         && $ready === [] && $outstanding === [$failedId];
     if (!$failedCheck) fwrite(STDERR, 'Checkpoint regression diagnostics: events=' . json_encode($insertEvents)
         . ' failure_events=' . json_encode($failures) . ' sent_count=' . count($failedSent)
         . ' ready=' . json_encode($ready) . ' outstanding=' . json_encode($outstanding)
         . ' marker=' . (is_file($root . '/fail-checkpoint') ? 'present' : 'missing')
         . ' child_marker=' . (!empty($failedStartup['fail_marker']) ? 'present' : 'missing')
-        . ' child_root=' . (string) ($failedStartup['fixture_root'] ?? '(unknown)') . "\\n");
+        . ' child_root=' . (string) ($failedStartup['fixture_root'] ?? '(unknown)') . "\n");
     bootstrap_check($failedCheck, 'failed database checkpoint leaves the staged frame unacknowledged');
 } finally {
     $failedSupervisor->stopAll(hrtime(true) / 1e9);
@@ -169,6 +139,7 @@ while ($exit === null && microtime(true) < $deadline) {
 bootstrap_check(is_array($exit) && ($exit['exit_code'] ?? null) === 1 && !$bad->hasPeer('K2ABC-2'), 'invalid WordPress path fails child startup');
 foreach ((array) glob($spool . '/.fbb-sessions/*') as $file) @unlink($file);
 @rmdir($spool . '/.fbb-sessions');
+@unlink($root . '/fail-checkpoint');
 @unlink($root . '/startup.json');
 @unlink($root . '/db-insert-events.log');
 @unlink($root . '/wp-load.php');

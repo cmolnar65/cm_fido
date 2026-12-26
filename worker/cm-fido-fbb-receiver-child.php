@@ -11,10 +11,10 @@ try {
     if ($argc < 6) throw new InvalidArgumentException('Missing child arguments.');
     $peer = (string) $argv[$argc - 2];
     $session = (string) $argv[$argc - 1];
-    $options = ['wp-path' => null, 'spool' => null, 'local-call' => null, 'server-name' => 'localhost'];
+    $options = ['wp-path' => null, 'spool' => null, 'local-call' => null, 'server-name' => 'localhost', 'live' => null];
     $seen = [];
     for ($i = 1; $i < $argc - 2; ++$i) {
-        if (!preg_match('/\A--(wp-path|spool|local-call|server-name)=(.+)\z/D', (string) $argv[$i], $match)
+        if (!preg_match('/\A--(wp-path|spool|local-call|server-name|live)=(.+)\z/D', (string) $argv[$i], $match)
             || isset($seen[$match[1]])) throw new InvalidArgumentException('Invalid child option.');
         $seen[$match[1]] = true;
         $options[$match[1]] = $match[2];
@@ -55,14 +55,20 @@ try {
         throw new RuntimeException('FBB peer is already owned or the recovery database is unavailable.');
     }
     $ownerLocked = true;
-    require_once __DIR__ . '/class-cm-fido-fbb-child-runtime.php';
-    require_once __DIR__ . '/class-cm-fido-fbb-child-receiver.php';
     $log = static function (array $event) use ($peer): void {
         $name = $event['event'] ?? '';
         if (is_string($name) && preg_match('/\A[a-z0-9_]{1,80}\z/D', $name)) {
             error_log('FBB receiver child ' . strtoupper($peer) . ' ' . $name);
         }
     };
+    if ($options['live'] !== null) {
+        require_once __DIR__ . '/class-cm-fido-fbb-live-child.php';
+        (new CM_FIDO_FBB_Live_Child($peer, $session))->run($options['local-call'], $spool, $options['live']);
+        CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+        exit(0);
+    }
+    require_once __DIR__ . '/class-cm-fido-fbb-child-runtime.php';
+    require_once __DIR__ . '/class-cm-fido-fbb-child-receiver.php';
     $bridge = new CM_FIDO_FBB_Child_Receiver($peer, $options['local-call'], $spool, $log, $session);
     $runtime = new CM_FIDO_FBB_Child_Runtime($peer, $session, [$bridge, 'receive'],
         [$bridge, 'nextTransmission'], [$bridge, 'transmissionQueued']);

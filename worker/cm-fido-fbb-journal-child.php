@@ -11,9 +11,9 @@ try {
     if ($argc !== 4 || !preg_match('/\\A--wp-path=(.+)\\z/D', (string) $argv[1], $match)) throw new InvalidArgumentException('Invalid journal child arguments.');
     $root = cm_fido_worker_wp_root($match[1]);
     $peer = strtoupper(trim((string) $argv[2]));
-    $session = (string) $argv[3];
+    $channel = (string) $argv[3];
     if ($root === null || !preg_match('/\\A[A-Z0-9]{1,6}(?:-[0-9]{1,2})?\\z/D', $peer)
-        || !preg_match('/\\A[a-f0-9]{32}\\z/D', $session)) throw new InvalidArgumentException('Invalid journal child configuration.');
+        || !preg_match('/\\A[a-f0-9]{32}\\z/D', $channel)) throw new InvalidArgumentException('Invalid journal child configuration.');
     $_SERVER['SERVER_NAME'] = 'localhost';
     $_SERVER['HTTP_HOST'] = 'localhost';
     $_SERVER['REQUEST_METHOD'] = 'GET';
@@ -26,7 +26,7 @@ try {
     finally { $finish(); while (ob_get_level() > $level) ob_end_clean(); }
     require_once __DIR__ . '/class-cm-fido-fbb-recovery-db.php';
     if (!isset($wpdb) || !($wpdb instanceof wpdb) || !CM_FIDO_FBB_Recovery_DB::install()) throw new RuntimeException('FBB recovery database unavailable.');
-    $codec = new CM_FIDO_FBB_IPC_Codec($peer, $session);
+    $codec = new CM_FIDO_FBB_IPC_Codec($peer, $channel);
     while (true) {
         $bytes = fread(STDIN, 8192);
         if ($bytes === false) throw new RuntimeException('Journal IPC read failed.');
@@ -42,9 +42,12 @@ try {
             $claim = $event['type'] === 'claim_frame' && is_array($data)
                 && array_keys($data) === ['session','id'] && is_string($data['id'] ?? null);
             if ((!$intent && !$claim) || json_encode($data, JSON_UNESCAPED_SLASHES) !== $payload
-                || !is_string($data['session'] ?? null) || $data['session'] !== $session) {
+                || !is_string($data['session'] ?? null) || !preg_match('/\A[a-f0-9]{32}\z/D', $data['session'])) {
                 throw new RuntimeException('Invalid journal request.');
             }
+            // The codec verifies the journal channel. Claims and replies belong
+            // to the receiver session carried inside that channel.
+            $session = $data['session'];
             try {
                 if ($intent) $prepared = CM_FIDO_FBB_Recovery_DB::beginIntent($peer, $session, $data['seq'], $data['outstanding']);
                 else $prepared = CM_FIDO_FBB_Recovery_DB::claim($peer, $session, $data['id']);

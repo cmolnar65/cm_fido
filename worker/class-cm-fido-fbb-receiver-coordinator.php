@@ -19,7 +19,7 @@ final class CM_FIDO_FBB_Receiver_Coordinator
 
     public function __construct(CM_FIDO_FBB_Child_Supervisor $supervisor, callable $send,
         CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents = null,
-        ?CM_FIDO_FBB_Async_Frame_Claim_Store $claims = null)
+        ?CM_FIDO_FBB_Async_Frame_Claim_Store $claims = null, private ?Closure $control = null)
     {
         if ($claims !== null && $claims !== $intents) throw new InvalidArgumentException('Claims require the same asynchronous journal service.');
         $this->supervisor = $supervisor;
@@ -33,7 +33,7 @@ final class CM_FIDO_FBB_Receiver_Coordinator
         $peer = strtoupper(trim($peer));
         if (isset($this->peers[$peer])) throw new RuntimeException('FBB peer requires explicit retirement.');
         $session = $this->supervisor->start($peer);
-        $this->peers[$peer] = ['session'=>$session, 'dispatch'=>new CM_FIDO_FBB_Parent_Dispatch($peer, $session, $this->send, $this->intents),
+        $this->peers[$peer] = ['session'=>$session, 'dispatch'=>new CM_FIDO_FBB_Parent_Dispatch($peer, $session, $this->send, $this->intents, $this->control),
             'state'=>'running', 'reason'=>'', 'pending_claim'=>null];
         return $session;
     }
@@ -161,6 +161,13 @@ final class CM_FIDO_FBB_Receiver_Coordinator
         return ['peer'=>$peer, 'session'=>$entry['session'], 'state'=>$entry['state'], 'reason'=>$entry['reason'],
             'child_running'=>$this->supervisor->hasPeer($peer), 'outstanding'=>$outstanding,
             'reported_durable'=>$entry['dispatch']->readyForCleanup(), 'queued_events'=>$entry['dispatch']->queuedEvents()];
+    }
+
+    /** Acknowledge only IDs validated by the dispatcher's durable handoff. */
+    public function cleaned(string $peer, string $id): void
+    {
+        $this->peers[$peer]['dispatch']->cleaned($id);
+        unset($this->owners[$id]);
     }
 
     /** Release in-memory reservations only after the child is reaped; no files are removed. */

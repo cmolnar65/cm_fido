@@ -2,7 +2,7 @@
 declare(strict_types=1);
 
 // The real receiver sees a minimal database stub; this test uses no WordPress database.
-class wpdb {}
+require __DIR__ . '/fixtures/fbb_wp_stub.php';
 require_once __DIR__ . '/../worker/class-cm-fido-fbb-child-runtime.php';
 require_once __DIR__ . '/../worker/class-cm-fido-fbb-child-receiver.php';
 require_once __DIR__ . '/../worker/class-cm-fido-fbb-child-supervisor.php';
@@ -28,7 +28,8 @@ try {
     $peer = 'K1ABC-1';
     $token = str_repeat('a', 32);
     $id = '20261226010000-0000000000000001';
-    $bridge = new CM_FIDO_FBB_Child_Receiver($peer, 'KO4YAW-7', $base, static function (array $event): void {});
+    if (!CM_FIDO_FBB_Recovery_DB::acquireOwner($peer)) throw new RuntimeException('Fixture owner unavailable');
+    $bridge = new CM_FIDO_FBB_Child_Receiver($peer, 'KO4YAW-7', $base, static function (array $event): void {}, $token);
     $runtime = new CM_FIDO_FBB_Child_Runtime($peer, $token, [$bridge, 'receive'],
         [$bridge, 'nextTransmission'], [$bridge, 'transmissionQueued']);
     $parent = new CM_FIDO_FBB_IPC_Codec($peer, $token);
