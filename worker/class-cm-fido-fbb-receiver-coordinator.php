@@ -10,14 +10,17 @@ final class CM_FIDO_FBB_Receiver_Coordinator
 {
     private CM_FIDO_FBB_Child_Supervisor $supervisor;
     private $send;
+    private ?CM_FIDO_FBB_Send_Intent_Store $intents;
     private array $peers = [];
     /** Spool IDs may belong to only one child session in this coordinator. */
     private array $owners = [];
 
-    public function __construct(CM_FIDO_FBB_Child_Supervisor $supervisor, callable $send)
+    public function __construct(CM_FIDO_FBB_Child_Supervisor $supervisor, callable $send,
+        ?CM_FIDO_FBB_Send_Intent_Store $intents = null)
     {
         $this->supervisor = $supervisor;
         $this->send = $send;
+        $this->intents = $intents;
     }
 
     public function start(string $peer): string
@@ -25,7 +28,7 @@ final class CM_FIDO_FBB_Receiver_Coordinator
         $peer = strtoupper(trim($peer));
         if (isset($this->peers[$peer])) throw new RuntimeException('FBB peer requires explicit retirement.');
         $session = $this->supervisor->start($peer);
-        $this->peers[$peer] = ['session'=>$session, 'dispatch'=>new CM_FIDO_FBB_Parent_Dispatch($peer, $session, $this->send),
+        $this->peers[$peer] = ['session'=>$session, 'dispatch'=>new CM_FIDO_FBB_Parent_Dispatch($peer, $session, $this->send, $this->intents),
             'state'=>'running', 'reason'=>''];
         return $session;
     }
@@ -126,3 +129,4 @@ final class CM_FIDO_FBB_Receiver_Coordinator
         return $result;
     }
 }
+

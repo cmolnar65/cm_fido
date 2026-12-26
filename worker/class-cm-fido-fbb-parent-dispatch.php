@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
 require_once __DIR__ . '/class-cm-fido-fbb-frame-handoff.php';
+require_once __DIR__ . '/class-cm-fido-fbb-send-intent-store.php';
 
 /** Ordered, bounded child-event dispatch for a single peer/session. */
 final class CM_FIDO_FBB_Parent_Dispatch
@@ -14,6 +15,7 @@ final class CM_FIDO_FBB_Parent_Dispatch
     private string $session;
     private CM_FIDO_FBB_Frame_Handoff $handoff;
     private $send;
+    private ?CM_FIDO_FBB_Send_Intent_Store $intents;
     private array $events = [];
     private int $eventBytes = 0;
     private int $nextSequence = 1;
@@ -25,12 +27,13 @@ final class CM_FIDO_FBB_Parent_Dispatch
      * $send(peer, bytes) returns true only after accepting ALL bytes, or false
      * without accepting any. An exception means the outcome is unknown.
      */
-    public function __construct(string $peer, string $session, callable $send)
+    public function __construct(string $peer, string $session, callable $send, ?CM_FIDO_FBB_Send_Intent_Store $intents = null)
     {
         $this->peer = strtoupper(trim($peer));
         $this->session = $session;
         $this->handoff = new CM_FIDO_FBB_Frame_Handoff($this->peer, $session);
         $this->send = $send;
+        $this->intents = $intents;
     }
 
     public function canRegister(string $id): bool { return !$this->failed && !$this->closed && $this->handoff->canRegister($id); }
@@ -56,7 +59,9 @@ final class CM_FIDO_FBB_Parent_Dispatch
             $this->failed = true;
             throw new RuntimeException('Invalid or excessive FBB child event.');
         }
-        $this->events[] = $event;
+        // Do not trust caller-supplied private bookkeeping fields.
+        $this->events[] = ['event'=>'message', 'peer'=>$this->peer, 'session'=>$this->session,
+            'seq'=>$event['seq'], 'type'=>$type, 'payload'=>$payload];
         $this->eventBytes += strlen($payload);
         if ($this->nextSequence === 2147483647) $this->sequenceExhausted = true;
         else ++$this->nextSequence;
@@ -71,6 +76,10 @@ final class CM_FIDO_FBB_Parent_Dispatch
             while ($processed < self::EVENTS_PER_PUMP && $this->events !== []) {
                 $event = $this->events[0];
                 if ($event['type'] === 'send_application') {
+                    if ($this->intents !== null && empty($event['_intent_recorded'])) {
+                        $this->intents->begin($this->peer, $this->session, $event['seq'], $this->handoff->outstanding());
+                        $this->events[0]['_intent_recorded'] = true;
+                    }
                     $accepted = ($this->send)($this->peer, $event['payload']);
                     if (!is_bool($accepted)) throw new RuntimeException('Invalid FBB send outcome.');
                     if (!$accepted) break;
@@ -97,3 +106,4 @@ final class CM_FIDO_FBB_Parent_Dispatch
     /** Never retry a queued send after closing: its outcome may be unknown. */
     public function close(): void { $this->closed = true; $this->handoff->close(); }
 }
+

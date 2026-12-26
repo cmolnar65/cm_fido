@@ -360,3 +360,47 @@ The native coordinator regression starts the actual receiver-child entry point
 with an isolated WordPress fixture and stub database, exercises BBS greeting
 and frame reporting, and verifies the frame remains staged. It does not access
 a real WordPress database or transmit on the network.
+
+## Conservative send-intent records
+
+The standalone parent dispatcher and receiver coordinator can optionally take a
+`CM_FIDO_FBB_Send_Intent_Store`. The file implementation creates a per-peer,
+per-session and event-sequence record before invoking a send callback. The
+record contains the peer, session, sequence, and all currently outstanding
+staged-frame IDs; it contains no message bytes. The ID list is a conservative
+snapshot, not proof that each ID caused the send.
+
+The file store requires PHP `fsync()`, a writable private directory with no
+group or world permissions, and a local filesystem that supports syncing both
+files and directories. It uses exclusive creation, a nonblocking per-peer
+lock, and syncs the file and its containing directory before returning. A
+failed write or sync prevents the send. A blocked callback may be retried in
+the same process only under the dispatcher's existing all-or-nothing callback
+contract; it does not create a second intent. A thrown or uncertain outcome
+stops that peer. No send intent is automatically deleted after callback
+acceptance or a child durable report.
+
+`inspect($peer)` returns all that peer's records as `uncertain`; malformed or
+partially written records are retained and marked invalid. A record from an
+earlier session prevents a new session from sending to that peer, while other
+peer and SSID records remain separate. At most 4,096 records per peer are
+accepted. Call `resolve($peer, $session, $sequence)` only after the child is
+reaped and the individual outcome and affected spool/BID state have been
+independently reconciled. Resolution unlinks the record and syncs the directory.
+It is an explicit operator/integration action, not proof of delivery or
+permission to replay. No automated resolution or operator interface exists.
+
+The implementation performs filesystem writes and `fsync` synchronously.
+**Do not enable the file store in the live AX/IP event loop:** a slow disk
+could delay all peers. A future integration must isolate journal I/O and apply
+per-peer backpressure before wiring it into the worker. The store is optional
+for the standalone dispatcher/coordinator, so their existing behavior remains
+unchanged when it is omitted. It is not enabled in live forwarding. Its
+records also do not solve child state versus spool replay, inbound ownership,
+remote acceptance, or cleanup atomicity.
+
+The native regression creates records, checks per-peer restart gating and
+partial-file handling, and terminates test subprocesses around the send
+callback. Where `posix_kill` is unavailable the fixture exits nonzero instead
+of sending SIGKILL. A passing process-crash test does not simulate sudden power
+loss or prove a particular filesystem honors durable sync requests.
