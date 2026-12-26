@@ -10,13 +10,13 @@ final class CM_FIDO_FBB_Receiver_Coordinator
 {
     private CM_FIDO_FBB_Child_Supervisor $supervisor;
     private $send;
-    private ?CM_FIDO_FBB_Send_Intent_Store $intents;
+    private CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents;
     private array $peers = [];
     /** Spool IDs may belong to only one child session in this coordinator. */
     private array $owners = [];
 
     public function __construct(CM_FIDO_FBB_Child_Supervisor $supervisor, callable $send,
-        ?CM_FIDO_FBB_Send_Intent_Store $intents = null)
+        CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents = null)
     {
         $this->supervisor = $supervisor;
         $this->send = $send;
@@ -59,6 +59,7 @@ final class CM_FIDO_FBB_Receiver_Coordinator
     public function tick(float $now): array
     {
         $notices = [];
+        if ($this->intents instanceof CM_FIDO_FBB_Async_Send_Intent_Store) $this->intents->tick($now);
         foreach ($this->supervisor->tick($now) as $event) {
             $peer = (string) ($event['peer'] ?? '');
             if (!isset($this->peers[$peer]) || ($event['session'] ?? '') !== $this->peers[$peer]['session']) continue;
@@ -100,6 +101,7 @@ final class CM_FIDO_FBB_Receiver_Coordinator
     {
         if ($this->peers[$peer]['state'] !== 'running') return;
         if ($stop) $this->supervisor->stop($peer, $now);
+        if ($this->intents instanceof CM_FIDO_FBB_Async_Send_Intent_Store) $this->intents->stopPeer($peer, $now);
         $this->peers[$peer]['state'] = 'stopping';
         $this->peers[$peer]['reason'] = $reason;
         $this->peers[$peer]['dispatch']->close();
@@ -129,4 +131,5 @@ final class CM_FIDO_FBB_Receiver_Coordinator
         return $result;
     }
 }
+
 

@@ -391,9 +391,9 @@ It is an explicit operator/integration action, not proof of delivery or
 permission to replay. No automated resolution or operator interface exists.
 
 The implementation performs filesystem writes and `fsync` synchronously.
-**Do not enable the file store in the live AX/IP event loop:** a slow disk
-could delay all peers. A future integration must isolate journal I/O and apply
-per-peer backpressure before wiring it into the worker. The store is optional
+**Do not call the file store directly from the live AX/IP event loop:** a slow
+disk could delay all peers. The process-based service below isolates those disk
+operations, but the child FBB path is not yet wired into the live worker. The store is optional
 for the standalone dispatcher/coordinator, so their existing behavior remains
 unchanged when it is omitted. It is not enabled in live forwarding. Its
 records also do not solve child state versus spool replay, inbound ownership,
@@ -404,3 +404,40 @@ partial-file handling, and terminates test subprocesses around the send
 callback. Where `posix_kill` is unavailable the fixture exits nonzero instead
 of sending SIGKILL. A passing process-crash test does not simulate sudden power
 loss or prove a particular filesystem honors durable sync requests.
+
+## Asynchronous per-peer journal service
+
+`CM_FIDO_FBB_Process_Intent_Store` implements the nonblocking intent-service
+interface with a dedicated supervisor and one journal subprocess per peer.
+`native($directory)` prepares an argv-only launcher without opening or syncing
+the journal directory in the parent. The journal child runs the existing file
+store, including its per-peer lock and file/directory syncs. A parent dispatcher
+accepts this service in place of the synchronous store and waits for a matching
+prepared response before calling the send callback. A blocked or failed helper
+therefore cannot cause another peer's journal operation to run in that helper.
+
+The receiver coordinator ticks the asynchronous journal service separately
+from its receiver supervisor. A request has a 30-second timeout, measured from
+the service's first tick after submission. An invalid, stale, duplicated, or
+missing helper reply fails the affected request; the peer's send is not
+attempted. Stop the peer and keep its staged frames for recovery. A helper
+that exits or is killed after writing a record may leave an uncertain record;
+the existing earlier-session gate still requires explicit reconciliation.
+Supervisor shutdown escalates termination for a stuck child. The service uses
+a dedicated supervisor with the existing maximum of 32 children; a stopped
+child that cannot be reaped continues to occupy a slot. The coordinator must
+continue ticking during shutdown and after peer retirement until the journal
+supervisor has reaped its children.
+
+The file store remains synchronous **inside** each child; do not pass it
+directly to a live parent event loop. Process startup and operating-system
+resource limits still apply, and a system-wide disk failure can affect multiple
+helpers. The isolation means slow journal calls do not execute in the parent
+loop; it does not guarantee disk availability or remote delivery. The async
+service is implemented in the standalone coordinator and is not yet connected
+to live AX/IP forwarding. PHP must provide `proc_open`, process-control
+functions, `fsync`, and a private sync-capable journal directory.
+
+The native regression deliberately stalls one helper while a second helper
+writes a real temporary intent, then checks the earlier-session gate. It does
+not transmit on a network or simulate sudden power loss.

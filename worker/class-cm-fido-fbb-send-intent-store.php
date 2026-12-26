@@ -8,6 +8,15 @@ interface CM_FIDO_FBB_Send_Intent_Store
     public function begin(string $peer, string $session, int $sequence, array $outstanding): void;
 }
 
+/** A nonblocking intent service; null means a requested outcome is pending. */
+interface CM_FIDO_FBB_Async_Send_Intent_Store
+{
+    public function request(string $peer, string $session, int $sequence, array $outstanding): bool;
+    public function result(string $peer, string $session, int $sequence): ?bool;
+    public function tick(float $now): void;
+    public function stopPeer(string $peer, float $now): void;
+}
+
 /** Per-peer conservative send-intent records in a private local directory. */
 final class CM_FIDO_FBB_File_Send_Intent_Store implements CM_FIDO_FBB_Send_Intent_Store
 {
@@ -160,3 +169,4 @@ final class CM_FIDO_FBB_File_Send_Intent_Store implements CM_FIDO_FBB_Send_Inten
         }
     }
 }
+

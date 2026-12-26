@@ -15,7 +15,7 @@ final class CM_FIDO_FBB_Parent_Dispatch
     private string $session;
     private CM_FIDO_FBB_Frame_Handoff $handoff;
     private $send;
-    private ?CM_FIDO_FBB_Send_Intent_Store $intents;
+    private CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents;
     private array $events = [];
     private int $eventBytes = 0;
     private int $nextSequence = 1;
@@ -27,7 +27,8 @@ final class CM_FIDO_FBB_Parent_Dispatch
      * $send(peer, bytes) returns true only after accepting ALL bytes, or false
      * without accepting any. An exception means the outcome is unknown.
      */
-    public function __construct(string $peer, string $session, callable $send, ?CM_FIDO_FBB_Send_Intent_Store $intents = null)
+    public function __construct(string $peer, string $session, callable $send,
+        CM_FIDO_FBB_Send_Intent_Store|CM_FIDO_FBB_Async_Send_Intent_Store|null $intents = null)
     {
         $this->peer = strtoupper(trim($peer));
         $this->session = $session;
@@ -77,7 +78,17 @@ final class CM_FIDO_FBB_Parent_Dispatch
                 $event = $this->events[0];
                 if ($event['type'] === 'send_application') {
                     if ($this->intents !== null && empty($event['_intent_recorded'])) {
-                        $this->intents->begin($this->peer, $this->session, $event['seq'], $this->handoff->outstanding());
+                        if ($this->intents instanceof CM_FIDO_FBB_Async_Send_Intent_Store) {
+                            if (empty($event['_intent_requested'])) {
+                                if (!$this->intents->request($this->peer, $this->session, $event['seq'], $this->handoff->outstanding())) break;
+                                $this->events[0]['_intent_requested'] = true;
+                            }
+                            $prepared = $this->intents->result($this->peer, $this->session, $event['seq']);
+                            if ($prepared === null) break;
+                            if (!$prepared) throw new RuntimeException('FBB asynchronous intent failed.');
+                        } else {
+                            $this->intents->begin($this->peer, $this->session, $event['seq'], $this->handoff->outstanding());
+                        }
                         $this->events[0]['_intent_recorded'] = true;
                     }
                     $accepted = ($this->send)($this->peer, $event['payload']);
@@ -106,4 +117,5 @@ final class CM_FIDO_FBB_Parent_Dispatch
     /** Never retry a queued send after closing: its outcome may be unknown. */
     public function close(): void { $this->closed = true; $this->handoff->close(); }
 }
+
 

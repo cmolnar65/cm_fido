@@ -147,11 +147,19 @@ An optional file store records peer/session/sequence and outstanding frame IDs
 before a parent send callback. An earlier session's unresolved records gate
 new sends to that peer; corrupt records remain uncertain. Reconciliation is
 explicit and no spool cleanup or automatic resend occurs. The store is not
-wired to live forwarding. Its synchronous filesystem sync must be isolated
-before production use so a slow disk cannot stall other links. See
+wired to live forwarding. Its synchronous filesystem sync runs only inside a
+per-peer helper when using the asynchronous service below. See
 [FBB IPC protocol](FBB-IPC-Protocol.md).
 
-### 3k. FBB session and spool integration — outstanding
+### 3k. Asynchronous per-peer journal I/O — implemented in standalone integration
+
+A dedicated journal supervisor launches one helper per peer for file creation
+and sync. The parent dispatcher waits asynchronously for the matching result;
+stalled helpers time out without running disk I/O in the parent loop. A native
+regression stalls one helper while another writes an intent. This is not yet
+connected to live AX/IP forwarding. See [FBB IPC protocol](FBB-IPC-Protocol.md).
+
+### 3l. FBB session and spool integration — outstanding
 
 Move FBB application session work behind the child boundary while keeping
 AX.25 link state and transmission ownership in the AX/IP worker. Define event
@@ -160,7 +168,7 @@ Retain each staged frame until the child reports a durable outcome, and define
 what happens if either process exits before a reply. Prevent stale responses,
 replays, duplicate message storage, and unbounded queues.
 
-### 3l. Recovery and operational rollout — outstanding
+### 3m. Recovery and operational rollout — outstanding
 
 Test concurrent peers, slow and crashed children, restart, partial frames,
 output backpressure, stale child replies, spool recovery, and duplicate BIDs.
