@@ -109,7 +109,7 @@ try {
         $failedSent[] = [$call, $bytes];
         return true;
     });
-    $failedPayload = json_encode(['id'=>$failedId, 'bytes'=>base64_encode("BBS\\r"), 'reverse'=>null], JSON_UNESCAPED_SLASHES);
+    $failedPayload = json_encode(['id'=>$failedId, 'bytes'=>base64_encode("BBS\r"), 'reverse'=>null], JSON_UNESCAPED_SLASHES);
     bootstrap_check($failedParent->canRegister($failedId) && $failedSupervisor->enqueue($failedPeer, 'frame_input', $failedPayload), 'failed-checkpoint child accepts staged frame');
     $failedParent->register($failedId);
     $deadline = microtime(true) + 2;
