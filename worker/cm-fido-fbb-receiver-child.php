@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli') exit(1);
 ini_set('display_errors', '0');
 require_once __DIR__ . '/wordpress-bootstrap-guard.php';
 
+$ownerLocked = false;
 try {
     if ($argc < 6) throw new InvalidArgumentException('Missing child arguments.');
     $peer = (string) $argv[$argc - 2];
@@ -49,6 +50,11 @@ try {
         || !class_exists('CM_FIDO_Packet_Bulletins')) {
         throw new RuntimeException('Child WordPress packet environment is unavailable.');
     }
+    require_once __DIR__ . '/class-cm-fido-fbb-recovery-db.php';
+    if (!CM_FIDO_FBB_Recovery_DB::install() || !CM_FIDO_FBB_Recovery_DB::acquireOwner($peer)) {
+        throw new RuntimeException('FBB peer is already owned or the recovery database is unavailable.');
+    }
+    $ownerLocked = true;
     require_once __DIR__ . '/class-cm-fido-fbb-child-runtime.php';
     require_once __DIR__ . '/class-cm-fido-fbb-child-receiver.php';
     $log = static function (array $event) use ($peer): void {
@@ -57,11 +63,12 @@ try {
             error_log('FBB receiver child ' . strtoupper($peer) . ' ' . $name);
         }
     };
-    $bridge = new CM_FIDO_FBB_Child_Receiver($peer, $options['local-call'], $spool, $log);
+    $bridge = new CM_FIDO_FBB_Child_Receiver($peer, $options['local-call'], $spool, $log, true, $session);
     $runtime = new CM_FIDO_FBB_Child_Runtime($peer, $session, [$bridge, 'receive'],
         [$bridge, 'nextTransmission'], [$bridge, 'transmissionQueued']);
     while (true) {
         do {
+            if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) throw new RuntimeException('FBB peer ownership was lost.');
             $processed = $runtime->pump();
             while (($bytes = $runtime->output(8192)) !== '') {
                 $written = fwrite(STDOUT, $bytes);
@@ -70,7 +77,11 @@ try {
             }
             if (!fflush(STDOUT)) throw new RuntimeException('IPC flush failed.');
         } while ($processed > 0);
-        if ($runtime->finished()) exit(0);
+        if ($runtime->finished()) {
+            CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+            $ownerLocked = false;
+            exit(0);
+        }
         $limit = min(8192, $runtime->availableInput());
         if ($limit <= 0) throw new RuntimeException('IPC input limit reached.');
         $bytes = fread(STDIN, $limit);
@@ -79,6 +90,9 @@ try {
         elseif ($bytes !== '') $runtime->append($bytes);
     }
 } catch (Throwable $error) {
+    if ($ownerLocked) {
+        try { CM_FIDO_FBB_Recovery_DB::releaseOwner($peer); } catch (Throwable $ignored) {}
+    }
     // Avoid exposing payloads, exception chains, paths, or credentials in logs.
     fwrite(STDERR, "FBB receiver child stopped.\n");
     exit(1);

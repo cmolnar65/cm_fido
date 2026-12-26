@@ -141,51 +141,76 @@ It is not wired into live forwarding, does not clean spool records, and does
 not implement durable ownership or uncertain-send recovery. See
 [FBB IPC protocol](FBB-IPC-Protocol.md).
 
-### 3j. Conservative send-intent records — standalone step implemented
+### 3j. PHP 8.0 database-backed recovery records — implemented
 
-An optional file store records peer/session/sequence and outstanding frame IDs
-before a parent send callback. An earlier session's unresolved records gate
-new sends to that peer; corrupt records remain uncertain. Reconciliation is
-explicit and no spool cleanup or automatic resend occurs. The store is not
-wired to live forwarding. Its synchronous filesystem sync runs only inside a
-per-peer helper when using the asynchronous service below. See
-[FBB IPC protocol](FBB-IPC-Protocol.md).
+FBB checkpoints, staged-frame claims, and send intents use the WordPress
+database in an InnoDB recovery table. The PHP 8.0 path does not require
+`fsync()`. Checkpoint writes retain private receiver state in the database;
+the sysop page shows a redacted summary and never renders partial message
+contents. Staged spool records remain authoritative until the receiver reports
+safe handling and spool cleanup succeeds.
 
-### 3k. Asynchronous per-peer journal I/O — implemented in standalone integration
+A per-peer MySQL/MariaDB connection lock protects an active receiver session.
+The lock is held by the live receiver connection and is released when that
+process or connection exits. Claims are unique by frame ID across sessions.
+A later session cannot take an unresolved claim. Send intents are recorded
+before the send callback; a successful callback is recorded only as local link
+queue acceptance, never as remote message acceptance. A lost or failed database
+write leaves the action blocked or uncertain.
 
-A dedicated journal supervisor launches one helper per peer for file creation
-and sync. The parent dispatcher waits asynchronously for the matching result;
-stalled helpers time out without running disk I/O in the parent loop. A native
-regression stalls one helper while another writes an intent. This is not yet
-connected to live AX/IP forwarding. See [FBB IPC protocol](FBB-IPC-Protocol.md).
+### 3k. Recovery reconciliation and sysop review — implemented
 
-### 3l. Durable frame claims — standalone integration implemented
+**Tools → FBB Recovery** is available to WordPress administrators. It displays
+retained frame claims, checkpoints, send intents, and receiving BIDs without
+displaying private checkpoint payloads. The page validates nonce and
+`manage_options` authorization. Resolution uses an optimistic record version
+and must acquire the peer ownership lock. It refuses checkpoint discard while
+receiving BIDs or unresolved frame claims remain, and refuses retry
+authorization when a corresponding stored message exists.
 
-An optional claim service records exclusive staged-frame ownership through the
-per-peer journal helpers before the coordinator submits a frame to its receiver
-child. Claims survive process exits and require explicit reconciliation; the
-original spool record is not removed. Native tests cover competing owners and
-crashes. It is not wired into live forwarding, and receiver checkpoint/spool
-consistency and operational claim cleanup remain outstanding. See
-[FBB IPC protocol](FBB-IPC-Protocol.md).
+An empty receiving BID can be explicitly authorized for retry only after the
+storage tables are checked again inside a transaction. A discovered stored
+record instead reconciles the BID ledger to that record. Every decision keeps
+an audit row with the sysop account and note. No frame cleanup or send replay
+happens as a side effect of a sysop resolution.
 
-### 3m. FBB session and spool integration — outstanding
+### 3l. Live receiver ownership and durable frame handoff — implemented
 
-Move FBB application session work behind the child boundary while keeping
-AX.25 link state and transmission ownership in the AX/IP worker. Define event
-types and application-level replies for direct, reverse, and NET/ROM paths.
-Retain each staged frame until the child reports a durable outcome, and define
-what happens if either process exits before a reply. Prevent stale responses,
-replays, duplicate message storage, and unbounded queues.
+The existing live AX/IP receiver now uses the database checkpoint and claim
+path for direct, reverse, and NET/ROM receive calls. It claims a staged frame
+before processing it, holds the peer ownership lock while a receive session is
+active, and leaves the claim unresolved when a checkpoint, database write, or
+spool cleanup fails. It marks a claim complete only after the receiver state is
+saved and the original spool record is successfully removed.
 
-### 3n. Recovery and operational rollout — outstanding
+The live receiver writes send intents before invoking the existing
+all-or-nothing send callback. A positive result means local link queue
+acceptance only. A false result records that no bytes were accepted. An
+exception or failed outcome write remains uncertain and blocks replay. The
+outbound FBB child/coordinator path remains a later architecture step; this
+change does not replace AX.25 link ownership or claim remote acceptance.
 
-Test concurrent peers, slow and crashed children, restart, partial frames,
-output backpressure, stale child replies, spool recovery, and duplicate BIDs.
-Run the existing direct, reverse, and NET/ROM FBB regressions alongside native
-process/socket tests. Introduce the process path with a controlled rollout and
-retain a documented recovery path. Do not infer remote message acceptance
-from an AX.25 acknowledgment.
+### 3m. Isolated FBB child path — later architecture work
+
+The bounded IPC runtime and WordPress receiver-child remain available for a
+later migration of application-session work out of the live worker. The live
+receiver recovery records documented above do not mean that all outbound FBB
+sessions have moved behind the child boundary. A future migration must preserve
+direct, reverse, and NET/ROM behavior, keep AX.25 link and transmission
+ownership in the parent, and coordinate child startup, shutdown, restart, and
+backpressure.
+
+### 3n. Native and operational verification — required
+
+Run the PHP 8.0 database recovery regression against a disposable WordPress
+database, along with the existing FBB receiver, wire, supervisor, coordinator,
+and AX/IP regressions. The database regression covers native subprocess owner
+locks, competing claims, duplicate intent requests, uncertain-send gating,
+corrupt checkpoints, BID retry authorization, and sysop resolution ordering.
+Fixture tests do not establish production database durability or live-peer
+behavior. Exercise slow database writes, child failures, restart, duplicate
+BIDs, and spool recovery before production reliance. Do not infer remote
+message acceptance from an AX.25 acknowledgment.
 
 ## 4. Apply saved configuration automatically
 
@@ -210,10 +235,9 @@ local transmission or link acknowledgment from remote message acceptance.
 
 ## PHP and process boundaries
 
-PHP on Linux can use nonblocking sockets, subprocesses, and local IPC. Optional
-extensions, disabled functions, service permissions, resource limits, or
-performance under load can impose real deployment limits; verify them on the
-target host. A subprocess does not share live PHP arrays, WordPress database
-connections, or AX.25 link state with its parent. The ordered protocol and
-recovery requirements are architectural work in any language. Benchmark before
-concluding that moving the worker to C or C++ is necessary.
+The recovery path requires PHP 8.0, WordPress, and an InnoDB-capable WordPress
+database. It does not require PHP `fsync()` or a non-PHP runtime. The worker
+uses a connection-scoped database lock for active peer ownership. Database
+server durability settings and the underlying storage still determine what a
+committed transaction survives. A subprocess gets its own WordPress/database
+connection and does not share the parent’s AX.25 link state.

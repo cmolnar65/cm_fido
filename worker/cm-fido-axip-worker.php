@@ -1117,7 +1117,7 @@ function cm_fido_axip_run(array $options): int
         }
         return true;
     };
-    $fbb_receiver = new CM_FIDO_AX25_FBB_Receiver((string) $config['nodecall'], $spool, $send_fbb_text, $log_link_event);
+    $fbb_receiver = new CM_FIDO_AX25_FBB_Receiver((string) $config['nodecall'], $spool, $send_fbb_text, $log_link_event, '', null, true, bin2hex(random_bytes(16)), true);
     $bbs_call = explode('-', strtoupper((string) $config['nodecall']), 2)[0];
     $packet_config = (array) get_option('cm_fido_packet_mail_config', []);
     $login_station = [
@@ -1890,6 +1890,10 @@ function cm_fido_axip_run(array $options): int
                 foreach (array_unique($fbb_handled_ids) as $handled_id) {
                     if (!cm_fido_axip_finish_spool($spool, $spool_usage, (string) $handled_id, (bool) $options['debug_spool'])) {
                         cm_fido_axip_log(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => (string) $handled_id], $log_path, $options['syslog']);
+                    } else {
+                        // Only release a claim after the checkpoint/message outcome is durable
+                        // and the original staged record has actually been removed.
+                        $fbb_receiver->completeFrameClaim((string) $handled_id);
                     }
                 }
                 unset($peer);

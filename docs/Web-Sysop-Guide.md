@@ -83,6 +83,8 @@ After an outbound FBB session fails, automatic forwarding, reverse polling, queu
 
 Known FBB/MBL BIDs are checked before reservation: completed BIDs are rejected without a duplicate INSERT, active reservations deferred. An atomic primary key still arbitrates concurrent reservations. Expected collisions are handled quietly after ledger confirmation; database failures defer the offer and log `packet_fbb_bid_reservation_error` (stage and bounded metadata, no raw INSERT). `packet_fbb_duplicate_rejected` is normal; `packet_fbb_bid_deferred` distinguishes in-progress and failed reservations. The new reservation error event includes peer, BID, message type, stage (`lookup`, `insert`, `conflict_lookup`, `conflict_unconfirmed`) and a database-error flag. Do not delete the ledger to resolve a duplicate.
 
+Use **Tools → FBB Recovery** to review retained staged-frame claims, database checkpoints, send intents, and BIDs left in the receiving state. The page shows redacted checkpoint summaries and requires an operator note for each resolution. Receiving BIDs are reviewed first: retry authorization is refused if matching inbound storage exists, and an existing stored record can be reconciled to the BID ledger. Check the link and spool outcome before resolving a send intent. “Accepted by link queue” means local queue acceptance only; it does not confirm remote storage. Resolution is blocked while a receiver still holds that peer's active database lock.
+
 See [scheduled direct RF mailbox forwarding](INSTALL.md#scheduled-direct-rf-mailbox-forwarding).
 
 | Task | Settings to check |

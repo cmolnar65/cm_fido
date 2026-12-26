@@ -89,6 +89,8 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-door-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-binkp-client.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-messages.php';
+require_once CM_FIDO_DIR . 'worker/class-cm-fido-fbb-recovery-db.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-fbb-recovery-admin.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-echomail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-state.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-qwk-codec.php';
@@ -118,6 +120,9 @@ register_activation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_APRS::routes();
     CM_FIDO_Nodelist::activate();
     CM_FIDO_Messages::activate();
+    if (!CM_FIDO_FBB_Recovery_DB::install()) {
+        wp_die(esc_html__('Could not install the FBB recovery database table. Check the database and retry activation.', 'anything-goes-bbs'));
+    }
     CM_FIDO_EchoMail::activate();
     CM_FIDO_Packet_Bulletins::activate();
     CM_FIDO_Packet_Users::activate();
@@ -135,6 +140,17 @@ register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Packet_Chat::deactivate();
     CM_FIDO_Packet_Bulletins::deactivate();
 });
+
+add_action('plugins_loaded', static function (): void {
+    CM_FIDO_FBB_Recovery_Admin::init();
+    if (!CM_FIDO_FBB_Recovery_DB::install()) {
+        add_action('admin_notices', static function (): void {
+            if (current_user_can('manage_options')) {
+                echo '<div class="notice notice-error"><p>' . esc_html__('Anything Goes BBS could not prepare the FBB recovery database. FBB crash recovery and operator resolution are unavailable.', 'anything-goes-bbs') . '</p></div>';
+            }
+        });
+    }
+}, 5);
 
 add_action('plugins_loaded', static function (): void {
     // Do not create schema markers on a fresh site until its policy is durable.

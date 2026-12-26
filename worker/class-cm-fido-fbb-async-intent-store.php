@@ -16,15 +16,15 @@ final class CM_FIDO_FBB_Process_Intent_Store implements CM_FIDO_FBB_Async_Send_I
     public function __construct(CM_FIDO_FBB_Child_Supervisor $supervisor) { $this->supervisor = $supervisor; }
 
     /** Configure an argv-only launcher without touching the filesystem here. */
-    public static function native(string $directory): self
+    public static function native(string $wpRoot): self
     {
-        if ($directory === '' || strlen($directory) > 4096 || str_contains($directory, "\0")) {
-            throw new InvalidArgumentException('Invalid FBB journal directory.');
+        if ($wpRoot === '' || strlen($wpRoot) > 4096 || str_contains($wpRoot, "\0")) {
+            throw new InvalidArgumentException('A WordPress root is required for the PHP 8.0 FBB journal helper.');
         }
         return new self(new CM_FIDO_FBB_Child_Supervisor(
-            static function (string $peer, string $channel) use ($directory): CM_FIDO_FBB_Child_Transport {
+            static function (string $peer, string $channel) use ($wpRoot): CM_FIDO_FBB_Child_Transport {
                 return CM_FIDO_FBB_Native_Child::launch([PHP_BINARY, __DIR__ . '/cm-fido-fbb-journal-child.php',
-                    '--directory=' . $directory], $peer, $channel);
+                    '--wp-path=' . $wpRoot], $peer, $channel);
             }
         ));
     }

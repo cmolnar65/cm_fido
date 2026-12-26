@@ -361,125 +361,90 @@ with an isolated WordPress fixture and stub database, exercises BBS greeting
 and frame reporting, and verifies the frame remains staged. It does not access
 a real WordPress database or transmit on the network.
 
-## Conservative send-intent records
+## Database-backed send-intent records
 
-The standalone parent dispatcher and receiver coordinator can optionally take a
-`CM_FIDO_FBB_Send_Intent_Store`. The file implementation creates a per-peer,
-per-session and event-sequence record before invoking a send callback. The
-record contains the peer, session, sequence, and all currently outstanding
-staged-frame IDs; it contains no message bytes. The ID list is a conservative
-snapshot, not proof that each ID caused the send.
+The PHP 8.0 implementation stores send intents in the WordPress InnoDB
+recovery table. Each record contains a peer, session, event sequence, and a
+bounded list of outstanding staged-frame IDs; it never stores message bytes.
+A peer-level database lock serializes the check-and-create operation across
+journal helpers. An earlier unresolved intent blocks a later send for that
+peer.
 
-The file store requires PHP `fsync()`, a writable private directory with no
-group or world permissions, and a local filesystem that supports syncing both
-files and directories. It uses exclusive creation, a nonblocking per-peer
-lock, and syncs the file and its containing directory before returning. A
-failed write or sync prevents the send. A blocked callback may be retried in
-the same process only under the dispatcher's existing all-or-nothing callback
-contract; it does not create a second intent. A thrown or uncertain outcome
-stops that peer. No send intent is automatically deleted after callback
-acceptance or a child durable report.
+The live receiver records an intent before calling its existing send callback.
+A true callback result is recorded as `accepted_by_link_queue`; this confirms
+only that the local AX.25/NETROM queue accepted the bytes. A false result is
+recorded as `confirmed_not_sent`, under the callback's all-or-nothing
+contract. A thrown callback or failed result write leaves the intent
+`uncertain`. A repeated request with the same sequence never replays that
+intent. A later distinct intent may proceed after local queue acceptance; no
+remote message acceptance is inferred.
 
-`inspect($peer)` returns all that peer's records as `uncertain`; malformed or
-partially written records are retained and marked invalid. A record from an
-earlier session prevents a new session from sending to that peer, while other
-peer and SSID records remain separate. At most 4,096 records per peer are
-accepted. Call `resolve($peer, $session, $sequence)` only after the child is
-reaped and the individual outcome and affected spool/BID state have been
-independently reconciled. Resolution unlinks the record and syncs the directory.
-It is an explicit operator/integration action, not proof of delivery or
-permission to replay. No automated resolution or operator interface exists.
+Checkpoint and intent records remain in the database for sysop review. The
+**Tools → FBB Recovery** page redacts checkpoint payloads and records explicit
+decisions with a WordPress account, note, and optimistic version check.
+Resolving a send as `do_not_retry` continues blocking that peer. Changing an
+accepted or unknown result to `confirmed_not_sent` requires independent
+evidence and the inactive peer lock.
 
-The implementation performs filesystem writes and `fsync` synchronously.
-**Do not call the file store directly from the live AX/IP event loop:** a slow
-disk could delay all peers. The process-based service below isolates those disk
-operations, but the child FBB path is not yet wired into the live worker. The store is optional
-for the standalone dispatcher/coordinator, so their existing behavior remains
-unchanged when it is omitted. It is not enabled in live forwarding. Its
-records also do not solve child state versus spool replay, inbound ownership,
-remote acceptance, or cleanup atomicity.
-
-The native regression creates records, checks per-peer restart gating and
-partial-file handling, and terminates test subprocesses around the send
-callback. Where `posix_kill` is unavailable the fixture exits nonzero instead
-of sending SIGKILL. A passing process-crash test does not simulate sudden power
-loss or prove a particular filesystem honors durable sync requests.
+No filesystem `fsync()` is required. Database commit durability depends on
+the InnoDB configuration and underlying database storage. This design keeps the
+installed plugin and CLI worker compatible with PHP 8.0.
 
 ## Asynchronous per-peer journal service
 
 `CM_FIDO_FBB_Process_Intent_Store` implements the nonblocking intent-service
-interface with a dedicated supervisor and one journal subprocess per peer.
-`native($directory)` prepares an argv-only launcher without opening or syncing
-the journal directory in the parent. The journal child runs the existing file
-store, including its per-peer lock and file/directory syncs. A parent dispatcher
-accepts this service in place of the synchronous store and waits for a matching
-prepared response before calling the send callback. A blocked or failed helper
-therefore cannot cause another peer's journal operation to run in that helper.
+interface with a dedicated supervisor and one PHP journal subprocess per peer.
+`native($wpRoot)` launches the helper with an argv array. Each helper loads
+WordPress through the bootstrap guard, opens its own database connection, and
+performs the recovery-table operation. The parent dispatcher waits for a
+matching prepared response before calling the send callback.
 
-The receiver coordinator ticks the asynchronous journal service separately
-from its receiver supervisor. A request has a 30-second timeout, measured from
-the service's first tick after submission. An invalid, stale, duplicated, or
-missing helper reply fails the affected request; the peer's send is not
-attempted. Stop the peer and keep its staged frames for recovery. A helper
-that exits or is killed after writing a record may leave an uncertain record;
-the existing earlier-session gate still requires explicit reconciliation.
-Supervisor shutdown escalates termination for a stuck child. The service uses
-a dedicated supervisor with the existing maximum of 32 children; a stopped
-child that cannot be reaped continues to occupy a slot. The coordinator must
-continue ticking during shutdown and after peer retirement until the journal
-supervisor has reaped its children.
+A request has a 30-second timeout measured from the service's first tick after
+submission. A stale, duplicated, invalid, or missing helper reply fails the
+affected request. The peer is stopped and its staged frames remain. If a helper
+exits after committing but before replying, the database record remains and the
+next session must reconcile it; no blind replay occurs. The service continues
+to use the bounded child supervisor and its 32-child limit.
 
-The file store remains synchronous **inside** each child; do not pass it
-directly to a live parent event loop. Process startup and operating-system
-resource limits still apply, and a system-wide disk failure can affect multiple
-helpers. The isolation means slow journal calls do not execute in the parent
-loop; it does not guarantee disk availability or remote delivery. The async
-service is implemented in the standalone coordinator and is not yet connected
-to live AX/IP forwarding. PHP must provide `proc_open`, process-control
-functions, `fsync`, and a private sync-capable journal directory.
+This asynchronous helper is available to the coordinator. The existing live
+receiver also uses the database recovery table directly for checkpoints,
+claims, BID reconciliation, and send outcomes. The direct live database calls
+may wait on database I/O; measure that behavior on the target database. Process
+startup and OS resource limits still apply. No PHP `fsync()` or extra runtime
+language is required.
 
-The native regression deliberately stalls one helper while a second helper
-writes a real temporary intent, then checks the earlier-session gate. It does
-not transmit on a network or simulate sudden power loss.
+The database-backed regression uses native subprocesses against a disposable
+WordPress test database. Fixture-only runs do not establish database commit
+durability or production behavior.
 
 ## Durable staged-frame claims
 
-`CM_FIDO_FBB_File_Frame_Claim_Store` records one exclusive owner for a staged
-frame ID in the private journal directory. It creates a marker exclusively,
-syncs the marker and directory before reporting success, and never stores frame
-contents. Existing, malformed, or partial markers block another owner. Claims
-have no timeout and are not automatically released after a crash. Inspection
-reports the ID and, when valid, its peer and session. Release requires the exact
-owner and session, an already-reaped child, and independent reconciliation of
-receiver state, send intents, BID records, and the original spool record.
-Corrupt claims cannot be automatically released by this API.
+The PHP 8.0 claim service stores one durable row per staged frame ID in the
+WordPress InnoDB recovery table. The row records peer and receiver session,
+never frame contents. A unique record key makes competing inserts atomic.
+Malformed or mismatched records block processing and remain visible to sysop
+review. Claims do not expire automatically.
 
-The process intent service can also issue `claim_frame` requests to its
-per-peer journal child. The child performs the filesystem work and returns a
-session- and ID-matched `claim_result`; a failed, stale, missing, or timed-out
-result stops the affected peer and leaves the original frame staged. The
-coordinator can opt into claims by passing the same asynchronous journal service
-as both its intent and claim service. Its existing behavior is unchanged when
-claims are omitted.
+The live receiver acquires a connection-scoped database ownership lock for the
+peer before it accepts a frame. It holds that lock while the receiver session
+is active and while its claimed spool records are being cleaned. A replacement
+receiver and the WordPress sysop resolver use the same lock, so neither can
+take or resolve an active peer. The lock is released when its owning PHP
+process/connection exits. Ownership is checked on database writes; a lost
+database connection fails closed.
 
-With claims enabled, the first `submit()` requests the claim and returns false.
-The caller must continue ticking, then retry the identical peer, ID, bytes, and
-mode until it returns true. The receiver receives no frame before the synced
-claim succeeds. One claim can be pending per peer, and an in-memory reservation
-prevents the same ID being submitted to another peer within that coordinator.
-The filesystem's exclusive claim prevents a second coordinator using the same
-private directory from taking it. A parent crash loses in-memory state but not
-the synced claim; a replacement owner must reconcile it rather than blindly
-replay. Supervisor backpressure after a successful claim leaves the claim and
-pending frame in place for retry. Stopping or retiring a peer does not release
-its claim or delete the spool record.
+A frame claim is completed only after receiver state is persisted and
+`cm_fido_axip_finish_spool()` successfully removes the original spool record.
+If spool cleanup fails, the claim stays unresolved. If a process crashes after
+checkpoint/storage but before cleanup, the staged record and claim remain for
+reconciliation. A sysop may confirm stored state or explicitly authorize retry
+after the BID ledger and storage tables are checked; the retry decision never
+removes the spool record. A corrupt checkpoint remains blocked until explicit
+review.
 
-The implementation retains a per-frame lock file after release to avoid races
-between old and new lock holders. Operational lock-file cleanup is not yet
-implemented. Claim storage must be private, shared by all would-be owners of the
-same spool, and support file and directory fsync. The native regression tests
-competing child processes, a killed owner, corrupt markers, and a receiver child
-using a temporary WordPress fixture; it does not test a real database or power
-failure. This remains standalone: durable receiver checkpoint/spool consistency,
-claim cleanup, send-intent reconciliation, and live worker integration are still
-required.
+The existing child coordinator can issue the same database claims through its
+journal helper, but its outbound child path is still a separate later
+integration. The native database regression covers same-ID competition across
+sessions, active-owner subprocess protection, corrupt checkpoints, BID
+reconciliation, and operator ordering. It must run against a disposable local
+WordPress database.

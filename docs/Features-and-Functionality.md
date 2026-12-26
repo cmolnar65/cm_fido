@@ -63,6 +63,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 - Bulletin forwarding by area or by an explicit matching distribution across areas, with independent delivery status per feed and routing-history loop prevention.
 - Originating `R:` lines on locally posted bulletins and preserved routing traces on relays. B1 sends the trace and body, with the author callsign in the proposal. Private bulletin replies can recover the sender’s route from the originating `R:` line. B2 carries its message envelope.
 - Shared FBB/MBL BID duplicate detection: preflight ledger lookup, atomic reservation of new BIDs, quiet confirmed collisions, and structured diagnostics for genuine reservation failures. Quarantine and import review, and terminal import and export of BPQ-format bulletin archives.
+- PHP 8.0-compatible FBB crash recovery: InnoDB checkpoints, durable staged-frame claims, write-ahead send intents, active per-peer ownership locks, duplicate-BID reconciliation, and authorized sysop review under **Tools → FBB Recovery**. Local link queue acceptance is not reported as remote message acceptance.
 - BPQ Mail For beacons and beacon-triggered reverse pickup on configured ports.
 - Packet White Pages lookup, learning from received updates, per-partner publication, and onward forwarding of directed updates.
 - Private NTS radiogram origination, operator review, relay, local delivery and disposition, service-message tracking, and deadline alerts.
