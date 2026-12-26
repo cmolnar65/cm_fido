@@ -33,24 +33,33 @@ coordination mechanism, not persistent-link management. Any later persistent
 link controller must continue applying these exclusions separately from the
 existing scheduled-forwarding exclusions.
 
-### 2b. Per-peer policy — outstanding
+### 2b. Per-peer policy — implemented
 
-Add an explicit per-peer persistence policy and clear ownership of AX.25 link
-state.
+Each Port 1 MAP has a **Maintain link** option, default off. With Port 1
+automatic link initiation enabled, opted-in MAPs reconnect independently,
+including after a direct forwarding session, while honoring FBB and terminal
+reservations and stopped or unavailable transports. A peer's retry attempt
+begins after at most 30 seconds or the configured Link retry delay, whichever is
+shorter. Within an attempt cycle FRACK and RETRIES retain their configured
+meanings.
 
-### 2c. Idle validation and independent recovery — outstanding
+### 2c. Idle validation and independent recovery — implemented
 
-Implement idle supervisory validation and independent reconnect timers.
-Account for inbound and outbound links, operator stops, peer configuration,
-scheduled direct forwarding, and remote disconnects. An FBB application session
-and a neighbor link are separate: direct FBB peers may require a fresh AX.25
-session, while NET/ROM application circuits can use a maintained neighbor link.
-Do not assume that remote applications accept a permanent mailbox session.
+After 60 seconds without received link activity, an opted-in peer receives an
+AX.25 RR(P) supervisory command. A correctly addressed RR/RNR/REJ(F) or
+in-sequence I(F) response with a valid acknowledgment completes validation.
+The worker uses FRACK and RETRIES for unanswered polls, then closes the
+unresponsive link and lets that peer's reconnect policy run. Idle validation
+does not run while application data is queued, direct FBB owns the link, or a
+terminal reserves it.
 
-Regression coverage must include simultaneous peers, lost poll responses,
-timeouts, remote and local disconnects, and an active FBB session. Confirm
-actual behavior against compatible remote peers before enabling a policy more
-broadly.
+Direct FBB exchanges may still intentionally disconnect and reconnect; this
+policy does not imply a permanently open FBB application session. NET/ROM
+application circuits can use a maintained neighbor link. A remote peer can
+disconnect or be unreachable.
+
+Native regression and live testing with compatible remote peers remain
+necessary before relying on the new policy operationally.
 
 ## 3. Isolate FBB application sessions
 

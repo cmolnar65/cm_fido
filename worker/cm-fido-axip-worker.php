@@ -31,6 +31,7 @@ require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-axip-tcp.php';
 require_once __DIR__ . '/class-cm-fido-axip-async-resolver.php';
+require_once __DIR__ . '/class-cm-fido-axip-persistence-policy.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-auth.php';
 require_once __DIR__ . '/class-cm-fido-packet-terminal-data.php';
@@ -433,6 +434,7 @@ function cm_fido_axip_load_config(): array
             'broadcast' => !empty($row['broadcast']),
             'keepalive' => !$raw && $tcp_mode === '' && $keepalive > 0 ? (int) (ceil($keepalive / 10) * 10) : 0,
             'netrom_crosslink' => !empty($row['netrom_crosslink']),
+            'persistent_link' => !empty($row['persistent_link']),
             'resolved' => [],
             'endpoint' => null,
             'learned_endpoint' => false,
@@ -1945,8 +1947,13 @@ function cm_fido_axip_run(array $options): int
             static fn(array $session): bool => empty($session['partner']['netrom_mailbox'])
         );
         $connected_direct_peers = array_filter(array_keys($direct_forwarding_peers), [$link_engine, 'isConnected']);
-        $auto_connect_exclusions = $scheduled_peers + $unavailable_tcp + $fbb_forwarder->autoConnectReservations();
-        $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $auto_connect_exclusions, $direct_forwarding_peers);
+        $terminal_reservations = $terminal_bridge !== null ? $terminal_bridge->reservedPeers() : [];
+        [$persistent_peers, $auto_connect_exclusions] = CM_FIDO_AXIP_Persistence_Policy::select(
+            !empty($config['auto_connect']), $active_maps, $unavailable_tcp, $scheduled_peers,
+            $fbb_forwarder->autoConnectReservations(), $terminal_reservations
+        );
+        $link_engine->tick($send_link_frame, $log_link_event, $peer_calls, $auto_connect_exclusions,
+            $direct_forwarding_peers, $persistent_peers, $terminal_reservations, $unavailable_tcp);
         foreach ($connected_direct_peers as $peer_call) {
             if (!$link_engine->isConnected($peer_call)) {
                 $fbb_forwarder->onLinkDisconnected($peer_call, 'link_disconnected');

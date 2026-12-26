@@ -53,7 +53,7 @@ $state = $links->getValue($engine);
 $state[$peer]['next_connect_at'] = microtime(true) - 1;
 $state[$other]['next_connect_at'] = microtime(true) - 1;
 $links->setValue($engine, $state);
-$engine->tick($send, $log, $peers, $forwarder->autoConnectReservations());
+$engine->tick($send, $log, $peers, $forwarder->autoConnectReservations(), [], [$peer => true]);
 check_handoff(!$engine->isConnecting($peer), 'auto-connect cannot race the direct poll handoff');
 check_handoff($engine->isConnecting($other), 'another peer reconnects independently');
 $competingRoute = array_replace($route, ['callsign' => 'N0ABC']);
@@ -71,7 +71,7 @@ check_handoff(count($acquired) === 1 && count($transferred) === 1, 'reservation 
 $state = $links->getValue($engine);
 $state[$peer]['connect_sent_at'] = microtime(true) - 6;
 $links->setValue($engine, $state);
-$engine->tick($send, $log, $peers, $forwarder->autoConnectReservations());
+$engine->tick($send, $log, $peers, $forwarder->autoConnectReservations(), [], [$peer => true]);
 $state = $links->getValue($engine);
 check_handoff(($state[$peer]['connect_retries'] ?? 0) === 1, 'owned FBB connection retries are not blocked');
 $forwarder->onLinkDisconnected($peer, 'operator_stopped');

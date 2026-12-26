@@ -1213,6 +1213,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'keepalive' => $keepalive === null ? '' : (string) $keepalive,
                 'broadcast' => self::checkbox_value($row['broadcast'] ?? null),
                 'netrom_crosslink' => self::checkbox_value($row['netrom_crosslink'] ?? null),
+                'persistent_link' => self::checkbox_value($row['persistent_link'] ?? null),
                 'allow_transit' => self::checkbox_value($row['allow_transit'] ?? null),
                 'diagnostics' => self::checkbox_value($row['diagnostics'] ?? null),
             ];
@@ -1615,7 +1616,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $target = 'cm-fido-map-rows';
         $template = 'cm-fido-map-template';
         echo '<table class="widefat striped" style="max-width:1200px"><thead><tr>';
-        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'SOURCEPORT', 'NOUPDATE', 'KEEPALIVE', 'B flag', 'NET/ROM crosslink', 'Allow transit', 'Diagnostics', ''] as $heading) {
+        foreach (['Enabled', 'Callsign', 'IP / domain', 'Port', 'Protocol', 'SOURCEPORT', 'NOUPDATE', 'KEEPALIVE', 'B flag', 'NET/ROM crosslink', 'Maintain link', 'Allow transit', 'Diagnostics', ''] as $heading) {
             echo '<th scope="col">' . esc_html($heading) . '</th>';
         }
         echo '</tr></thead><tbody id="' . esc_attr($target) . '" data-next-index="' . count($maps) . '">';
@@ -1623,7 +1624,7 @@ final class CM_FIDO_Packet_Mail_Settings
             self::render_map_row((string) $index, is_array($map) ? $map : []);
         }
         echo '</tbody></table><p><button type="button" class="button" data-add-row="' . esc_attr($target) . '" data-template="' . esc_attr($template) . '">' . esc_html__('Add MAP entry', 'anything-goes-bbs') . '</button></p>';
-        echo '<p class="description">' . esc_html__('SOURCEPORT selects an existing local UDP listener for outgoing frames. NOUPDATE keeps received frames from changing the configured destination. DNS refresh still applies.', 'anything-goes-bbs') . '</p>';
+        echo '<p class="description">' . esc_html__('SOURCEPORT selects an existing local UDP listener for outgoing frames. NOUPDATE keeps received frames from changing the configured destination. DNS refresh still applies. Maintain link opts this peer into independent reconnect and idle validation when automatic link initiation is enabled. Validation starts after 60 seconds without link traffic; reconnect is attempted after at most 30 seconds or the shorter configured Link retry delay when the peer is available and not reserved. Restart the AX/IP worker after saving.', 'anything-goes-bbs') . '</p>';
         echo '<template id="' . esc_attr($template) . '">';
         self::render_map_row('__INDEX__', ['enabled' => 1, 'callsign' => '', 'address' => '', 'port' => '', 'protocol' => '', 'keepalive' => '', 'broadcast' => 1, 'netrom_crosslink' => 0]);
         echo '</template>';
@@ -1648,6 +1649,7 @@ final class CM_FIDO_Packet_Mail_Settings
         echo '<td><input class="small-text" type="number" min="1" max="86400" name="' . esc_attr($base . '[keepalive]') . '" value="' . esc_attr((string) ($map['keepalive'] ?? '')) . '" /></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[broadcast]') . '" value="1"' . checked(!empty($map['broadcast']), true, false) . ' /> B</label></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[netrom_crosslink]') . '" value="1"' . checked(!empty($map['netrom_crosslink']), true, false) . ' /> ' . esc_html__('Enable', 'anything-goes-bbs') . '</label></td>';
+        echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[persistent_link]') . '" value="1"' . checked(!empty($map['persistent_link']), true, false) . ' /> ' . esc_html__('Enable', 'anything-goes-bbs') . '</label></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[allow_transit]') . '" value="1"' . checked(!empty($map['allow_transit']), true, false) . ' /> ' . esc_html__('Enable', 'anything-goes-bbs') . '</label></td>';
         echo '<td><label><input type="checkbox" name="' . esc_attr($base . '[diagnostics]') . '" value="1"' . checked(!empty($map['diagnostics']), true, false) . ' /> ' . esc_html__('Enable diagnostics', 'anything-goes-bbs') . '</label></td>';
         echo '<td><button type="button" class="button-link-delete" data-remove-row>' . esc_html__('Remove', 'anything-goes-bbs') . '</button></td></tr>';

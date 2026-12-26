@@ -118,6 +118,7 @@ final class CM_FIDO_AX25_Link_Engine
         $link = &$this->links[$peerCall];
         $link['last_heard'] = gmdate('c', $now);
         $link['last_heard_unix'] = $now;
+        $link['last_link_activity'] = microtime(true);
         $link['frames_received']++;
 
         if ($link['state'] === 'disconnecting' && $unmasked === 0x63 && $pollFinal) {
@@ -138,6 +139,10 @@ final class CM_FIDO_AX25_Link_Engine
             $link['modulo'] = 8;
             $link['connect_sent_at'] = null;
             $link['next_connect_at'] = null;
+            $link['persistent_next_connect_at'] = null;
+            $link['last_link_activity'] = microtime(true);
+            $link['idle_poll_sent_at'] = null;
+            $link['idle_poll_retries'] = 0;
             $link['next_inp3_probe'] = microtime(true) + 2.0;
             $link['next_crosslink_probe'] = microtime(true) + 2.0;
             $link['crosslink_probe_sent'] = false;
@@ -225,6 +230,20 @@ final class CM_FIDO_AX25_Link_Engine
                 }
             }
             return;
+        }
+
+        // A poll can finish with RR/RNR/REJ(F) or an in-sequence I(F).
+        // Only a response with valid sequence numbers satisfies our poll.
+        $isInformation = ($control & 0x01) === 0;
+        $supervisory = ($control & 0x03) === 1 && in_array($control & 0x0F, [0x01, 0x05, 0x09], true);
+        $ns = ($control >> 1) & 7;
+        $validInformation = $isInformation && ($ns === (int) $link['vr'] || $ns === (((int) $link['vr'] + 7) & 7));
+        $isResponse = (ord($raw[6]) & 0x80) === 0 && (ord($raw[13]) & 0x80) !== 0;
+        if ($pollFinal && $isResponse && ($supervisory || $validInformation)
+            && $link['idle_poll_sent_at'] !== null && (($control >> 5) & 7) === ((int) $link['vs'] & 7)) {
+            $link['idle_poll_sent_at'] = null;
+            $link['idle_poll_retries'] = 0;
+            $log(['event' => 'ax25_idle_validation_acknowledged', 'peer' => $peerCall]);
         }
 
         if (($control & 0x01) === 0) { // I frame, modulo 8.
@@ -341,6 +360,8 @@ final class CM_FIDO_AX25_Link_Engine
                 'rtt_replies_received' => is_array($link) ? (int) $link['rtt_replies_received'] : 0,
                 'remote_busy' => is_array($link) ? (bool) $link['remote_busy'] : false,
                 'modulo' => is_array($link) ? (int) $link['modulo'] : 8,
+                'persistent_link_configured' => !empty($peer['persistent_link']),
+                'idle_validation_pending' => is_array($link) && $link['idle_poll_sent_at'] !== null,
                 'route_quality' => $routeMetrics[$callsign]['route_quality'] ?? null,
                 'routed_nodes' => $routeMetrics[$callsign]['routed_nodes'] ?? null,
                 'remote_quality' => $routeMetrics[$callsign]['remote_quality'] ?? null,
@@ -563,7 +584,7 @@ final class CM_FIDO_AX25_Link_Engine
     }
 
     /** Run connection and link timers and, when enabled, originate an INP3 probe. */
-    public function tick(callable $send, callable $log, array $peerCalls = [], array $scheduledPeers = [], array $directForwardingPeers = []): void
+    public function tick(callable $send, callable $log, array $peerCalls = [], array $scheduledPeers = [], array $directForwardingPeers = [], array $persistentPeers = [], array $idleValidationBlockedPeers = [], array $unavailablePeers = []): void
     {
         if ($this->kiss !== []) {
             $this->tickKiss($send, $log);
@@ -573,7 +594,7 @@ final class CM_FIDO_AX25_Link_Engine
         if ($this->autoConnect) {
             foreach ($peerCalls as $configuredCall) {
                 $peerCall = self::normalizeCall((string) $configuredCall);
-                if ($peerCall === '' || $peerCall === $this->localCall) {
+                if ($peerCall === '' || $peerCall === $this->localCall || isset($unavailablePeers[$peerCall])) {
                     continue;
                 }
                 $link = $this->links[$peerCall] ?? null;
@@ -608,10 +629,20 @@ final class CM_FIDO_AX25_Link_Engine
                     }
                     continue;
                 }
-                if (!isset($scheduledPeers[$peerCall])
-                    && in_array(($link['state'] ?? ''), ['disconnected', 'frame_reject'], true)
-                    && $now >= (float) ($link['next_connect_at'] ?? 0)) {
-                    $this->startConnection($peerCall, $now, $send, $log);
+                if (in_array(($link['state'] ?? ''), ['disconnected', 'frame_reject'], true)) {
+                    $retryAt = (float) ($link['next_connect_at'] ?? 0);
+                    if (!empty($persistentPeers[$peerCall])) {
+                        if ($link['persistent_next_connect_at'] === null) {
+                            $link['persistent_next_connect_at'] = $now + min(30, $this->reconnectDelay);
+                            $this->links[$peerCall] = $link;
+                        }
+                        if ($retryAt > 0) {
+                            $retryAt = min($retryAt, (float) $link['persistent_next_connect_at']);
+                        }
+                    }
+                    if (!isset($scheduledPeers[$peerCall]) && $now >= $retryAt) {
+                        $this->startConnection($peerCall, $now, $send, $log);
+                    }
                 }
             }
         }
@@ -635,6 +666,11 @@ final class CM_FIDO_AX25_Link_Engine
                 continue;
             }
             $link['direct_forwarding'] = isset($directForwardingPeers[$peerCall]);
+            if (empty($persistentPeers[$peerCall]) || $link['direct_forwarding'] || isset($idleValidationBlockedPeers[$peerCall])
+                || !empty($link['pending_i_frame']) || !empty($link['application_queue']) || !empty($link['queued_information'])) {
+                $link['idle_poll_sent_at'] = null;
+                $link['idle_poll_retries'] = 0;
+            }
             if ($link['direct_forwarding'] && (!empty($link['netrom_seen']) || !empty($link['netrom_outbound_acknowledged']) || !empty($link['crosslink_probe_sent']))) {
                 $this->disconnectPeer((string) $peerCall, $send, $log);
                 continue;
@@ -667,6 +703,33 @@ final class CM_FIDO_AX25_Link_Engine
                         $this->transportClosed((string) $peerCall, $log, 'information_timeout');
                     }
                     continue;
+                }
+            }
+            if (!empty($persistentPeers[$peerCall]) && !$link['direct_forwarding'] && !isset($idleValidationBlockedPeers[$peerCall])
+                && empty($link['pending_i_frame']) && empty($link['application_queue']) && empty($link['queued_information'])) {
+                $sentAt = $link['idle_poll_sent_at'];
+                $due = $sentAt === null
+                    ? $now - (float) $link['last_link_activity'] >= 60.0
+                    : $now - (float) $sentAt >= $this->frackMilliseconds / 1000;
+                if ($due && $sentAt !== null && (int) $link['idle_poll_retries'] >= $this->maxConnectRetries) {
+                    $log(['event' => 'ax25_idle_validation_timeout', 'peer' => (string) $peerCall]);
+                    if ($this->disconnectPeer((string) $peerCall, $send, $log)) {
+                        $link['disconnect_reason'] = 'idle_validation_timeout';
+                    } else {
+                        $this->transportClosed((string) $peerCall, $log, 'idle_validation_timeout');
+                    }
+                    continue;
+                }
+                if ($due) {
+                    $remoteCall = self::normalizeCall((string) ($link['remote_ax25_call'] ?? '')) ?: (string) $peerCall;
+                    $control = (((int) $link['vr'] & 7) << 5) | 0x11;
+                    $sent = $send((string) $peerCall, $this->buildCommandFrame($remoteCall, $control));
+                    if ($sentAt !== null) {
+                        $link['idle_poll_retries']++;
+                    }
+                    $link['idle_poll_sent_at'] = $now;
+                    $log(['event' => $sent ? 'ax25_idle_validation_poll' : 'ax25_idle_validation_send_failed',
+                        'peer' => (string) $peerCall, 'retry' => (int) $link['idle_poll_retries']]);
                 }
             }
             if (!empty($link['queued_information']) && empty($link['pending_i_frame']) && empty($link['remote_busy'])) {
@@ -822,8 +885,12 @@ final class CM_FIDO_AX25_Link_Engine
         $link['direction'] = $direction;
         unset($link['disconnect_reason']);
         $link['connected_at'] = gmdate('c', $now);
+        $link['persistent_next_connect_at'] = null;
         $link['last_heard'] = gmdate('c', $now);
         $link['last_heard_unix'] = $now;
+        $link['last_link_activity'] = microtime(true);
+        $link['idle_poll_sent_at'] = null;
+        $link['idle_poll_retries'] = 0;
         $counterSource = $wasConnecting ? $previous : [];
         $link['frames_received'] = (int) ($counterSource['frames_received'] ?? 0) + 1;
         $link['control_frames_sent'] = (int) ($counterSource['control_frames_sent'] ?? 0);
@@ -1194,6 +1261,9 @@ final class CM_FIDO_AX25_Link_Engine
             'connected_at' => '',
             'last_heard' => gmdate('c'),
             'last_heard_unix' => time(),
+            'last_link_activity' => microtime(true),
+            'idle_poll_sent_at' => null,
+            'idle_poll_retries' => 0,
             'frames_received' => 0,
             'control_frames_sent' => 0,
             'retries' => null,
@@ -1230,6 +1300,7 @@ final class CM_FIDO_AX25_Link_Engine
             'connect_retries' => 0,
             'connect_sent_at' => null,
             'next_connect_at' => null,
+            'persistent_next_connect_at' => null,
         ];
     }
 
