@@ -123,3 +123,44 @@ must remain recoverable under the existing spool and BID rules. Process
 supervision, actual FBB isolation, fallback behavior, and native socket tests
 are subsequent steps in the
 [AX/IP persistence and isolation plan](AXIP-Persistence-and-Isolation.md).
+
+## Staged-frame handoff contract
+
+The standalone `CM_FIDO_FBB_Frame_Handoff` records frame IDs for one peer and
+one supervisor session. It does not enqueue events, start a child, persist
+state, or delete spool files; the live worker does not yet use it. A future
+integration must retain the staged spool record throughout this handoff.
+
+Before enqueueing a frame, the parent checks `canRegister($queueId)`. If the
+supervisor accepts the event, the parent calls `register($queueId)` immediately
+in the same event-loop turn before dispatching child replies. If enqueue fails,
+the record remains in the spool and is not registered. The parent must not
+send work that cannot be registered. The integration must also reserve each
+spool ID globally so it cannot be assigned to two peer sessions at once; this
+per-session object does not enforce cross-peer exclusivity.
+
+A child may report `frame_durable` with a JSON array of one or more staged
+queue IDs only after its application state and any required message/BID outcome
+are durably saved. This is a child assertion, not proof supplied by the IPC
+codec. One report may cover earlier frames retained for a partial FBB command
+or message. The parent passes the supervisor's full decoded event to
+`acceptDurable()`; it validates the peer, session, event type, payload, and
+every ID atomically. An unknown, duplicate, already acknowledged, or stale ID
+invalidates the whole report. A protocol violation requires the integration to
+stop that child and retain unresolved spool records for recovery.
+
+The accepted IDs are candidates for cleanup, not automatic removals. The
+parent calls its existing spool cleanup and then `cleaned($id)` only after
+cleanup succeeds. A failed cleanup leaves the ID in `readyForCleanup()` for
+retry. Closing the channel rejects new acknowledgments and registration while
+retaining outstanding IDs; already accepted cleanup can still be completed.
+After a crash or restart, recover from the durable spool and existing FBB/BID
+state, not this in-memory bookkeeping. This contract does not determine remote
+acceptance or authorize retransmission of an uncertain outgoing message.
+
+Each session holds at most 256 outstanding IDs and remembers at most 4,096
+unique IDs to prevent reuse and replay within that session. When the history
+limit is reached, stop accepting new work and rotate the child session after
+all outstanding work is resolved; unresolved work requires recovery. Each
+JSON acknowledgment payload is limited to 8,192 bytes, so large groups must be
+split into ordered batches. Limits and cleanup apply independently per peer.

@@ -84,7 +84,14 @@ Native process and socket checks must pass on the target system. Future child
 workers must open their own WordPress database connections instead of sharing
 inherited live connections.
 
-### 3c. FBB session and spool integration — outstanding
+### 3c. Staged-frame handoff contract — standalone first step implemented
+
+The parent-side frame handoff validates child durability claims against the peer,
+session, and registered spool IDs. It keeps cleanup under parent control and
+bounds pending IDs and session history. It is not connected to live forwarding.
+See [FBB IPC protocol](FBB-IPC-Protocol.md) for its contract and limits.
+
+### 3d. FBB session and spool integration — outstanding
 
 Move FBB application session work behind the child boundary while keeping
 AX.25 link state and transmission ownership in the AX/IP worker. Define event
@@ -93,7 +100,7 @@ Retain each staged frame until the child reports a durable outcome, and define
 what happens if either process exits before a reply. Prevent stale responses,
 replays, duplicate message storage, and unbounded queues.
 
-### 3d. Recovery and operational rollout — outstanding
+### 3e. Recovery and operational rollout — outstanding
 
 Test concurrent peers, slow and crashed children, restart, partial frames,
 output backpressure, stale child replies, spool recovery, and duplicate BIDs.
