@@ -98,7 +98,14 @@ callback, and emits bounded durable-ID replies with backpressure. Its regression
 exercises the parent handoff and IPC codec. It is not yet a running FBB child
 and is not connected to live forwarding. See [FBB IPC protocol](FBB-IPC-Protocol.md).
 
-### 3e. FBB session and spool integration — outstanding
+### 3e. Child process stream runtime — standalone step implemented
+
+A bounded runtime joins IPC framing to the child frame handler. An offline
+native regression starts supervised child processes with a simulated receiver
+callback; no live forwarding or spool operation is changed. See
+[FBB IPC protocol](FBB-IPC-Protocol.md).
+
+### 3f. FBB session and spool integration — outstanding
 
 Move FBB application session work behind the child boundary while keeping
 AX.25 link state and transmission ownership in the AX/IP worker. Define event
@@ -107,7 +114,7 @@ Retain each staged frame until the child reports a durable outcome, and define
 what happens if either process exits before a reply. Prevent stale responses,
 replays, duplicate message storage, and unbounded queues.
 
-### 3f. Recovery and operational rollout — outstanding
+### 3g. Recovery and operational rollout — outstanding
 
 Test concurrent peers, slow and crashed children, restart, partial frames,
 output backpressure, stale child replies, spool recovery, and duplicate BIDs.

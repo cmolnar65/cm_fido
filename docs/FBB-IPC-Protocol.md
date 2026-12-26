@@ -198,3 +198,30 @@ permits at most 256 unresolved frame IDs and 4,096 unique IDs; rotate only
 after outstanding work is resolved. On process failure, recover from the
 parent's spool and durable FBB/BID state; neither an IPC write nor this
 in-memory outbox proves that the parent received the reply.
+
+## Child runtime stream adapter
+
+`CM_FIDO_FBB_Child_Runtime` combines one framing codec with the child frame
+handler. It is a standalone stream adapter, not an FBB child executable and not
+connected to live forwarding. Its caller owns pipe I/O and supplies the receiver
+callback. The offline native fixture supplies a simulated callback; it does not
+open WordPress or persist messages.
+
+The caller reads no more than `availableInput()`, passes bytes to `append()`,
+and calls `pump()` until it returns zero. A pump processes at most 16 input
+messages and never waits for pipe I/O. Output is bounded to 262,144 bytes;
+when the output buffer cannot fit a reply, the reply remains with the handler
+and the next input is not processed until output is drained. `output($limit)`
+returns a prefix, and `consumeOutput($written)` removes only bytes actually
+written. At pipe EOF, call `endInput()` and keep pumping and draining until
+`finished()`. Truncated input or an invalid event fails the runtime. A clean
+EOF can still leave unresolved frame IDs in `pending()`; their parent spool
+records remain authoritative. A completed pipe write is not a parent
+acknowledgment and does not establish durable message storage.
+
+The native regression starts two real subprocesses through the supervisor,
+passes binary frame inputs, validates their durable replies through the parent
+handoff, and reaps both children. Its callback returns IDs for testing only.
+A production executable still needs independent WordPress initialization, a
+real receiver, bounded application-send events, recovery, and coordinated
+shutdown before it may be connected to live traffic.
