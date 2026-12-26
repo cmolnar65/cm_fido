@@ -4,7 +4,7 @@ WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur
 
 Version 0.5.0 includes caller file areas, inbound FidoNet file echoes, manual file hatching, customizable terminal screens, and a JS8Call radio port. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
 
-The `develop` branch reports version **0.5.6** (development checkpoint; not a release). See the [0.5.3 draft release notes and acceptance checklist](docs/Release-Notes-0.5.3.md) and [independent distribution cleanup notes](docs/Independent-Distribution-Cleanup.md).
+The `develop` branch reports version **0.5.7** (development checkpoint; not a release). See the [0.5.3 draft release notes and acceptance checklist](docs/Release-Notes-0.5.3.md) and [independent distribution cleanup notes](docs/Independent-Distribution-Cleanup.md).
 
 Development version 0.5.2 introduced original bundled 80×25 ANSI menu and login artwork, with configured BBS and caller personalization, optional uploads, native-text fallbacks and per-screen preview/import/export. Display changes redraw menus; modern terminals use Unicode artwork, classic ANSI-BBS clients use CP437, numbered choices extend past nine, and Expert help shows menus only on request. No release or tag has been created.
 
