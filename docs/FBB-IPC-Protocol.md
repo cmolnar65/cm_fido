@@ -75,7 +75,9 @@ peer. `CM_FIDO_FBB_Native_Child` starts an argv-array command without a
 shell and uses nonblocking stdin/stdout pipes. The peer and a new session ID
 are appended to the child command. Child stderr is discarded by this adapter;
 future FBB workers should use structured events without logging message
-contents.
+contents. Both pipes must support nonblocking mode; startup reports which pipe
+failed if they do not. Raw `proc_open` pipes may not support PHP's optional
+stdio write-buffer tuning, which is not required for the supervisor.
 
 Each peer has an independent **262,144-byte serialized output queue**.
 `enqueue()` returns false for a full or stopping queue and does not consume

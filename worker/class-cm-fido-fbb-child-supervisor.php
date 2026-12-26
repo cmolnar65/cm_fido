@@ -65,14 +65,20 @@ final class CM_FIDO_FBB_Native_Child implements CM_FIDO_FBB_Child_Transport
             }
             throw new RuntimeException('Could not start FBB child process.');
         }
-        if (!stream_set_blocking($pipes[0], false) || !stream_set_blocking($pipes[1], false)
-            || @stream_set_write_buffer($pipes[0], 0) !== 0) {
+        $inputNonblocking = @stream_set_blocking($pipes[0], false);
+        $outputNonblocking = @stream_set_blocking($pipes[1], false);
+        if (!$inputNonblocking || !$outputNonblocking) {
             fclose($pipes[0]);
             fclose($pipes[1]);
             proc_terminate($process, 9);
             proc_close($process);
-            throw new RuntimeException('Could not make FBB child pipes nonblocking.');
+            throw new RuntimeException('Could not make FBB child pipes nonblocking (stdin: '
+                . ($inputNonblocking ? 'ok' : 'failed') . ', stdout: '
+                . ($outputNonblocking ? 'ok' : 'failed') . ').');
         }
+        // proc_open pipes can be raw file descriptors, for which PHP does not
+        // support stream_set_write_buffer(). Nonblocking mode and readiness
+        // checks below do not depend on that optional stdio operation.
         return new self($process, $pipes[0], $pipes[1]);
     }
 

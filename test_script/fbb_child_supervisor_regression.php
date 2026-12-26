@@ -265,7 +265,27 @@ check_supervisor(!$many->enqueue('P00000', 'information', 'late') && !$many->enq
 reject_supervisor(static fn() => $supervisor->tick(NAN), 'invalid clock value is rejected');
 reject_supervisor(static fn() => $supervisor->tick($now - 1), 'backwards clock is rejected');
 
-if (PHP_SAPI === 'cli' && function_exists('proc_open')) {
+if (PHP_SAPI === 'cli' && function_exists('proc_open') && function_exists('proc_get_status')
+    && function_exists('proc_terminate') && function_exists('proc_close')) {
+    // proc_open's raw pipe streams may not implement stdio write-buffer tuning.
+    // Probe that capability independently; it must not gate child startup.
+    $probePipes = [];
+    $probe = proc_open([PHP_BINARY, '-r', 'usleep(2000000);'],
+        [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']], $probePipes);
+    if (!is_resource($probe) || !isset($probePipes[0], $probePipes[1])) {
+        throw new RuntimeException('FAIL: could not start native pipe capability probe');
+    }
+    try {
+        $probeInput = @stream_set_blocking($probePipes[0], false);
+        $probeOutput = @stream_set_blocking($probePipes[1], false);
+        $optionalWriteBuffer = @stream_set_write_buffer($probePipes[0], 0);
+    } finally {
+        foreach ($probePipes as $pipe) if (is_resource($pipe)) fclose($pipe);
+        proc_terminate($probe, 9);
+        proc_close($probe);
+    }
+    check_supervisor($probeInput && $probeOutput, 'native child pipes support nonblocking mode');
+    echo 'INFO: optional pipe write-buffer tuning returned ' . $optionalWriteBuffer . "\n";
     $native = new CM_FIDO_FBB_Child_Supervisor(
         static function(string $call, string $session): CM_FIDO_FBB_Child_Transport {
             $command = [PHP_BINARY, __DIR__ . '/fixtures/fbb_ipc_echo_child.php'];
@@ -275,6 +295,10 @@ if (PHP_SAPI === 'cli' && function_exists('proc_open')) {
     );
     $native->start('K1ABC-1');
     $native->start('K2ABC-2');
+    if ($optionalWriteBuffer !== 0) {
+        check_supervisor($native->hasPeer('K1ABC-1') && $native->hasPeer('K2ABC-2'),
+            'native children start when optional write-buffer tuning is unsupported');
+    }
     check_supervisor($native->enqueue('K1ABC-1', 'information', "\x00first")
         && $native->enqueue('K2ABC-2', 'information', "\xffsecond"), 'native children accept independent work');
     $received = [];
@@ -321,6 +345,6 @@ if (PHP_SAPI === 'cli' && function_exists('proc_open')) {
     check_supervisor(($nativeExits['K3ABC-3']['unsent_bytes'] ?? 0) > 0,
         'native stalled child reports queued bytes that were not written');
 } else {
-    echo "SKIP: native child-process checks require CLI PHP and proc_open\n";
+    echo "SKIP: native child-process checks require CLI PHP and enabled proc functions\n";
 }
 echo "PASS: FBB child supervisor checks\n";
