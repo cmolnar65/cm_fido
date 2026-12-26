@@ -40,7 +40,7 @@ class wpdb {
     public function get_row($query, $output = null) { return null; }
     public function get_results($query, $output = null): array { return []; }
     public function insert($table, $data, $format = null): int {
-        $path = __DIR__ . '/db-writes.json';
+        $path = ABSPATH . 'db-writes.json';
         $writes = is_file($path) ? json_decode((string) file_get_contents($path), true) : [];
         if (!is_array($writes)) $writes = [];
         $writes[] = ['table'=>$table,'data'=>$data];
