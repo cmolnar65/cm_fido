@@ -18,7 +18,7 @@ final class CM_FIDO_FBB_Child_Receiver
     public function __construct(string $peer, string $localCall, string $spool, callable $log, string $recoverySession)
     {
         $peer = strtoupper(trim($peer));
-        if (!preg_match('/\A[A-Z0-9]{1,6}(?:-[0-9]{1,2})?\z/D', $peer)) {
+        if (!preg_match('/\\A[A-Z0-9]{1,6}(?:-[0-9]{1,2})?\\z/D', $peer)) {
             throw new InvalidArgumentException('Invalid FBB child receiver peer.');
         }
         $this->peer = $peer;
@@ -32,7 +32,7 @@ final class CM_FIDO_FBB_Child_Receiver
                 $this->actions[] = $bytes;
                 $this->actionBytes += strlen($bytes);
                 return true;
-            }, $log, useDatabaseCheckpoint: true, recoverySession: $recoverySession);
+            }, $log, '', null, true, $recoverySession);
     }
 
     /** Callback for the child frame handler; exclusive ownership is required. */
