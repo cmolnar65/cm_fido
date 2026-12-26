@@ -131,7 +131,17 @@ uses a temporary WordPress fixture and stub database. The entry point is not
 connected to the live worker and requires exclusive peer-session ownership.
 See [FBB IPC protocol](FBB-IPC-Protocol.md).
 
-### 3i. FBB session and spool integration — outstanding
+### 3i. Per-peer receiver coordinator — standalone integration implemented
+
+The coordinator connects child supervision, frame submission, parent event
+dispatch, and per-peer failure handling. It reserves each frame ID within the
+coordinator and retains staged records on stop or failure. Native regression
+uses the real child entry point with a WordPress fixture and stub database.
+It is not wired into live forwarding, does not clean spool records, and does
+not implement durable ownership or uncertain-send recovery. See
+[FBB IPC protocol](FBB-IPC-Protocol.md).
+
+### 3j. FBB session and spool integration — outstanding
 
 Move FBB application session work behind the child boundary while keeping
 AX.25 link state and transmission ownership in the AX/IP worker. Define event
@@ -140,7 +150,7 @@ Retain each staged frame until the child reports a durable outcome, and define
 what happens if either process exits before a reply. Prevent stale responses,
 replays, duplicate message storage, and unbounded queues.
 
-### 3j. Recovery and operational rollout — outstanding
+### 3k. Recovery and operational rollout — outstanding
 
 Test concurrent peers, slow and crashed children, restart, partial frames,
 output backpressure, stale child replies, spool recovery, and duplicate BIDs.

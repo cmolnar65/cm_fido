@@ -324,3 +324,39 @@ WordPress path. It does not validate a real WordPress database or mail delivery.
 The executable remains disconnected from the live worker; safe transmission
 recovery, production database testing, outbound/reverse/NET/ROM behavior,
 coordinated shutdown, and spool handoff still require integration.
+
+## Per-peer receiver coordinator
+
+`CM_FIDO_FBB_Receiver_Coordinator` combines a dedicated child supervisor with
+one parent dispatcher per peer. It is a standalone integration step and is
+not connected to the live AX/IP worker. Its send callback must obey the parent
+dispatcher's all-or-nothing contract. A child is started explicitly with
+`start()`, and a successful `submit()` queues a canonical `frame_input` and
+reserves its spool ID to that peer/session in the same event-loop turn.
+Supervisor backpressure returns false without registering the ID. The caller
+must retain the original staged spool record throughout.
+
+Call `tick()` with a monotonic clock to poll children and process bounded
+per-peer dispatch work. A blocked link holds that peer's later events without
+blocking other peers. Invalid child events, channel failure, or uncertain send
+outcomes stop that peer; the coordinator does not retry sends or restart a
+child. `status()` reports outstanding IDs and child-reported durable IDs, but
+neither is permission to delete a spool record. After stop or failure, continue
+calling `tick()` until the child is reaped, reconcile the outcome with durable
+FBB/BID and spool state, and explicitly call `retire()` to release the
+in-memory reservations. Retirement removes no files. The caller must not
+blindly replay any transmission with an uncertain outcome.
+
+Each coordinator prevents the same spool ID being assigned to two of its
+sessions; separate coordinators or processes require an external ownership
+mechanism. The current coordinator deliberately has no spool-deletion method,
+so the existing 256-outstanding-frame limit applies until a safe cleanup
+protocol is integrated. Parent process failure loses these in-memory
+reservations. Durable ownership, response/spool crash consistency, link and
+receiver lifecycle integration, forward/reverse/NET/ROM behavior, and live
+rollout remain outstanding.
+
+The native coordinator regression starts the actual receiver-child entry point
+with an isolated WordPress fixture and stub database, exercises BBS greeting
+and frame reporting, and verifies the frame remains staged. It does not access
+a real WordPress database or transmit on the network.
