@@ -52,6 +52,11 @@ size limits.
 queue output, or handle short writes. The supervisor must retain unsent bytes,
 enforce a bounded output queue, and apply backpressure.
 
+The codec also provides `tryEncode()`, which returns `null` without consuming
+a sequence number if the supplied byte budget cannot hold the frame.
+`bufferedBytes()` reports current input-buffer occupancy for read-side
+backpressure.
+
 The stream reader calls `append()` with available bytes, then repeatedly
 calls `next()` to consume complete events. `next()` returns one event or
 `null` if more bytes are needed. After EOF, the caller must first drain
@@ -62,6 +67,46 @@ stream direction may remain open.
 Read in bounded chunks and drain events before the input buffer limit is
 reached. Oversized or malformed input fails the channel; it must not be
 silently truncated. Do not put IPC payload contents in worker logs.
+
+## Child supervision building block
+
+`CM_FIDO_FBB_Child_Supervisor` manages at most 32 child transports, one per
+peer. `CM_FIDO_FBB_Native_Child` starts an argv-array command without a
+shell and uses nonblocking stdin/stdout pipes. The peer and a new session ID
+are appended to the child command. Child stderr is discarded by this adapter;
+future FBB workers should use structured events without logging message
+contents.
+
+Each peer has an independent **262,144-byte serialized output queue**.
+`enqueue()` returns false for a full or stopping queue and does not consume
+a sequence number. Each `tick()` performs bounded read/write work and emits
+at most 16 decoded messages per peer. Callers must process every returned
+event and call `tick()` regularly with a monotonic clock, such as
+`hrtime(true) / 1e9`.
+
+`stop()` and `stopAll()` stop accepting work and try to drain queued output.
+The supervisor closes child stdin after the queue drains, sends SIGTERM after
+three seconds, and SIGKILL after six seconds if the child is still running.
+After exit it drains stdout while progress continues; if the pipe is held open
+without progress for five seconds it reports `output_truncated`. If child
+stdout closes while the process is still running, the supervisor stops writing
+more work to it and reports any remaining queued bytes when it exits. The caller
+must continue ticking until each `child_exited` event is received.
+
+A `child_exited` event reports the peer, session, exit code or signal,
+reason, bytes still queued in the supervisor, and whether output was truncated.
+Bytes already handed to the operating-system pipe are **not** proof that the
+child processed them. Transport and protocol failures are reported without
+payload contents. A child whose status cannot be confirmed remains reserved
+rather than being falsely reported as reaped.
+
+The supervisor does not automatically restart children or replay work. The
+future FBB integration must reconcile the spool and application state before
+calling `start()` again. Each new start gets a distinct session ID. A failed
+or malformed child channel must not cause another peer's channel to be closed.
+The native adapter supervises the direct child, not arbitrary descendants.
+
+This supervisor is not connected to live FBB sessions yet.
 
 ## Durability and later work
 

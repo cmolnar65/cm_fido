@@ -22,6 +22,15 @@ function reject_ipc(callable $operation, string $label): void
     throw new RuntimeException('FAIL: ' . $label);
 }
 
+$budgetCodec = new CM_FIDO_FBB_IPC_Codec('KO4YAW-15', str_repeat('a', 32));
+check_ipc($budgetCodec->tryEncode('information', 'abc', 1) === null, 'full output budget applies backpressure');
+$budgetFrame = $budgetCodec->encode('information', 'abc');
+$budgetReceiver = new CM_FIDO_FBB_IPC_Codec('KO4YAW-15', str_repeat('a', 32));
+$budgetReceiver->append($budgetFrame);
+check_ipc($budgetReceiver->bufferedBytes() === strlen($budgetFrame), 'buffered byte count tracks input headroom');
+check_ipc($budgetReceiver->next()['seq'] === 1, 'backpressure does not consume a sequence');
+check_ipc($budgetReceiver->bufferedBytes() === 0, 'draining releases input buffer capacity');
+
 $session = str_repeat('a', 32);
 $peer = 'KO4YAW-15';
 $sender = new CM_FIDO_FBB_IPC_Codec($peer, $session);

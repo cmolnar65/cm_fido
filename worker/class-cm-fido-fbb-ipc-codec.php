@@ -7,6 +7,11 @@ if (!defined('ABSPATH')) {
     }
 }
 
+/** An incoming framing violation; the channel must be replaced. */
+final class CM_FIDO_FBB_IPC_Protocol_Error extends RuntimeException
+{
+}
+
 /**
  * Bounded, ordered framing for one proposed parent/child FBB session.
  *
@@ -45,6 +50,18 @@ final class CM_FIDO_FBB_IPC_Codec
     /** Encode one event. The caller handles short writes and backpressure. */
     public function encode(string $type, string $payload): string
     {
+        $frame = $this->tryEncode($type, $payload, self::MAX_LINE_BYTES + 1);
+        if ($frame === null) {
+            throw new RuntimeException('Could not encode FBB IPC event.');
+        }
+        return $frame;
+    }
+
+    /**
+     * Return null without consuming a sequence when the output budget is full.
+     */
+    public function tryEncode(string $type, string $payload, int $budget): ?string
+    {
         $this->assertHealthy();
         if ($this->sendExhausted) {
             throw new RuntimeException('FBB IPC send sequence exhausted.');
@@ -62,6 +79,9 @@ final class CM_FIDO_FBB_IPC_Codec
         ], JSON_UNESCAPED_SLASHES);
         if (!is_string($frame) || strlen($frame) > self::MAX_LINE_BYTES) {
             throw new RuntimeException('Could not encode FBB IPC event.');
+        }
+        if ($budget < strlen($frame) + 1) {
+            return null;
         }
         if ($this->sendSequence === self::MAX_SEQUENCE) {
             $this->sendExhausted = true;
@@ -85,6 +105,12 @@ final class CM_FIDO_FBB_IPC_Codec
             $this->fail('FBB IPC input buffer limit exceeded.');
         }
         $this->buffer .= $bytes;
+    }
+
+    /** Bytes retained in the bounded input buffer, for read-side backpressure. */
+    public function bufferedBytes(): int
+    {
+        return strlen($this->buffer);
     }
 
     /**
@@ -163,7 +189,7 @@ final class CM_FIDO_FBB_IPC_Codec
     private function assertHealthy(): void
     {
         if ($this->failed) {
-            throw new RuntimeException('FBB IPC codec is closed after a protocol error.');
+            throw new CM_FIDO_FBB_IPC_Protocol_Error('FBB IPC codec is closed after a protocol error.');
         }
     }
 
@@ -171,6 +197,6 @@ final class CM_FIDO_FBB_IPC_Codec
     {
         $this->failed = true;
         $this->buffer = '';
-        throw new RuntimeException($message);
+        throw new CM_FIDO_FBB_IPC_Protocol_Error($message);
     }
 }

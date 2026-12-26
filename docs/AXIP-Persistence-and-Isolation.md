@@ -71,13 +71,18 @@ per-direction sequence numbers, and detects truncated input. The codec is not
 connected to the live worker and does not start child processes or retire
 spool records. See [FBB IPC protocol](FBB-IPC-Protocol.md).
 
-### 3b. Per-peer process supervision — outstanding
+### 3b. Per-peer process supervision — implemented as a standalone building block
 
-Implement supervised child lifecycle and nonblocking local streams, with
-bounded outgoing queues, backpressure, process-exit handling, and a fresh
-session identity for every child restart. A failed or slow child must not stop
-other peers or the AX/IP event loop. Do not share inherited live WordPress
-database connections across processes.
+The supervisor starts one child transport per peer, uses independent bounded
+queues and session identities, and reports backpressure, output, exits, and
+protocol errors. It uses nonblocking local pipes and bounded per-peer work.
+Stopping attempts a drain, escalates termination, and reports unsent bytes.
+A replacement child must be explicitly started after the caller handles
+recovery. The supervisor is not yet connected to the live AX/IP or FBB path.
+
+Native process and socket checks must pass on the target system. Future child
+workers must open their own WordPress database connections instead of sharing
+inherited live connections.
 
 ### 3c. FBB session and spool integration — outstanding
 
