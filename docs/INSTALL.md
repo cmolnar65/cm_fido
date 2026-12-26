@@ -1649,6 +1649,27 @@ to enable reception and RF pickup on the Packet Ports card.
 
 ## Automatic worker restart after plugin replacement
 
+**Worker Status** compares the shared automatic and manual restart helper
+at `/usr/local/libexec/cm-fido-worker-update-restart` with the SHA-256
+checksum recorded by `scripts/build-plugin.sh` in `build-info.json`.
+A source checkout without build metadata uses the repository helper as
+its reference. The ZIP contains only the checksum. WordPress cannot update
+the root-installed script. A mismatch can also mean a local customization.
+Review any differences before replacing the helper.
+
+To refresh only the restart helper and both watchers, use the checkout
+matching the installed package on the BBS host. Substitute the site's
+WordPress root and PHP group. This leaves the worker service definitions
+and running radio sessions alone.
+
+```sh
+sudo bash scripts/fido-worker-setup.sh --watcher-only --wp-root /var/www/wordpress --web-group www-data
+```
+
+Refresh **Worker Status** to confirm that the helper matches and both
+path watchers are active. The associated one-shot services normally show
+as inactive between requests.
+
 Run the updated `scripts/fido-worker-setup.sh` from the project checkout
 once on the BBS host. If your WordPress PHP process uses a group other than
 `www-data`, pass `--web-group GROUP`. To install the watcher without starting

@@ -22,6 +22,7 @@ final class CM_FIDO_Worker_Status
         }
 
         echo '<div class="wrap"><h1>' . esc_html__('Worker Status', 'anything-goes-bbs') . '</h1>';
+        CM_FIDO_Worker_Report::renderRestartHelper();
         self::render_host();
         $status = self::worker_rows();
         if ($status === null) {
@@ -70,6 +71,18 @@ final class CM_FIDO_Worker_Status
         $watchers = [];
         foreach (self::WATCHERS as $name => $service) {
             $unit = $units[$name] ?? [];
+            if (!$unit || !isset($units[$service])) {
+                /* translators: systemd unit name. */
+                $warning = sprintf(__('Missing restart unit %s.', 'anything-goes-bbs'), !$unit ? $name : $service);
+            } elseif (($unit['ActiveState'] ?? '') !== 'active') {
+                /* translators: systemd path unit name. */
+                $warning = sprintf(__('Restart watcher %s is inactive.', 'anything-goes-bbs'), $name);
+            } else {
+                $warning = '';
+            }
+            if ($warning !== '') {
+                echo '<div class="notice notice-warning inline"><p>' . esc_html($warning) . '</p></div>';
+            }
             $watchers[] = [
                 $name, $unit['UnitFileState'] ?? __('Not installed', 'anything-goes-bbs'),
                 $unit['ActiveState'] ?? '', $unit['SubState'] ?? '', $unit['Unit'] ?? $service,
@@ -91,7 +104,7 @@ final class CM_FIDO_Worker_Status
 
     public static function terminal_status(): string
     {
-        $lines = ['Worker status', 'System uptime: ' . self::uptime(), 'Disk space:'];
+        $lines = ['Worker status', CM_FIDO_Worker_Report::restartHelperMessage(), 'System uptime: ' . self::uptime(), 'Disk space:'];
         foreach (self::disk_rows() as [$path, $capacity, $available, $used]) {
             $lines[] = $path . ($capacity === '' ? ': unavailable' : ': ' . $available . ' free of ' . $capacity . ' (' . $used . ' used)');
         }

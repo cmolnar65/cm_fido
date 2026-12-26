@@ -127,7 +127,10 @@ if command -v git >/dev/null 2>&1; then
     fi
 fi
 build_hash=$(cd -- "$PACKAGE_DIR" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
-printf '{"revision":"%s","id":"%s"}\n' "$build_revision" "${build_hash%% *}" > "$PACKAGE_DIR/build-info.json"
+# Both systemd watchers use this host-installed helper. Ship its checksum only.
+helper_hash=$(sha256sum < "$SCRIPT_DIR/fido-worker-update-restart.sh")
+printf '{"revision":"%s","id":"%s","restart_helper_sha256":"%s"}\n' \
+    "$build_revision" "${build_hash%% *}" "${helper_hash%% *}" > "$PACKAGE_DIR/build-info.json"
 
 mkdir -p -- "${DIST_DIR}"
 TEMP_ZIP="${STAGING_DIR}/${PLUGIN_SLUG}.zip"

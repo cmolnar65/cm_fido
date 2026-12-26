@@ -22,15 +22,20 @@ For service installation, storage paths, and configuration changes that require 
 
 ### Worker Status
 
-Open **Anything Goes BBS → Worker Status** (page slug cm-fido-worker-status). This read-only page shows system uptime, disk capacity and available space for the host and existing Anything Goes BBS data paths, systemd service state, and timer schedules.
+Open **Anything Goes BBS → Worker Status** (page slug cm-fido-worker-status). This page shows system uptime, disk capacity and available space for the host and existing Anything Goes BBS data paths, systemd service state, and timer schedules.
 
 | What you see | How to read it |
 | --- | --- |
 | An enabled unit | Its unit file is enabled for startup. Check **State** and **Substate** for what it is doing now. |
 | Active / running | The process is up. Use the reports or worker logs to verify that it is handling traffic. |
 | Inactive / dead on the ISP service | This is normal between runs of the timer-triggered one-shot service. Check **Result** and the timer's previous and next triggers. |
+| Matches installed build | A running PHP worker, including Convers, reports its package at startup. **No** means the package differs. **Unknown** means the build or current process identity could not be verified. |
+| Restart helper missing, outdated or modified | Update the [shared restart helper](INSTALL.md#automatic-worker-restart-after-plugin-replacement) before requesting a restart. Older copies can skip Convers on updates or reject an entire manual selection containing Convers. |
+| Cannot verify the restart helper | Check PHP read access to the host helper and the checksum in build-info.json. A failed check alone does not establish that an upgrade is needed. |
 | Automatic restarts increasing | The process is repeatedly restarting under systemd. Check the unit journal for the failure reason. |
 | Local systemd status unavailable | The WordPress process could not read systemd. Check host and timer status from the shell with [fido-worker-status.sh](../scripts/fido-worker-status.sh). |
+
+With the manual watcher active and its request marker writable, administrators can select active PHP workers and click **Restart Selected Workers**. Wait for any transfers to finish first. Refresh the page to verify the result and process start times. Selecting Convers can disconnect chat sessions. A worker started before it supported build reporting may show **Unknown** until its next start.
 
 The screen uses the WordPress site time zone for displayed start and trigger times. A timer can be active now and disabled for future boots.
 

@@ -8,10 +8,11 @@ final class CM_FIDO_Worker_Report
 {
     public const ACTION = 'cm_fido_restart_workers';
     private const DIRECTORY = '/var/lib/cm-fido-worker-update';
+    private const HELPER = '/usr/local/libexec/cm-fido-worker-update-restart';
     private const UPDATE = 'cm-fido-worker-update.service';
     private const MANUAL = 'cm-fido-worker-manual.path';
     private const UNITS = [
-        'cm-fido-aprs-is.service', 'cm-fido-axip.service', 'cm-fido-binkp.service',
+        'cm-fido-aprs-is.service', 'cm-fido-axip.service', 'cm-fido-binkp.service', 'cm-fido-convers.service',
         'cm-fido-js8.service', 'cm-fido-kiss.service', 'cm-fido-mail.service',
         'cm-fido-nntp.service', 'cm-fido-telnet.service', 'cm-fido-vara.service',
     ];
@@ -74,7 +75,8 @@ final class CM_FIDO_Worker_Report
     {
         $path = self::DIRECTORY . '/manual-request';
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Check local PHP process access to the fixed systemd marker.
-        return ($units[self::MANUAL]['ActiveState'] ?? '') === 'active' && is_file($path) && is_writable($path);
+        return !in_array(self::restartHelperState(), ['missing', 'not_executable'], true)
+            && ($units[self::MANUAL]['ActiveState'] ?? '') === 'active' && is_file($path) && is_writable($path);
     }
 
     public static function restartable(string $unit, array $status): bool
@@ -86,6 +88,71 @@ final class CM_FIDO_Worker_Report
     {
         static $installed = null;
         return $installed ??= self::build(CM_FIDO_DIR);
+    }
+
+    /** Compare the shared automatic/manual helper without executing it. */
+    private static function helperState(string $path, array $build, string $directory): string
+    {
+        if (!@file_exists($path)) {
+            // A PHP filesystem restriction can hide an installed helper.
+            $parent = dirname($path);
+            if (!@is_dir($parent) && @is_executable(dirname($parent)) && !@is_link($parent)) {
+                return 'missing';
+            }
+            return @is_executable($parent) ? 'missing' : 'unknown';
+        }
+        if (!@is_file($path) || !@is_readable($path)) {
+            return 'unknown';
+        }
+        if (!@is_executable($path)) {
+            return 'not_executable';
+        }
+        $expected = $build['restart_helper_sha256'] ?? null;
+        if (!$build) {
+            // A source checkout has no generated package metadata.
+            $expected = @hash_file('sha256', $directory . '/scripts/fido-worker-update-restart.sh');
+        }
+        if (!is_string($expected) || !preg_match('/^[a-f0-9]{64}$/D', $expected)) {
+            return 'unknown';
+        }
+        $actual = @hash_file('sha256', $path);
+        if ($actual === false) {
+            return 'unknown';
+        }
+        return $expected === $actual ? 'current' : 'mismatch';
+    }
+
+    public static function restartHelperState(): string
+    {
+        static $state = null;
+        return $state ??= self::helperState(self::HELPER, self::installedBuild(), CM_FIDO_DIR);
+    }
+
+    public static function restartHelperMessage(): string
+    {
+        return match (self::restartHelperState()) {
+            'current' => __('Restart helper matches the installed build.', 'anything-goes-bbs'),
+            'missing' => __('Restart helper missing. Automatic and selected worker restarts cannot run.', 'anything-goes-bbs'),
+            'not_executable' => __('Restart helper is not executable. Check its permissions.', 'anything-goes-bbs'),
+            'mismatch' => __('Restart helper is outdated or modified. It may omit workers such as Convers.', 'anything-goes-bbs'),
+            default => __('Cannot verify the restart helper. Check PHP read access and the build metadata.', 'anything-goes-bbs'),
+        };
+    }
+
+    public static function renderRestartHelper(): void
+    {
+        $state = self::restartHelperState();
+        if ($state === 'current') {
+            echo '<p>' . esc_html(self::restartHelperMessage()) . '</p>';
+            return;
+        }
+        echo '<div class="notice notice-warning inline"><p><strong>' . esc_html(self::restartHelperMessage())
+            . '</strong> <code>' . esc_html(self::HELPER) . '</code></p>';
+        if ($state !== 'unknown') {
+            echo '<p>' . esc_html__('From the matching repository checkout on the BBS host, refresh the watchers using the WordPress root and PHP group for this site.', 'anything-goes-bbs')
+                . ' <code>sudo bash scripts/fido-worker-setup.sh --watcher-only --wp-root WP_ROOT --web-group GROUP</code></p>';
+        }
+        echo '</div>';
     }
 
     private static function formatBuild(string $version, array $build): string
