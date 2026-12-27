@@ -17,6 +17,8 @@ final class CM_FIDO_Packet_Report
         self::render_port_status();
         require_once __DIR__ . '/class-cm-fido-fbb-activity.php';
         CM_FIDO_FBB_Activity::render();
+        require_once __DIR__ . "/class-cm-fido-axip-partners.php";
+        CM_FIDO_AXIP_Partners::render();
         if (!CM_FIDO_Report_History::render_navigation('packet', 'cm-fido-packet-report')) {
             CM_FIDO_Housekeeping::render_panel();
             $day = current_datetime()->setTime(0, 0);

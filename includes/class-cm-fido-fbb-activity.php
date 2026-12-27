@@ -22,6 +22,7 @@ final class CM_FIDO_FBB_Activity
         'packet_fbb_direct_mailbox'=>'Direct SID',
         'packet_fbb_configuration_warning'=>'Warnings',
         'packet_fbb_outbound_disabled'=>'Warnings',
+        'packet_fbb_offer_released'=>'Offers released',
     ];
 
     public static function read(string $path, int $minutes, int $now): array

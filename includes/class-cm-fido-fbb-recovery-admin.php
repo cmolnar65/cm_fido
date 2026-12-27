@@ -4,6 +4,7 @@ declare(strict_types=1);
 defined('ABSPATH') || exit;
 require_once __DIR__.'/class-cm-fido-axip-inventory.php';
 require_once __DIR__.'/class-cm-fido-axip-bulk.php';
+require_once __DIR__.'/class-cm-fido-axip-partners.php';
 require_once __DIR__.'/class-cm-fido-axip-maintenance-admin.php';
 
 /** Authorized WordPress view and explicit resolution for retained FBB records. */
@@ -15,6 +16,7 @@ final class CM_FIDO_FBB_Recovery_Admin
         add_action('wp_ajax_'.CM_FIDO_AXIP_Maintenance::HOOK,[CM_FIDO_AXIP_Maintenance_Admin::class,'request']);
         add_action('admin_post_cm_fido_axip_control', [self::class, 'control']);
         add_action('admin_post_cm_fido_axip_summary', [self::class, 'download']);
+        add_action('admin_post_cm_fido_axip_partners', [CM_FIDO_AXIP_Partners::class, 'download']);
         add_action('wp_ajax_' . CM_FIDO_AXIP_Bulk::ACTION, [CM_FIDO_AXIP_Bulk::class, 'request']);
         add_action('admin_post_cm_fido_spool_move',[self::class,'moveFrame']);
         // Register after the Anything Goes BBS parent menu.
@@ -177,7 +179,11 @@ final class CM_FIDO_FBB_Recovery_Admin
         self::controls();
         echo '<p><a class="button" href="' . esc_url(wp_nonce_url(admin_url('admin-post.php?action=cm_fido_axip_summary'),
             'cm_fido_axip_summary')) . '">' . esc_html__('Download anonymous counters', 'anything-goes-bbs') . '</a></p>';
+        $inventory = $recovery['inventory'] ?? [];
         $stats = [
+            __('Pre-payload offers released at startup', 'anything-goes-bbs') => $recovery['offers_released'] ?? '—',
+            __('Startup inventory · present / verified archive / missing / review', 'anything-goes-bbs') =>
+                implode(' / ',array_map(static fn($field)=>$inventory[$field] ?? '—',['present','archive_verified','missing','review'])),
             __('Plugin version / uptime in seconds', 'anything-goes-bbs') => ($data['version'] ?? '—') . ' / ' . ($data['uptime'] ?? '—'),
             __('Parent memory / blocked queue writes', 'anything-goes-bbs') => size_format($data['memory'] ?? 0) . ' / ' . ($data['pressure'] ?? 0),
             __('Outbound attempts awaiting completion', 'anything-goes-bbs') => $pending['outbound'] ?? 0,

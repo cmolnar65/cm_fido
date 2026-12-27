@@ -43,3 +43,17 @@ Open Anything Goes BBS → Packet Report → AX/IP FBB activity. Select 30 minut
 * Reverse done includes remote FQ and supervised completion after the receiver has processed the exchange. A disconnect before completion remains a failure.
 * Review events indicate a need to inspect FBB Recovery. A child failure can leave the parent with incomplete payload information. Verify the durable record and the remote BID before considering a resend.
 * Configuration warnings flag unsupported scripts, missing MAPs, ambiguous SSID selection and disabled binary capabilities. Remote busy, unavailable mailbox and rejected command responses are recorded separately. A timeout alone cannot establish which end is at fault.
+
+## Partner diagnostics and forwarding windows
+
+In Anything Goes BBS → Packet Report, the AX/IP forwarding partners table shows the saved windows in WordPress local time and the worker's current schedule decision. An overnight or restricted window is normal. The next scheduled poll accounts for the forward and reverse timers, the next permitted window, and automatic retry cooldown. An available route can send newly queued mail earlier within its window. Link reservations and stopped ports can still delay it. A stale snapshot does not establish current eligibility.
+
+The table compares configured protocol choices with the last advertised capability and selected format, and identifies restrictions on relaying received bulletins. A destination still needs a matching distribution or area rule. The last twelve connection, negotiation, transfer and recovery events per MAP include timestamps. Multiple events may relate to one failed session. Three idle-link closures for polling within an hour on a persistent MAP trigger a review warning, limited to one per hour. This does not change the MAP.
+
+Administrators can select callsigns and download the partner JSON here. This export uses the same filtering as the CLI. Run the CLI from a matching checkout so the shared report class in includes is available. The report contains addresses and BIDs. Keep it private.
+
+## Startup and interrupted transfers
+
+The worker compares unclaimed and corrupt inventory records against the active directory and private archive under the spool lock. FBB Recovery shows the startup totals for matching active files, newly verified archives, missing files and cases needing review. Only an exact, unblocked archive match for an unclaimed record can close that record. A missing file alone remains unresolved. This comparison neither moves files nor replays frames.
+
+After five minutes, an abandoned outbound offer can return to normal routing if it is still at the original offered version with no receipt, the attempt and peer locks are available, and the message digest, identity and queue ownership still match. The worker records abandoned_offer in recovery and packet_fbb_offer_released in the journal. Startup also checks older offers without a transport tag against explicit enabled Port 1 routes. Supervised maintenance rechecks tagged AX/IP offers in the background. Payload, queued and link acknowledgment states still need independent evidence. The existing recorded remote receipt repair path remains separate.

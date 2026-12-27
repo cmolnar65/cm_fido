@@ -4,6 +4,51 @@ declare(strict_types=1);
 /** Bounded IPC metadata only. The parent supplies peer, role and transport. */
 final class CM_FIDO_FBB_Event
 {
+    /** Persist protocol facts only. Never retain banner text, payloads or connect commands. */
+    public static function observe(array &$history, array $event, bool $persistent, int $now): bool
+    {
+        $name = $event['event'];
+        if (!$persistent) unset($history['recycles']);
+        if ($persistent && $name === 'packet_fbb_idle_link_closed_for_poll') {
+            $recent = array_values(array_filter($history['recycles'] ?? [], static fn($at)=>$at > $now-3600));
+            $recent[] = $now;
+            $history['recycles'] = array_slice($recent,-3);
+            if (count($recent)>=3 && $now-($history['warned_at'] ?? 0)>=3600) {
+                $history['warned_at'] = $now;
+                return true;
+            }
+        }
+        if (in_array($name,['packet_fbb_outbound_mailbox_ready','packet_fbb_outbound_session_failed'],true)
+            && preg_match('/-([a-z0-9]+)\$?$/iD', (string)($event['remote_sid'] ?? ''),$match)) {
+            $flags = strtoupper($match[1]);
+            $mode = str_contains($flags,'B12') ? 'B1 + B2' : (str_contains($flags,'B2') ? 'B2'
+                : (str_contains($flags,'B1') ? 'B1' : 'Normal'));
+            $history['capability'] = ['at'=>$now,'advertised'=>$mode,
+                'selected'=>match ($event['proposal_format'] ?? '') { 'FA'=>'B1','FC'=>'B2',default=>'—' }];
+        }
+        $phase = (string)($event['phase'] ?? '');
+        $stage = match ($name) {
+            'packet_fbb_outbound_connect_rejected'=>'connection',
+            'packet_fbb_outbound_session_failed'=>match ($phase) {
+                'connecting'=>'connection',
+                'waiting_prompt','waiting_idmsg','script_prompt','script_delay'=>'negotiation',
+                default=>'transfer',
+            },
+            'packet_fbb_child_failed','packet_fbb_message_store_failed','packet_fbb_outbound_encode_failed',
+            'packet_fbb_checkpoint_persist_failed','packet_fbb_response_queued_failed'=>'transfer',
+            'axip_outbound_review_required'=>'recovery',
+            default=>null,
+        };
+        if ($stage !== null) {
+            $reason = $event['diagnostic'] ?? $event['sid_reason'] ?? $event['reason'] ?? $name;
+            $history['failures'][] = ['at'=>$now,'stage'=>$stage,
+                'phase'=>preg_match('/^[a-z_]{1,40}$/D',$phase) ? $phase : '',
+                'reason'=>$name !== 'packet_fbb_outbound_encode_failed' && preg_match('/^[a-z0-9_]{1,64}$/D',$reason) ? $reason : $name];
+            $history['failures'] = array_slice($history['failures'],-12);
+        }
+        return false;
+    }
+
     public static function metadata(array $event): array
     {
         $safe = [];

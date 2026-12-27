@@ -80,6 +80,21 @@ try {
     inventory_check($handled===[$id] && $sender->activePeers()[$peer]['phase']==='mbl_ready','MBL fallback retires sign-on after SID admission');
     unlink("$root/.quarantine/$id.json");
     inventory_check(CM_FIDO_AX25_FBB_Receiver::cleanupEmptySessions($root,time())===1,'completed checkpoint with stale active flag removed');
+    $lock = CM_FIDO_AXIP_Inventory::lock($root);
+    $id=gmdate('YmdHis').'-'.bin2hex(random_bytes(8));
+    $path="$root/$id.json";
+    file_put_contents($path,json_encode($banner));
+    CM_FIDO_FBB_Recovery_DB::quarantine($root,$id,$peer,false);
+    $scan=static fn()=>CM_FIDO_AXIP_Inventory::reconcileLedger($root,$lock);
+    inventory_check($scan()['present']===1,'exact active spool record counted');
+    unlink($path);
+    inventory_check($scan()['missing']===1,'missing evidence remains unresolved');
+    file_put_contents("$root/.quarantine/$id.json",json_encode($proposal));
+    inventory_check($scan()['review']===1,'changed archive cannot retire inventory');
+    file_put_contents("$root/.quarantine/$id.json",json_encode($banner));
+    inventory_check($scan()['archive_verified']===1 && $scan()['archive_verified']===0
+        && is_file("$root/.quarantine/$id.json"),'verified archive reconciled once without touching bytes');
+    fclose($lock);
 } finally {
     CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
     fbb_test_cleanup($peer);

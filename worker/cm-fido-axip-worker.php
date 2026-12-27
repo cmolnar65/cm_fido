@@ -904,6 +904,16 @@ function cm_fido_axip_run(array $options): int
             return cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool']);
         });
         $recovery['outbound_repaired'] = CM_FIDO_AXIP_Outbound::recover();
+        $legacyRoutes = [];
+        foreach (CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes() as $route) {
+            $steps = CM_FIDO_AX25_FBB_Forwarder::connectSteps($route['connect_script'] ?? '');
+            if ($steps && $steps['port'] === 1 && isset($config['peers'][$steps['peer']]) && !empty($route['enabled'])) {
+                $legacyRoutes[$route['callsign']] = $steps['peer'];
+            }
+        }
+        $released = CM_FIDO_AXIP_Outbound::recoverOffers($legacyRoutes);
+        foreach ($released as $event) cm_fido_axip_log($event, $log_path, $options['syslog']);
+        $recovery['offers_released'] = count($released);
         $recovery['unclaimed'] = 0;
         $claims = CM_FIDO_FBB_Recovery_DB::frameInventory(false);
         $recovery['archived'] = 0;
@@ -919,6 +929,7 @@ function cm_fido_axip_run(array $options): int
             if (CM_FIDO_FBB_Recovery_DB::quarantine($spool,$id,$peer,$corrupt)) ++$recovery['archived'];
             else ++$recovery[$corrupt ? 'corrupt' : 'unclaimed'];
         }
+        $recovery['inventory'] = CM_FIDO_AXIP_Inventory::reconcileLedger($spool,$spool_lock);
         if ($recovery['archived']) $spool_usage = cm_fido_axip_spool_usage($spool);
         unset($row);
         cm_fido_axip_log(['event'=>'axip_recovery_inventory'] + $recovery, $log_path, $options['syslog']);
@@ -1108,6 +1119,11 @@ function cm_fido_axip_run(array $options): int
         $peer = (string) ($event['peer'] ?? '');
         if (!isset($peers[$peer])) {
             return;
+        }
+        $forwarding_history[$peer] ??= [];
+        if (CM_FIDO_FBB_Event::observe($forwarding_history[$peer],$event,!empty($peers[$peer]['persistent_link']),time())) {
+            cm_fido_axip_log(['event'=>'packet_fbb_configuration_warning','peer'=>$peer,
+                'reason'=>'persistent_link_repeated_poll_reconnect'], $log_path, $options['syslog']);
         }
         if (isset($forwarding_diagnostics[$peer])) {
             $name = (string) $event['event'];

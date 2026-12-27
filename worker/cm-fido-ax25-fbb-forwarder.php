@@ -1732,7 +1732,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $call = strtoupper(trim((string) ($route['callsign'] ?? '')));
             $script = self::connectSteps((string) ($route['connect_script'] ?? ''));
             $peer = $script === null ? '' : $this->routeTransportPeer($route, $peerCalls, $script);
-            $entry = ['peer' => $peer, 'state' => 'idle', 'next_poll' => null];
+            $windows = (string)($route['times'] ?? '');
+            $entry = ['peer' => $peer, 'state' => 'idle', 'next_poll' => null,
+                'windows'=>$windows, 'window_open'=>$this->withinTimes($windows,$now)];
             if (empty($route['enabled'])) {
                 $entry['state'] = 'disabled';
             } elseif ($peer === '') {
@@ -1978,7 +1980,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private function reserveOffer(string $peer, object $row): bool
     {
         if (!$this->journal) return true;
-        $row->attempt = CM_FIDO_AXIP_Outbound::reserve($peer,$row);
+        $row->attempt = CM_FIDO_AXIP_Outbound::reserve($peer,$row,$this->transport);
         return $row->attempt !== null;
     }
 

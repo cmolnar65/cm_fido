@@ -50,6 +50,73 @@ final class CM_FIDO_AXIP_Inventory
         return $handle;
     }
 
+    /** Startup scan with exclusive parent directory ownership. Never delete, move or replay bytes. */
+    public static function reconcileLedger(string $root, $lock): array
+    {
+        global $wpdb;
+        $dir = stat($root);
+        $held = fstat($lock);
+        if (!$dir || !$held || $dir['dev'] !== $held['dev'] || $dir['ino'] !== $held['ino']
+            || !is_executable($root) || !flock($lock,LOCK_EX|LOCK_NB)) {
+            throw new RuntimeException('Exclusive spool ownership required.');
+        }
+        $inventory = new self($root);
+        $table = CM_FIDO_FBB_Recovery_DB::table();
+        $counts = ['present'=>0,'archive_verified'=>0,'missing'=>0,'review'=>0];
+        $after = '';
+        do {
+            $rows = $wpdb->get_results($wpdb->prepare(
+                "SELECT record_id,peer,frame_id,payload,state,version FROM %i WHERE record_type='spool'
+                 AND state IN ('unclaimed','corrupt') AND record_id>%s ORDER BY record_id LIMIT 256",
+                $table,$after),ARRAY_A);
+            self::dbCheck();
+            foreach ($rows as $row) {
+                $after = $row['record_id'];
+                $id = $row['frame_id'];
+                $digest = $row['payload'];
+                if (!hash_equals(hash('sha256',"spool:$root:$id:$digest"),$after)) continue;
+                $peer = $row['peer'];
+                if (!preg_match('/^\d{14}-[a-f0-9]{16}$/D',$id) || !preg_match('/^[0-9a-f]{64}$/D',$digest)) {
+                    ++$counts['review'];
+                    continue;
+                }
+                $live = "$root/$id.json";
+                $archive = "$root/.quarantine/$id.json";
+                clearstatcache();
+                if (is_link($live) || is_link("$root/.quarantine") || is_link($archive)
+                    || (file_exists($live) && file_exists($archive))) {
+                    ++$counts['review'];
+                } elseif (file_exists($live)) {
+                    $same = is_file($live) && filesize($live)<=65536 && @hash_file('sha256',$live)===$digest;
+                    ++$counts[$same ? 'present' : 'review'];
+                } elseif (!file_exists($archive)) {
+                    ++$counts['missing'];
+                } else {
+                    // Only exact private archive evidence can retire an orphan inventory entry.
+                    ++$counts['review'];
+                    if ($row['state']!=='unclaimed' || (fileperms("$root/.quarantine") & 0077)
+                        || !is_file($archive) || filesize($archive)>65536
+                        || !CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer)) continue;
+                    try {
+                        try { $verified = $inventory->inspect($id,true,true); }
+                        catch (Throwable $error) { continue; }
+                        if ($verified['block'] || $verified['peer']!==$peer || $verified['digest']!==$digest
+                            || !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) continue;
+                        if ($wpdb->update($table,['state'=>'resolved','resolution'=>'archive_verified',
+                            'version'=>(int)$row['version']+1,'updated_at'=>gmdate('Y-m-d H:i:s')],
+                            ['record_id'=>$after,'version'=>$row['version'],'state'=>'unclaimed','resolution'=>''])===1) {
+                            --$counts['review'];
+                            ++$counts['archive_verified'];
+                        }
+                    } finally {
+                        CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+                    }
+                }
+            }
+        } while (count($rows)===256);
+        return $counts;
+    }
+
     public static function classify(array $record): array
     {
         $bytes = base64_decode((string)$record['frame_base64'],true);

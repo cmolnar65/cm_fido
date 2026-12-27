@@ -90,3 +90,30 @@ try {
         && !isset($row['Failures']), 'distinct transfers, duplicate accounting and time window');
     foreach ([90,360,1440] as $minutes) check_activity(CM_FIDO_FBB_Activity::read($path,$minutes,$now)['rows'][$peer]['Failures']===1, "window $minutes");
 } finally { unlink($path); }
+
+function wp_date($format,$at) { return gmdate($format,$at); }
+$history=[];
+$recycle=['event'=>'packet_fbb_idle_link_closed_for_poll'];
+foreach ([0,100,200,300] as $delta) {
+    $warning=CM_FIDO_FBB_Event::observe($history,$recycle,true,$now+$delta);
+    check_activity($warning===($delta===200),'persistent link threshold and cooldown '.$delta);
+}
+CM_FIDO_FBB_Event::observe($history,['event'=>'packet_fbb_outbound_mailbox_ready',
+    'remote_sid'=>'BPQ-6.0.26-B2FWIHJM$','proposal_format'=>'FA'],false,$now);
+check_activity($history['capability']['advertised']==='B2' && $history['capability']['selected']==='B1'
+    && !isset($history['recycles']), 'remote B2 differs from selected B1, persistence reset');
+foreach (array_merge(array_fill(0,14,'connecting'),['waiting_prompt','reverse_receive']) as $phase) {
+    CM_FIDO_FBB_Event::observe($history,['event'=>'packet_fbb_outbound_session_failed','phase'=>$phase,
+        'reason'=>'session_timeout','body'=>'SECRET'],false,$now);
+}
+check_activity(count($history['failures'])===12 && !str_contains(json_encode($history),'SECRET')
+    && array_slice(array_column($history['failures'],'stage'),-3)===['connection','negotiation','transfer'],
+    'bounded history distinguishes connection, negotiation and transfer');
+$receiver=new CM_FIDO_AX25_FBB_Receiver('K0BBS','',static fn()=>true,static function(){},maintenanceOnly:true);
+$f=new CM_FIDO_AX25_FBB_Forwarder('K0BBS',$send,static function(){});
+foreach (['0100-2359'=>[false,'01:00'],'2300-0100'=>[true,'00:30'],"0300-0400\n0500-0600"=>[false,'03:00']] as $window=>[$open,$next]) {
+    $stamp=strtotime('2026-12-27 00:30 UTC');
+    $entry=$f->partnerStatus([$route+['times'=>$window]],[$peer],$links,$receiver,$stamp)[$peer];
+    check_activity($entry['window_open']===$open && $entry['windows']===$window
+        && gmdate('H:i',$entry['next_poll'])===$next,'respects local forwarding windows '.$next);
+}

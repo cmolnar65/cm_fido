@@ -7,7 +7,8 @@ cm_fido_axip_load_wordpress($argv[1], $argv[2]);
 global $wpdb;
 if ($argv[3] === 'maintenance' && count($argv) === 5) {
     $cursor = max(0,(int)$argv[4]);
-    $alerts = [];
+    // Run the bounded recovery pass outside the link event loop.
+    $alerts = CM_FIDO_AXIP_Outbound::recoverOffers([], 8);
     CM_FIDO_Packet_NTS_Operations::alertBatch($cursor,time(),static function (array $event) use (&$alerts) {
         $alerts[] = $event;
     });

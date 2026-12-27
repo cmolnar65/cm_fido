@@ -35,10 +35,10 @@ final class CM_FIDO_AXIP_Outbound
 
     public function __destruct() { $this->release(); }
 
-    public static function reserve(string $peer, object $row): ?self
+    public static function reserve(string $peer, object $row, string $transport = 'ax25'): ?self
     {
         global $wpdb;
-        $target = ['peer'=>$peer,'digest'=>hash('sha256',(string)$row->raw_message),'id'=>(int)$row->id, 'bid'=>(string)$row->bid_key, 'delivery'=>isset($row->delivery_peer),
+        $target = ['peer'=>$peer,'transport'=>$transport,'digest'=>hash('sha256',(string)$row->raw_message),'id'=>(int)$row->id, 'bid'=>(string)$row->bid_key, 'delivery'=>isset($row->delivery_peer),
             'partner'=>(string)($row->delivery_peer ?? $row->route_peer), 'route'=>(string)$row->route_target,
             'forward_bid'=>$row->message_type !== 'B' || (int)$row->from_user_id !== 0];
         if (!$target['bid'] || strlen($target['bid']) > 40 || !CM_FIDO_FBB_Recovery_DB::install()) return null;
@@ -134,6 +134,14 @@ final class CM_FIDO_AXIP_Outbound
         if ($wpdb->query('START TRANSACTION') === false) return false;
         $ok = false;
         try {
+            if ($detail === 'abandoned_offer') {
+                $fresh = $wpdb->get_row($wpdb->prepare(
+                    "SELECT * FROM %i WHERE record_id=%s FOR UPDATE", CM_FIDO_FBB_Recovery_DB::table(), $this->id
+                ), ARRAY_A);
+                if (!$fresh || $fresh['record_type'] !== 'outbound' || $fresh['state'] !== 'offered'
+                    || (int)$fresh['version'] !== 1 || $fresh['resolution'] !== '' || $fresh['resolved_by'] !== null
+                    || self::target($fresh) !== $this->target || !CM_FIDO_FBB_Recovery_DB::canStartReceiver($fresh['peer'])) return false;
+            }
             if (!$this->matchesMessage(false) || !$this->change('in_transfer',$state,$detail)) return false;
             $now = gmdate('Y-m-d H:i:s');
             if ($state === 'sent' && $detail !== 'remote_duplicate' && $this->target['forward_bid']
@@ -148,6 +156,44 @@ final class CM_FIDO_AXIP_Outbound
             if (!$ok) $wpdb->query('ROLLBACK');
             $this->release();
         }
+    }
+
+    /** No payload may be sent without first advancing the original offered row.
+     * Releasing a proven abandoned reservation only restores normal route eligibility.
+     */
+    public static function recoverOffers(array $legacyRoutes = [], int $limit = 64): array
+    {
+        global $wpdb;
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT * FROM %i WHERE record_type='outbound' AND state='offered' AND version=1
+             AND resolution='' AND resolved_by IS NULL AND updated_at <= %s ORDER BY updated_at,record_id LIMIT 256",
+            CM_FIDO_FBB_Recovery_DB::table(), gmdate('Y-m-d H:i:s',time()-300)), ARRAY_A);
+        if ($wpdb->last_error !== '') throw new RuntimeException('Offer inventory unavailable.');
+        $events = [];
+        foreach ($rows as $row) {
+            if (count($events) >= $limit) break;
+            $t = self::target($row);
+            if (!$t || array_key_exists('receipt',$t) || !preg_match('/^[a-f0-9]{64}$/D',$row['record_id'])
+                || !preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D',$row['peer'])) continue;
+            // Older shared RF/AXIP rows lack transport. Require an explicit matching Port 1 route.
+            if (array_key_exists('transport',$t) ? $t['transport'] !== 'ax25'
+                : ($legacyRoutes[$t['partner']] ?? null) !== $t['peer']) continue;
+            $attempt = new self($row['record_id'],$t,1);
+            if (!$attempt->lock()) continue;
+            try {
+                if (!CM_FIDO_FBB_Recovery_DB::acquireMaintenance($t['peer'])) continue;
+                try {
+                    if ($attempt->finish('ready_route','abandoned_offer','Owner absent, no payload transition')) {
+                        $events[] = ['event'=>'packet_fbb_offer_released','peer'=>$t['peer'],'bid'=>$t['bid']];
+                    }
+                } finally {
+                    CM_FIDO_FBB_Recovery_DB::releaseOwner($t['peer']);
+                }
+            } finally {
+                $attempt->release();
+            }
+        }
+        return $events;
     }
 
     public static function recover(): int

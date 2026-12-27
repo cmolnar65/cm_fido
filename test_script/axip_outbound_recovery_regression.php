@@ -47,6 +47,19 @@ try {
         }
         $attempt = CM_FIDO_AXIP_Outbound::reserve($peer,(object)$row);
         outbound_check($attempt && !CM_FIDO_AXIP_Outbound::reserve($peer,(object)$row),"$type exclusive reservation");
+        if ($type==='B') {
+            $attempt->release();
+            $journal=CM_FIDO_FBB_Recovery_DB::table();
+            $old=$wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE peer=%s AND frame_id=%s",$journal,$peer,$bid),ARRAY_A);
+            $target=json_decode($old['payload'],true);
+            unset($target['transport']);
+            $wpdb->update($journal,['payload'=>json_encode($target),'updated_at'=>gmdate('Y-m-d H:i:s',time()-600)],['record_id'=>$old['record_id']]);
+            outbound_check(!CM_FIDO_AXIP_Outbound::recoverOffers() && !CM_FIDO_AXIP_Outbound::recoverOffers([$peer=>'K0BAD']),
+                'legacy bulletin requires explicit matching MAP');
+            $released=CM_FIDO_AXIP_Outbound::recoverOffers([$peer=>$peer]);
+            $attempt=CM_FIDO_AXIP_Outbound::reserve($peer,(object)$row);
+            outbound_check($attempt && ($released[0]['bid'] ?? '')===$bid,'legacy bulletin delivery token released for its partner');
+        }
         outbound_check($attempt->advance('offered','payload') && $attempt->advance('payload','queued')
             && $attempt->advance('queued','link_ack'),"$type local queue and link ACK recorded");
         $item = CM_FIDO_FBB_Recovery_DB::listRecent(1,0,$peer,$bid,true)[0];
@@ -124,6 +137,9 @@ try {
             $record = CM_FIDO_FBB_Recovery_DB::listRecent(1,0,$peer,$row['bid_key'],true)[0];
             $decide = static fn()=>CM_FIDO_FBB_Recovery_DB::resolve($record['record_id'],(int)$record['version'],
                 'retry_authorized','Verified by offline fixture',1);
+            $wpdb->update(CM_FIDO_FBB_Recovery_DB::table(),['updated_at'=>gmdate('Y-m-d H:i:s',time()-600)],
+                ['record_id'=>$record['record_id']]);
+            outbound_check(!CM_FIDO_AXIP_Outbound::recoverOffers(),"live owner blocks automatic release at $boundary");
             outbound_check(!$decide(),"competing operator blocked at $boundary");
         } finally {
             proc_terminate($process,9);
@@ -133,6 +149,21 @@ try {
         }
         outbound_check(!$wpdb->last_error && $record['state']===$boundary && !CM_FIDO_AXIP_Outbound::reserve($peer,(object)(['id'=>$id]+$row)),
             "process loss at $boundary retains reservation");
+        if ($boundary === 'offered') {
+            CM_FIDO_FBB_Recovery_DB::acquireOwner($peer);
+            outbound_check(!CM_FIDO_AXIP_Outbound::recoverOffers(),'peer owner blocks automatic recovery');
+            CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+            $wpdb->update($out,['raw_message'=>'replaced'],['id'=>$id]);
+            outbound_check(!CM_FIDO_AXIP_Outbound::recoverOffers(),'changed payload blocks automatic recovery');
+            $wpdb->update($out,['raw_message'=>$row['raw_message']],['id'=>$id]);
+            $released = CM_FIDO_AXIP_Outbound::recoverOffers();
+            outbound_check(($released[0]['bid'] ?? '')===$row['bid_key'] && !$decide()
+                && !CM_FIDO_AXIP_Outbound::recoverOffers(), 'abandoned offer released once, stale review blocked');
+            outbound_check($wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE id=%d',$out,$id))==='ready_route',
+                'route scheduling retains control of pre-payload retry');
+            continue;
+        }
+        outbound_check(!CM_FIDO_AXIP_Outbound::recoverOffers(),"no automatic release at $boundary");
         outbound_check($decide(),"operator unlocks interrupted $boundary after owner exit");
     }
 } finally {
