@@ -118,6 +118,31 @@ $x=new $class($station,false,'',false,false,'',$id,'web');
 guide_check(!str_contains($x->output,'Personal mail') && !str_contains($x->output,"\x1b"),'Expert prompt only');
 guide_check(str_contains(typed($x,'BBS'),'Connected to BBS') && !str_contains($x->output,'Bulletin areas'),'Expert BBS directly without menu');
 guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),'Expert explicitly requests menus');
+$wpdb->update($wpdb->prefix.'cm_fido_packet_users',['expert'=>0,'bbs_user'=>1],['user_id'=>$id]);
+foreach (['web','ssh','telnet'] as $transport) {
+    $x=new $class($station,$transport==='telnet','',false,false,'',$transport==='web'?$id:0,$transport);
+    if ($transport==='ssh') { $x->receive("$id 80 25\n"); }
+    if ($transport==='telnet') {
+        $prop('loginStage')->setValue($x,'');
+        $prop('userId')->setValue($x,$id);
+        $prop('display')->setValue($x,'CP437');
+        $x->output='';
+        (new ReflectionMethod($class,'greet'))->invoke($x);
+    }
+    guide_check(trim($x->output)==='TEST}',"$transport BBS flag alone overrides Normal help and automatic menus");
+    $out=typed($x,'BBS');
+    guide_check(str_contains($out,'Connected to BBS') && str_contains($out,'de TEST>') && !str_contains($out,'Bulletin areas'),"$transport BBS flag preserves scripted entry");
+    guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),"$transport BBS caller can request menus");
+}
+$identities=CM_FIDO_BPQ_Import::users_table();
+$schema=$wpdb->get_row("SHOW CREATE TABLE $identities",ARRAY_N);
+if ($wpdb->query('CREATE TEMPORARY TABLE '.substr($schema[1],13))===false) exit(2);
+$now=gmdate('Y-m-d H:i:s');
+$wpdb->insert($identities,['callsign'=>'K2BBS','callsign_key'=>'K2BBS','source_flags'=>0x10,'imported_at'=>$now,'updated_at'=>$now]);
+$x=new $class($station,true,'',false,false,'',0,'telnet');
+$prop('packetId')->setValue($x,(int)$wpdb->insert_id);
+(new ReflectionMethod($class,'loadDisplayPreference'))->invoke($x);
+guide_check($prop('expert')->getValue($x) && !$prop('menuMode')->getValue($x),'Unlinked imported BPQ BBS bit selects prompts');
 foreach ([[true,false],[false,true]] as [$packet,$bpq]) {
     $x=new $class($station,false,'',$packet,$bpq,'',0,'telnet');
     $prop('loginStage')->setValue($x,'');

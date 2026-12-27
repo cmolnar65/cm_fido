@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Per-connection menus and line forms. Never intercept packet, BPQ or forwarding traffic. */
 trait CM_FIDO_Terminal_Guide_Session
 {
-    private ?bool $recordExpert = null;
+    private ?bool $recordPromptOnly = null;
     private bool $builtInGuide = false;
     private string $guideTheme = 'classic';
     private string $guideLast = 'First call';

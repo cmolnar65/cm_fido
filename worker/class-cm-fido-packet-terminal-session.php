@@ -4753,15 +4753,21 @@ final class CM_FIDO_Packet_Terminal_Session
         if (isset($preferences['menus'])) {
             $this->menuMode = $preferences['menus'] === 'menu';
         }
-        if ($this->recordExpert === null) {
-            $this->recordExpert = $this->expert;
-            if ($this->interactiveGuide() && $this->terminalCaller && $this->userId && class_exists('CM_FIDO_Packet_Users')) {
-                $this->recordExpert = !empty(CM_FIDO_Packet_Users::terminal_profile($this->userId)->expert);
-            }
-        }
         if ($this->interactiveGuide()) {
+            // Presentation only. A linked Packet record supersedes imported BPQ flags.
+            if ($this->recordPromptOnly === null) {
+                $this->recordPromptOnly = $this->expert;
+                if ($this->userId) {
+                    $profile = CM_FIDO_Packet_Users::terminal_profile($this->userId);
+                    $this->recordPromptOnly = $this->expert || !empty($profile->expert) || !empty($profile->bbs_user);
+                } elseif ($this->packetId) {
+                    $identity = CM_FIDO_BPQ_Import::identity_by_id($this->packetId);
+                    $flags = CM_FIDO_BPQ_Import::profile_flags((int)($identity->source_flags ?? 0));
+                    $this->recordPromptOnly = $this->expert || $flags['expert'] || $flags['bbs_user'];
+                }
+            }
             $previousExpert = $this->expert;
-            $this->expert = $this->recordExpert || ($preferences['help'] ?? 'normal') === 'expert';
+            $this->expert = $this->recordPromptOnly || ($preferences['help'] ?? 'normal') === 'expert';
             if ($this->expert) { $this->menuMode = false; }
             elseif ($previousExpert && !isset($preferences['menus'])) { $this->menuMode = true; }
         } elseif (isset($preferences['help'])) {
