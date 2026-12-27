@@ -75,6 +75,7 @@ final class CM_FIDO_Admin_Navigation
         'reports'=>[
             ['Packet activity','packet-report','Ports, packet routes, AX/IP partners, bulletins and historical reports.'],
             ['Forwarding activity','packet-report','Select an FBB time window to inspect sessions and failures.','bbs-fbb'],
+            ['RF transmission history','packet-report','Review queued requests, modem submissions and recorded RF outcomes.','bbs-rf-history'],
             ['Mail delivery','packet-report','Stored private mail by recipient.','bbs-delivery-report'],
             ['FidoNet activity','fidonet-report','Daily and historical netmail and echomail reports.'],
             ['Radio activity log','radio-archive','Search the radio archive.'],
@@ -390,6 +391,7 @@ final class CM_FIDO_Admin_Navigation
         }
         self::stationHealth($services);
         CM_FIDO_Station_Alerts::render();
+        CM_FIDO_Queue_Alerts::render(CM_FIDO_Station_Alerts::settings());
         if (isset(self::$pages['cm-fido-packet-ports'])) self::forwarding();
         echo '<h2>Workers</h2><p>Service status refreshes every minute. Open Worker Status for current details.</p>';
         if (!$services) echo '<p>Service status unavailable on this host.</p>';

@@ -4,6 +4,19 @@
 
 Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. Earlier checkpoints remain below as historical evidence.
 
+## Phases 18–23 local acceptance
+
+After installing on a disposable station, verify the WordPress and worker build revisions before testing. AX/IP partner and NET/ROM history use the retained Port 1 log. RF worker history keeps the current metadata journal and one rotated copy per worker. The Dashboard samples queue trends through WordPress cron and uses the existing opt-in administrator digest. See [WordPress administration](../WordPress-Administration.md).
+
+| Phase | Check after installing locally |
+| --- | --- |
+| 18 | Compare **Help → Service and mail access** and `HELP access` in Web Terminal, SSH and ANSI Telnet as a caller and sysop. Disable a service and revoke one mail grant. Check the explanations and verify that the caller sees only their own access. |
+| 19 | Open **Reports & Logs → Forwarding activity** and filter a real AX/IP partner. Compare a successful session, outage, retry and recovery with the worker log. Check that forwarded messages correspond to confirmed forwarding records. |
+| 20 | Use two configured NODES peers. Interrupt one while the other stays active. Compare Packet Routes with the retained route and NODES history. Check delayed or incomplete sequences, route changes and independent next-send times. |
+| 21 | Offer one test BID through two partners and another unique BID as a control. In **Bulletin trace**, verify original ingress, duplicate proposal counts per peer, a single stored bulletin and proper forwarding for the unique control. Include B2 if a partner supports it. |
+| 22 | Use **RF transmission history** for configured KISS or BPQtoAGW, JS8Call or JS8Modem, VARA and APRS ports. Compare queue, socket and modem observations with actual transport logs. Repeat with an interrupted request and verify that RF confirmation remains uncertain when evidence is missing. Check APRS acknowledgment and JS8 first-hop evidence separately. |
+| 23 | In a disposable setup hold inbound and outbound test items over three samples, age a spool file and leave a test recovery record unresolved. Check growth, age, repeated failure and stalled recovery in Dashboard alerts. Follow the existing maintenance links and clear the test blockage. Verify the findings clear and the retained mail remains available. Test the optional digest if enabled locally. |
+
 ## Phases 14–17 local acceptance
 
 Personal Mail and the interactive terminal share the address book and drafts for linked callers. Drafts retain reply and forward references and recheck delivery permissions. Caller Settings shares display notices and optional radio notice opt-outs across clients. The first-login tour covers display, navigation, personal mail and services available under the account’s grants. See [Personal Mail](../Unified-Mail.md) and the [Terminal User Guide](../Terminal-User-Guide.md).

@@ -11,7 +11,8 @@ function alert_check(bool $ok,string $label): void
 }
 
 $settings=CM_FIDO_Station_Alerts::validate(['enabled'=>'1','queue_depth'=>'0','failed_deliveries'=>'999999','repeat_minutes'=>'2']);
-alert_check($settings===['enabled'=>true,'queue_depth'=>1,'failed_deliveries'=>10000,'repeat_minutes'=>15,'failure_window_minutes'=>60],
+alert_check($settings===['enabled'=>true,'queue_depth'=>1,'failed_deliveries'=>10000,'repeat_minutes'=>15,'failure_window_minutes'=>60,
+    'monitor_spool'=>false,'growth_items'=>10,'age_minutes'=>120],
     'Thresholds and repeat interval are bounded');
 $now=time();
 $alerts=CM_FIDO_Station_Alerts::detect(['cm-fido-mail.service'=>['failed','failed']],[],[],

@@ -13,6 +13,8 @@
 - [ ] Confirm installed behavior using the [phases 7–13 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-713-follow-up-and-local-acceptance). Keep the operator's overnight run separate.
 - [x] Implement phases 14–17 across the shared address book, saved drafts, personal notification preferences and first-login tour.
 - [ ] Confirm installed behavior using the [phases 14–17 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-1417-local-acceptance).
+- [x] Implement phases 18–23 across contextual help, AX/IP partner and NET/ROM history, BID evidence, RF transmission history and spool alerts.
+- [ ] Confirm installed behavior using the [phases 18–23 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-1823-local-acceptance).
 - [ ] Keep the 0.6.0 version change, Plugin Check, release tag and main merge for explicit release authorization.
 - [x] Shared Inbox and Sent, mode-aware replies and forwarding, audited mailbox review and scoped emergency RF permissions (`f88d11d`).
 - [x] Eight WordPress sections, dashboard, guided setup and task search (`3a5ff74`).
@@ -64,3 +66,4 @@ Implemented on `develop` and covered by the Convers worker, codec, recovery, fin
 ## Future exploration
 
 - [ ] Review HAMTERM from [bulletin 625](https://cmolnar.com/b/625) and identify features worth adapting for Anything Goes BBS. Future research, outside the phases 14–17 development series.
+- [ ] Evaluate whether the BBS listing in the [monthly bulletin](https://cmolnar.com/b/625) could support routing or other station uses. Check its fields, update cadence, and suitability before considering integration. Future research.

@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('ABSPATH') || exit;
+require_once __DIR__.'/class-cm-fido-queue-alerts.php';
 
 /** Opt-in operational digest with bounded sampling and repeat suppression. */
 final class CM_FIDO_Station_Alerts
@@ -26,6 +27,7 @@ final class CM_FIDO_Station_Alerts
         $saved = get_option(self::OPTION, []);
         return (is_array($saved) ? $saved : []) + [
             'enabled'=>false, 'queue_depth'=>100, 'failed_deliveries'=>5, 'repeat_minutes'=>60, 'failure_window_minutes'=>60,
+            'monitor_spool'=>true, 'growth_items'=>10, 'age_minutes'=>120,
         ];
     }
 
@@ -37,6 +39,9 @@ final class CM_FIDO_Station_Alerts
             'failed_deliveries'=>max(1,min(10000,(int)($input['failed_deliveries'] ?? 5))),
             'repeat_minutes'=>max(15,min(1440,(int)($input['repeat_minutes'] ?? 60))),
             'failure_window_minutes'=>max(15,min(1440,(int)($input['failure_window_minutes'] ?? 60))),
+            'monitor_spool'=>!empty($input['monitor_spool']),
+            'growth_items'=>max(1,min(10000,(int)($input['growth_items'] ?? 10))),
+            'age_minutes'=>max(15,min(10080,(int)($input['age_minutes'] ?? 120))),
         ];
     }
 
@@ -72,7 +77,8 @@ final class CM_FIDO_Station_Alerts
 
     public static function schedule(): void
     {
-        if (self::settings()['enabled']) {
+        $settings=self::settings();
+        if ($settings['enabled'] || $settings['monitor_spool']) {
             $scheduled = wp_get_scheduled_event(self::CRON);
             if ($scheduled && $scheduled->schedule !== 'cm_fido_alert_sample') {
                 wp_clear_scheduled_hook(self::CRON);
@@ -92,7 +98,24 @@ final class CM_FIDO_Station_Alerts
     public static function digest(): void
     {
         $settings = self::settings();
-        if (!$settings['enabled']) return;
+        $now = time();
+        $last = (array)get_option(self::LAST,[]);
+        $emailDue = $settings['enabled'] && self::due($last,(int)$settings['repeat_minutes'],$now);
+        if (!$settings['monitor_spool'] && !$emailDue) return;
+        require_once __DIR__.'/class-cm-fido-delivery-overview.php';
+        $snapshot = CM_FIDO_Delivery_Overview::snapshot();
+        $forwarding = (array)get_option('cm_fido_packet_forwarding_status',[]);
+        $live = CM_FIDO_KISS_Port_Settings::liveStatus();
+        $recentFailures=CM_FIDO_Delivery_Overview::recentFailures($snapshot,$now-(int)$settings['failure_window_minutes']*60);
+        $trend=[];
+        if ($settings['monitor_spool']) {
+            $observations=CM_FIDO_Queue_Alerts::observations($snapshot,$forwarding,$live,$now);
+            foreach ($recentFailures as $mode=>$count) {
+                if (isset($observations['out-'.$mode])) $observations['out-'.$mode]['failures']=$count;
+            }
+            $trend=CM_FIDO_Queue_Alerts::sample($observations,$settings,$now);
+        }
+        if (!$emailDue) return;
         require_once __DIR__.'/class-cm-fido-worker-status.php';
         require_once __DIR__.'/class-cm-fido-station-health.php';
         $units = CM_FIDO_Worker_Status::units();
@@ -103,21 +126,15 @@ final class CM_FIDO_Station_Alerts
             if (!in_array($unit['UnitFileState'] ?? '', ['enabled','enabled-runtime','static'],true)) continue;
             $services[$name] = [$unit['ActiveState'] ?? '', $unit['SubState'] ?? ''];
         }
-        $now = time();
-        $last = (array)get_option(self::LAST,[]);
-        if (!self::due($last,(int)$settings['repeat_minutes'],$now)) return;
-        require_once __DIR__.'/class-cm-fido-delivery-overview.php';
-        $snapshot = CM_FIDO_Delivery_Overview::snapshot();
         $queues = CM_FIDO_Delivery_Overview::totals($snapshot);
-        $queues['recent_failures'] = CM_FIDO_Delivery_Overview::recentFailures(
-            $snapshot,$now-(int)$settings['failure_window_minutes']*60);
-        $forwarding = (array)get_option('cm_fido_packet_forwarding_status',[]);
+        $queues['recent_failures']=$recentFailures;
         $forwarding['expected'] = isset($services['cm-fido-axip.service']);
         $conditions = CM_FIDO_Station_Health::transportFailures($forwarding,
             (array)get_option('cm_fido_isp_worker_status',[]),$now);
         $forwarding['transport_alerts'] = array_merge($conditions['axip'],$conditions['isp']);
         $alerts = self::detect($services, CM_FIDO_KISS_Port_Settings::ports(),
-            CM_FIDO_KISS_Port_Settings::liveStatus(), $queues, $forwarding, $settings, $now);
+            $live, $queues, $forwarding, $settings, $now);
+        foreach ($trend as $alert) $alerts[]=$alert['label'].': '.$alert['detail'].' · '.CM_FIDO_Queue_Alerts::url($alert['target']);
         if (!$alerts) return;
         sort($alerts,SORT_STRING);
         $email = get_option('admin_email');
@@ -158,7 +175,9 @@ final class CM_FIDO_Station_Alerts
         echo '<input type="hidden" name="action" value="'.esc_attr(self::ACTION).'">';
         wp_nonce_field(self::ACTION);
         echo '<p><label><input type="checkbox" name="alerts[enabled]" value="1" '.checked($settings['enabled'],true,false).'> Email operational alerts</label></p>';
-        foreach (['queue_depth'=>'Pending queue threshold','failed_deliveries'=>'Failed deliveries per transport','failure_window_minutes'=>'Failure window (minutes)','repeat_minutes'=>'Minimum repeat interval (minutes)'] as $key=>$label) {
+        echo '<p><label><input type="checkbox" name="alerts[monitor_spool]" value="1" '.checked($settings['monitor_spool'],true,false).'> Monitor spool and queue trends</label></p>';
+        foreach (['queue_depth'=>'Pending queue threshold','failed_deliveries'=>'Failed deliveries per transport','failure_window_minutes'=>'Failure window (minutes)','repeat_minutes'=>'Minimum repeat interval (minutes)',
+            'growth_items'=>'Minimum queue growth across three samples','age_minutes'=>'Spool and recovery age limit (minutes)'] as $key=>$label) {
             echo '<p><label>'.esc_html($label).' <input type="number" min="1" name="alerts['.esc_attr($key).']" value="'.(int)$settings[$key].'"></label></p>';
         }
         echo '<p><button type="submit" class="button">Save alert settings</button></p></form></details>';
