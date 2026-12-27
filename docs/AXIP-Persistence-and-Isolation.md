@@ -338,7 +338,74 @@ php worker/cm-fido-axip-inventory.php --wp-path=/var/www/wordpress \
   --spool=/var/lib/cm-fido-packet/ax25-inbound > "$HOME/axip-review.jsonl"
 ```
 
-Stop the AX/IP worker before archive or restore. Make a backup of the spool
+#### Background spool maintenance
+
+Back up the database and the entire spool, including hidden directories.
+Use the current worker and plugin together. WordPress, the worker and the
+optional maintenance CLI need the same account and a private local spool
+with reliable directory locking. The worker now takes an exclusive lock for
+its lifetime. A second worker or an offline writer cannot take over.
+
+1. Open **Tools → AX/IP spool → Background spool maintenance**. Choose
+   archive, restore or message recovery. Optional filters take exact values
+   from the inventory, including the full MAP with SSID, classification,
+   status, reason and session ID. Age counts whole days. The date uses UTC.
+2. Choose **Queue preview**. WP-Cron scans the historical records in the
+   background. **Inspect inventory** shows the underlying unfiltered
+   inventory in pages of 50. Only the filtered plan can be approved.
+   Review the eligible count and reasons. Cancel to change the scope.
+3. The initiating administrator has 30 minutes to approve. **When idle**
+   lets the parent make up to ten moves per slice between transfers. The
+   parent checks its time budget between files. **Worker stopped** waits
+   for exclusive offline access. Neither mode stops systemd. Approved jobs
+   expire after one hour. Cancellation leaves completed work intact.
+4. Recheck skips and recovery holds. **Recent jobs and rollback** offers
+   a restore preview for the unchanged files archived by a job. A restored
+   record stays out of future bulk archive selections. There is no
+   automatic purge. Recovery leaves every source frame in place and writes
+   real messages through the receiver. File rollback cannot undo storage,
+   delivery or forwarding.
+
+WP-Cron needs site traffic or a system scheduler. On installations without
+WP-Cron, run this command as the worker account after queuing a preview and
+again after approval. It only processes an existing request. If the
+worker is busy or offline access is required, check progress and run it
+again when the lock is available.
+
+```sh
+php worker/cm-fido-axip-maintenance.php --wp-path=/var/www/wordpress \
+  --spool=/var/lib/cm-fido-packet/ax25-inbound
+```
+
+The private `.maintenance` directory contains the current job, inventory,
+approved file digests, progress, cancellation markers, history and result
+logs. Protect this metadata and monitor available disk space. Message
+bodies stay in the source records or the normal message store. Archived
+files use the existing `.quarantine` path. The database audit ties moves to
+the job. A restart checks the audit before advancing an interrupted move.
+Check the original and archive for any uncertain skip. Never remove lock
+files or bypass an outstanding recovery claim.
+
+Only unclaimed, unprocessed, unrestored records at least 24 hours old with
+recognized whole greetings, menus, mailbox prompts or empty link control
+frames qualify for background archiving. A match inside an incomplete
+mail session stays protected. Exact stored, published or delivered copies
+are reported separately and remain protected. A matching proposal alone
+proves neither content nor delivery.
+
+Recovery runs offline only. It requires a complete direct session beginning
+with SABM from the exact MAP to a configured local address, distinct times,
+successive AX.25 sequence numbers, no gap over 120 seconds and a single
+checksummed FA/B1 or FC/B2 transfer with intact binary records, CRC and
+sizes. Conflicting offers, restarts, White Pages, fragmented or routed
+mail, mixed commands, incomplete transfers and uncertain order stay for
+review. Use the live database to check the ledger, route, destination,
+sender, title, peer and exact message bytes. Never infer production
+delivery from an unrelated test database.
+
+#### Offline manual controls
+
+Stop the AX/IP worker before manual archive or restore. Make a backup of the spool
 and database first. For an individual frame, use **Archive** or **Restore**.
 For bulk maintenance in **Tools → AX/IP spool**, use **Pending** to
 archive or **Archive** to restore. Enable JavaScript and follow these steps.

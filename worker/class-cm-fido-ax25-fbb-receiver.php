@@ -38,7 +38,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     private bool $recordSendIntents = false;
     private int $sendSequence = 1;
 
-    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '', private ?Closure $onReverseRequest = null, bool $useDatabaseCheckpoint = false, string $recoverySession = '', bool $recordSendIntents = false, private bool $supervised = false)
+    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '', private ?Closure $onReverseRequest = null, bool $useDatabaseCheckpoint = false, string $recoverySession = '', bool $recordSendIntents = false, private bool $supervised = false, bool $maintenanceOnly = false)
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->useDatabaseCheckpoint = $useDatabaseCheckpoint;
@@ -51,6 +51,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         $this->sessionDirectory = rtrim($spoolDirectory, '/') . '/.fbb-sessions';
         $this->sendText = $sendText;
         $this->log = $log;
+        if ($maintenanceOnly) return; // No session files or unrelated pending toss during historical recovery.
         if (!is_dir($this->sessionDirectory)) {
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Preserve local FBB spool and checkpoint atomicity and permissions.
             @mkdir($this->sessionDirectory, 0750, true);
@@ -797,7 +798,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                             || strlen($decoded) !== (int) ($proposal['uncompressed_size'] ?? -1)) {
                             throw new RuntimeException('B2 proposal sizes do not match its payload.');
                         }
-                        $proposal = $this->decodeB2Envelope($decoded, $proposal);
+                        $proposal = self::decodeB2Envelope($decoded, $proposal);
                     } elseif (strlen($decoded) !== (int) ($proposal['size'] ?? -1)) {
                         if (($proposal['format'] ?? '') !== 'FA') {
                             throw new RuntimeException('Decoded FBB message size does not match its proposal.');
@@ -871,7 +872,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         return true;
     }
 
-    private function decodeB2Envelope(string $message, array $proposal): array
+    public static function decodeB2Envelope(string $message, array $proposal): array
     {
         $separator = strpos($message, "\r\n\r\n");
         $separatorLength = 4;
@@ -933,6 +934,17 @@ final class CM_FIDO_AX25_FBB_Receiver
         $state['handled'] = true;
         // The sender may still have bytes from the rejected block in flight.
         $state['phase'] = 'rejected';
+    }
+
+    /** Import only a validated historical message while the caller holds the peer and spool locks. */
+    public function recoverHistorical(array $proposal, string $body, string $peer): bool
+    {
+        if (!CM_FIDO_FBB_Recovery_DB::canStartReceiver($peer) || $proposal['to']==='WP'
+            || self::canonicalBid($proposal['bid_key'])!==$proposal['bid_key']
+            || $this->reserveBid($proposal['bid_key'],$proposal['type'],$peer,$proposal['from'])!=='reserved') return false;
+        if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer) && $this->storeCompletedMessage($proposal,$body,$peer)) return true;
+        if (CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) $this->releaseReservations([['accepted'=>true]+$proposal]);
+        return false;
     }
 
     private function storeCompletedMessage(array $proposal, string $rawMessage, string $peerCall): bool
@@ -1197,7 +1209,7 @@ final class CM_FIDO_AX25_FBB_Receiver
                 && preg_match('/^TYPE\s*:/im', $headerText)
                 && preg_match('/^BODY\s*:/im', $headerText);
             if ($looksLikeB2) {
-                $proposal = $this->decodeB2Envelope($rawMessage, ['bid_key' => $bidKey]);
+                $proposal = self::decodeB2Envelope($rawMessage, ['bid_key' => $bidKey]);
                 if (strtoupper((string) ($proposal['type'] ?? '')) !== 'B') {
                     throw new RuntimeException('Stored B2 envelope is not a bulletin.');
                 }

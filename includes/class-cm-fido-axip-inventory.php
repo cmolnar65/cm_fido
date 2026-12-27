@@ -8,6 +8,8 @@ require_once __DIR__.'/class-cm-fido-axip-spool-control.php';
 /** Read-only inventory. Only the maintenance operation may move historical records. */
 final class CM_FIDO_AXIP_Inventory
 {
+    public const MAX_FILES=10000;
+    public const MAX_BYTES=67108864;
     public const ROOT = '/var/lib/cm-fido-packet/ax25-inbound';
     private array $barriers = [];
     private array $references = [];
@@ -179,7 +181,32 @@ final class CM_FIDO_AXIP_Inventory
         self::dbCheck();
         if (!$restored && !$claim && !$block && !$archived && empty($record['processed_at']) && $age>=86400 && in_array($kind,['Node banner','SABM'],true)) $status='archive candidate';
         if ($bids && !$block && !$archived && $stored===count($bids)) $status='storage verified, review frame';
-        return compact('id','peer','age','kind','status','stored','digest','archived','block')+
+        $eligible = !$restored && !$claim && !$block && !$archived && empty($record['processed_at']) && $age>=86400;
+        $protocol = '';
+        if ($eligible) {
+            $raw = base64_decode($record['frame_base64'],true);
+            $offset = 7*(2+count($record['digipeaters']));
+            $ctrl = ord($raw[$offset]) & 0xef;
+            if (strlen($raw)===$offset+1 && in_array($ctrl,[0x2f,0x43,0x63,0x0f],true)) {
+                $protocol = 'empty link control';
+            } elseif (($ctrl & 1)===0) {
+                $pid=substr($raw,$offset+1,1);
+                $text=substr($raw,$offset+2);
+                if ($pid==="\xcf" && strlen($text)>20 && ord($text[19])===5 && ord($text[14])>0
+                    && cm_fido_ax25_decode_address(substr($text,0,7)) && cm_fido_ax25_decode_address(substr($text,7,7))) {
+                    $text=substr($text,20);
+                } elseif ($pid!=="\xf0") $text='';
+                // Require the entire command menu, including its terminator. A banner prefix is insufficient.
+                $commands='(?:BBS|CONNECT|BYE|INFO|NODES|ROUTES|PORTS|USERS|MHEARD|GAMES|CHAT|SYSOP|RMS|DXA)';
+                if ($kind==='Node banner' && preg_match('/^(?:(?:Connected to|Welcome to) [A-Z0-9:-]+ [a-zA-Z ,]{1,80}\r?Commands: *\r|<<Connected to [A-Z0-9-]+>> *\rEnter \'INFO\' for connection information or select from the menu below:\r[A-Z0-9:-]+} )BBS(?:,? '.$commands.'){3,20}(?: \(port #\))?\r$/D',$text)) $protocol='node command menu';
+                if (preg_match('/^Welcome to [A-Z0-9-]+ - [A-R]{2}\d\d[a-x]{2}\d\d - \? for help\. *\r$/D',$text)) $protocol='locator greeting';
+                if (preg_match('/^\[BPQ-[0-9.]+-[A-Z0-9]+\$\]\rHello [a-zA-Z ]{1,60}\. Latest Message is \d+, Last listed is \d+\rde [A-Z0-9-]+>\r$/D',$text)) $protocol='mailbox counters and prompt';
+                if (preg_match('/^\[[A-Za-z0-9.]+-[A-Za-z0-9.-]+-[A-Za-z0-9]+\$\]\r>\r$/D',$text)) $protocol='SID and prompt';
+                if ($kind==='Node banner' && preg_match('/^(?:Welcome to|Connected to) [A-Z0-9:-]{1,20}(?: node)?\r$/iD',$text)) $protocol='single greeting';
+            }
+        }
+        if ($status==='archive candidate' && !$protocol) $status='review';
+        return compact('eligible','protocol','id','peer','age','kind','status','stored','digest','archived','block')+
             ['proposals'=>count($bids),'source'=>$record['source'],'destination'=>$record['destination']];
     }
 
@@ -227,19 +254,35 @@ final class CM_FIDO_AXIP_Inventory
             && @hash_file('sha256',$from)===$digest && @rename($from,$to);
     }
 
+    public static function audited(string $frame,string $digest,bool $restore,string $job): bool
+    {
+        global $wpdb;
+        $done=$wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE record_type='audit' AND frame_id=%s
+            AND payload=%s AND resolution=%s AND resolution_note=%s LIMIT 1",CM_FIDO_FBB_Recovery_DB::table(),
+            $frame,$digest,$restore ? 'restored' : 'archived','AX/IP spool maintenance '.$job));
+        self::dbCheck();
+        return (bool)$done;
+    }
+
     /** Re-read under both locks. Restore never replays the frame or clears a claim. */
-    public static function move(string $root,string $id,string $digest,bool $restore,int $actor,bool $candidateOnly=false): bool
+    public static function move(string $root,string $id,string $digest,bool $restore,int $actor,bool $candidateOnly=false,$parentLock=null,bool $strict=false,string $job=''): bool
     {
         global $wpdb;
         if ($actor<1) return false;
-        $lock=self::lock($root);
+        $lock=$parentLock ?? self::lock($root);
+        if ($parentLock!==null) {
+            $dir=stat($root);
+            $held=fstat($lock);
+            if (!$dir || !$held || $dir['dev']!==$held['dev'] || $dir['ino']!==$held['ino']
+                || !flock($lock,LOCK_EX|LOCK_NB)) return false;
+        }
         $row=(new self($root))->inspect($id,$restore);
         $peer=$row['peer'];
         if ($row['block'] || $digest!==$row['digest'] || !CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer)) return false;
         $transaction=false;
         try {
             $fresh=(new self($root))->inspect($id,$restore,true);
-            if ($fresh['block'] || $fresh['digest']!==$digest || ($candidateOnly && $fresh['status']!=='archive candidate')
+            if (($strict && !$restore && !$fresh['protocol']) || $fresh['block'] || $fresh['digest']!==$digest || ($candidateOnly && $fresh['status']!=='archive candidate')
                 || !CM_FIDO_FBB_Recovery_DB::canStartReceiver($peer)) return false;
             $table=CM_FIDO_FBB_Recovery_DB::table();
             $key=hash('sha256',"spool:$root:$id:$digest");
@@ -252,7 +295,7 @@ final class CM_FIDO_AXIP_Inventory
                 resolved_by=%d,updated_at=%s WHERE record_id=%s AND record_type='spool' AND payload=%s",
                 $table,$action,$actor,$now,$key,$digest))===false) return false;
             if ($wpdb->insert($table,['record_id'=>bin2hex(random_bytes(32)),'record_type'=>'audit','state'=>'resolved',
-                'peer'=>$peer,'frame_id'=>$id,'resolution'=>$action,'resolution_note'=>'AX/IP spool maintenance',
+                'peer'=>$peer,'frame_id'=>$id,'resolution'=>$action,'resolution_note'=>trim('AX/IP spool maintenance '.$job),
                 'payload'=>$digest,'resolved_by'=>$actor,'created_at'=>$now,'updated_at'=>$now])!==1
                 || !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer) || !self::relocate($root,$id,$restore,$digest)) return false;
             if ($wpdb->query('COMMIT')===false) {
@@ -264,7 +307,7 @@ final class CM_FIDO_AXIP_Inventory
         } finally {
             if ($transaction) $wpdb->query('ROLLBACK');
             CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
-            fclose($lock);
+            if ($parentLock===null) fclose($lock);
         }
     }
 }

@@ -4,12 +4,15 @@ declare(strict_types=1);
 defined('ABSPATH') || exit;
 require_once __DIR__.'/class-cm-fido-axip-inventory.php';
 require_once __DIR__.'/class-cm-fido-axip-bulk.php';
+require_once __DIR__.'/class-cm-fido-axip-maintenance-admin.php';
 
 /** Authorized WordPress view and explicit resolution for retained FBB records. */
 final class CM_FIDO_FBB_Recovery_Admin
 {
     public static function init(): void
     {
+        add_action(CM_FIDO_AXIP_Maintenance::HOOK,[CM_FIDO_AXIP_Maintenance_Admin::class,'run']);
+        add_action('wp_ajax_'.CM_FIDO_AXIP_Maintenance::HOOK,[CM_FIDO_AXIP_Maintenance_Admin::class,'request']);
         add_action('admin_post_cm_fido_axip_control', [self::class, 'control']);
         add_action('admin_post_cm_fido_axip_summary', [self::class, 'download']);
         add_action('wp_ajax_' . CM_FIDO_AXIP_Bulk::ACTION, [CM_FIDO_AXIP_Bulk::class, 'request']);
@@ -104,7 +107,8 @@ final class CM_FIDO_FBB_Recovery_Admin
         $url=admin_url('tools.php?page=cm-fido-axip-spool');
         echo '<div class="wrap"><h1>AX/IP spool</h1>';
         if (isset($_GET['moved'])) echo !empty($_GET['moved']) ? '<p>Frame moved.</p>' : '<p>Move refused. Check worker, recovery holds, file changes and permissions.</p>';
-        echo '<p>Stop the AX/IP worker before moving frames. Archive preserves the file. Restore returns it for review without replaying it.</p>';
+        CM_FIDO_AXIP_Maintenance_Admin::controls();
+        echo '<h2>Offline manual controls</h2><p>Stop the AX/IP worker before moving frames. Archive preserves the file. Restore returns it for review without replaying it.</p>';
         echo '<p><a href="'.esc_url($url).'">Pending</a> | <a href="'.esc_url($url.'&archived=1').'">Archive</a></p>';
         try {
             $inventory=new CM_FIDO_AXIP_Inventory(CM_FIDO_AXIP_Inventory::ROOT);

@@ -14,8 +14,6 @@ if (PHP_SAPI !== 'cli') {
 
 const CM_FIDO_AXIP_MAX_DATAGRAM = 500;
 const CM_FIDO_AXIP_IP_PROTOCOL = 93;
-const CM_FIDO_AXIP_MAX_QUEUED_FILES = 10000;
-const CM_FIDO_AXIP_MAX_QUEUED_BYTES = 67108864;
 const CM_FIDO_AXIP_MAX_ADDRESSES = 10;
 const CM_FIDO_AXIP_FCS_RESIDUE = 0xF0B8;
 const CM_FIDO_AXIP_DEBUG_RETENTION_SECONDS = 604800;
@@ -29,7 +27,9 @@ require_once __DIR__ . '/class-cm-fido-aprs-receiver.php';
 require_once __DIR__ . '/class-cm-fido-aprs-weather.php';
 require_once __DIR__ . '/class-cm-fido-aprs-messenger.php';
 require_once __DIR__ . '/class-cm-fido-aprs-mail-notice.php';
-require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-inventory.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-axip-maintenance.php';
+const CM_FIDO_AXIP_MAX_QUEUED_FILES = CM_FIDO_AXIP_Inventory::MAX_FILES;
+const CM_FIDO_AXIP_MAX_QUEUED_BYTES = CM_FIDO_AXIP_Inventory::MAX_BYTES;
 require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-axip-tcp.php';
@@ -890,7 +890,7 @@ function cm_fido_axip_run(array $options): int
     $wp_root = cm_fido_axip_load_wordpress($options['wp_path'], (string) $options['server_name']);
     $log_path = cm_fido_axip_prepare_path((string) $options['log'], $wp_root, false);
     $spool = cm_fido_axip_prepare_path((string) $options['spool'], $wp_root, true);
-    $spool_lock = CM_FIDO_AXIP_Inventory::lock($spool,true);
+    $spool_lock = CM_FIDO_AXIP_Inventory::lock($spool); // Single parent owns live maintenance and writes.
     $status_path = cm_fido_axip_prepare_path((string) $options['status'], $wp_root, false);
     $config = cm_fido_axip_load_config();
     if (empty($config['enabled'])) {
@@ -2329,6 +2329,27 @@ function cm_fido_axip_run(array $options): int
             }
         }
         if ($now - $last_snapshot >= 2) {
+            if (is_file($spool.'/.maintenance/current')) {
+                try {
+                    $maintenanceQueue = new CM_FIDO_AXIP_Maintenance($spool);
+                    $job = $maintenanceQueue->status();
+                    if (in_array($job['state'], ['approved','waiting'], true) && $job['mode']==='idle') {
+                        $occupied = $fbb_forwarder->activePeers() + $netrom_inbound->peers();
+                        foreach ($application_logins as $login) {
+                            $occupied += $login->forwardingPeers();
+                            if ($login->busy()) $occupied['login']=true;
+                        }
+                        foreach ($peer_calls as $call) {
+                            if ($fbb_receiver->hasActiveConversation((string)$call)) $occupied[$call]=true;
+                        }
+                        $busy = $occupied || $fbb_service?->busy() || $transit?->busy() || $tcp->hasPendingOutput()
+                            || $interactive_login->busy() || $terminal_bridge?->reservedPeers() || CM_FIDO_AXIP_Application::busy();
+                        $maintenanceQueue->tick($spool_lock,$busy,$spool_usage);
+                    }
+                } catch (Throwable $error) {
+                    ++$maintenance_errors;
+                }
+            }
             $request = !$publisher || $action_waiting ? CM_FIDO_Packet_Sysop::pendingNodeAction() : null;
             $action_waiting = false;
             if (is_array($request)) {
