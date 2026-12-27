@@ -221,16 +221,23 @@ function cm_fido_kiss_run(array $options): void
             }
             if ($validCall) {
                 $connection = $connections[$endpoint];
-                $transmit[$number] = static function (string $frame) use ($connection, $channel, $monitors, $number, &$ports): bool {
+                $transmit[$number] = static function (string $frame, string $mode = '', string $reference = '') use ($connection, $channel, $monitors, $number, $port, &$ports): bool {
+                    $driver = $mode ?: ($port['driver'] ?? 'kiss');
+                    $reference=$reference ?: CM_FIDO_RF_History::reference();
                     if ($ports[$number]['listen_only'] || !$connection->sendFrame($channel, $frame,
-                        static function () use (&$ports,$number,$monitors,$frame): void {
+                        static function () use (&$ports,$number,$monitors,$frame,$driver,$reference): void {
                             ++$ports[$number]['written_frames'];
                             $monitors[$number]->record(cm_fido_ax25_inspect_frame($frame), true);
+                            CM_FIDO_RF_History::record('packet',$number,$driver,'submitted','modem-socket-written',$reference);
+                        }, static function () use ($number,$driver,$reference): void {
+                            CM_FIDO_RF_History::record('packet',$number,$driver,'uncertain','modem-socket-interrupted',$reference);
                         })) {
                         ++$ports[$number]['refused_frames'];
+                        CM_FIDO_RF_History::record('packet',$number,$driver,'failed','modem-queue-refused',$reference);
                         return false;
                     }
                     ++$ports[$number]['queued_frames'];
+                    CM_FIDO_RF_History::record('packet',$number,$driver,'queued','modem-queue-accepted',$reference);
                     return true;
                 };
                 $weatherPorts[$number] = ['paclen' => (int) $port['paclen'], 'connection' => $connection];
@@ -649,14 +656,16 @@ function cm_fido_kiss_run(array $options): void
                             cm_fido_kiss_log('packet_rf_beacon_refused',compact('port','kind'));
                         }
                     }
-                    $aprsMessages->tick($port, $target['paclen'], $transmit[$port], $wall);
-                    $aprsGateway->tickRf($port, $target['paclen'], $transmit[$port], $wall, $aprsCall);
-                    if ($aprsNotice->tick($port, $target['paclen'], $transmit[$port], $wall)) {
+                    $sendAprs = static fn(string $frame,string $peer='',string $reference=''): bool => $transmit[$port]($frame,'aprs',$reference);
+                    $aprsMessages->tick($port, $target['paclen'], $sendAprs, $wall);
+                    $aprsGateway->tickRf($port, $target['paclen'], $sendAprs, $wall, $aprsCall);
+                    if ($aprsNotice->tick($port, $target['paclen'], $sendAprs, $wall)) {
                         cm_fido_kiss_log('packet_aprs_mail_notice_sent', ['port' => $port]);
                     }
                 }
             }
             if ($now >= $nextStatus || $stop) {
+                CM_FIDO_RF_History::flush('packet');
                 foreach ($monitors as $monitor) {
                     $monitor->publish();
                 }
@@ -696,6 +705,7 @@ function cm_fido_kiss_run(array $options): void
         foreach ($connections as $connection) {
             $connection->close();
         }
+        CM_FIDO_RF_History::flush('packet');
         foreach ($circuits as $circuit) {
             $circuit['mail_poll']?->reset();
             if ($circuit['path'] !== null) {

@@ -79,6 +79,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs-gateway.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-aprs.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-received.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-radio-archive.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-rf-history.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-radio-archive-admin.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-psk-reporter.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-reachability.php';

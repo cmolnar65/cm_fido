@@ -17,6 +17,7 @@ final class CM_FIDO_Packet_Report
         self::render_port_status();
         require_once __DIR__ . '/class-cm-fido-fbb-activity.php';
         CM_FIDO_FBB_Activity::render();
+        CM_FIDO_RF_History::render();
         require_once __DIR__ . "/class-cm-fido-axip-partners.php";
         CM_FIDO_AXIP_Partners::render();
         if (!CM_FIDO_Report_History::render_navigation('packet', 'cm-fido-packet-report')) {

@@ -75,7 +75,7 @@ final class CM_FIDO_APRS_Messenger
         if ($wpdb->update($table, ['state' => $state, 'next_attempt' => $due, 'attempts' => $attempt], $where) !== 1) {
             return;
         }
-        if (!$send($frame, $row->map_peer)) {
+        if (!$send($frame, $row->map_peer, 'aprs-'.$row->id)) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
             $wpdb->update($table, ['state' => $row->state, 'next_attempt' => $now + 10, 'attempts' => (int) $row->attempts],
                 ['id' => (int) $row->id, 'state' => $state, 'next_attempt' => $due]);

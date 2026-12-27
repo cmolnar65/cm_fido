@@ -490,6 +490,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         if (str_starts_with($type,'TX.') && $this->messageLogTx!==null) { $this->messageLogTx['time']=$now; }
         if ($type==='TX.QUEUED') {
+            $this->rfHistory('queued','modem-accepted',(string)($params['REQUEST_ID'] ?? ''),$now);
             if ($this->observedTx!==null && $this->observedTx['stage']==='submitted') {
                 CM_FIDO_JS8_Queries::observe($this->observedTx,'submitted',$now);
                 $this->observedTx['observed_at']=$now;
@@ -499,6 +500,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             return;
         }
         if (in_array($type,['TX.ERROR','TX.CANCEL'],true)) {
+            $this->rfHistory($type==='TX.CANCEL'?'uncertain':'failed',
+                $type==='TX.CANCEL'?'modem-cancelled':'modem-reported-error',(string)($params['REQUEST_ID'] ?? ''),$now);
             $reason=$params['REASON'] ?? 'modem request failed';
             if ($this->observedTx!==null && $this->observedTx['stage']!=='ended') {
                 CM_FIDO_JS8_Queries::observe($this->observedTx,
@@ -525,6 +528,11 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             return;
         }
         $this->archiveRadioEvent($message, $now);
+        if (in_array($message['type'] ?? '',['TX.START','TX.END'],true)) {
+            $started=$message['type']==='TX.START';
+            $this->rfHistory($started?'transmitting':'completed',$started?'modem-tx-start':'modem-tx-end',
+                (string)($message['params']['REQUEST_ID'] ?? ''),$now);
+        }
         $relay = $this->relayEvent($message, $now);
         $this->handleRadioEvent($message, $now, $relay);
         $spot = $this->observePassive($message, $now);
@@ -2840,6 +2848,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->record('JS8Modem heartbeat offset ' . $selection['offset'] . ' Hz (' . $selection['reason'] . '; decoded activity only)', $now);
         }
         $sent = $this->write(self::command($type, $value, $id, $txParams), $now);
+        $this->rfHistory($sent?'submitted':'uncertain',$sent?'api-request-written':'api-write-interrupted',(string)$id,$now);
         if ($type === 'TX.SEND_MESSAGE' && (isset($archive['transaction_id']) || $heartbeatOfferId > 0 || in_array($job['kind'], ['mail-query','mail-ack','auto-pickup'], true)
             || CM_FIDO_JS8_Message_Log::isMailCommand((string)($job['command'] ?? '')))) {
             $destination = $job['destination'] ?? explode(' ', $value, 2)[0];
@@ -3180,6 +3189,13 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     {
         // phpcs:ignore WordPress.WP.AlternativeFunctions.json_encode_json_encode -- Preserve strict JSON_THROW_ON_ERROR for the live modem protocol.
         return json_encode(['type' => $type, 'value' => $value, 'params' => ['_ID' => $id] + $params], JSON_THROW_ON_ERROR) . "\n";
+    }
+
+    private function rfHistory(string $state,string $event,string $reference,int $now): void
+    {
+        if (class_exists('CM_FIDO_RF_History',false)) {
+            CM_FIDO_RF_History::record('js8',$this->number,$this->modem===null?'js8':'js8modem',$state,$event,$reference,$now);
+        }
     }
 
     private function write(string $bytes, int $now): bool

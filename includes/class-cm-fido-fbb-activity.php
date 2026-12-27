@@ -25,6 +25,16 @@ final class CM_FIDO_FBB_Activity
         'packet_fbb_configuration_warning'=>'Warnings',
         'packet_fbb_outbound_disabled'=>'Warnings',
         'packet_fbb_offer_released'=>'Offers released',
+        'ax25_link_connected'=>'AX.25 connected',
+        'ax25_link_initiation_exhausted'=>'AX.25 exhausted',
+        'ax25_link_initiation_send_failed'=>'AX.25 send errors',
+        'ax25_link_initiation_retry'=>'AX.25 retries',
+        'ax25_link_disconnected'=>'AX.25 disconnected',
+        'axip_tcp_connected'=>'TCP connected',
+        'axip_tcp_connect_failed'=>'TCP failed',
+        'axip_tcp_disconnected'=>'TCP disconnected',
+        'packet_fbb_connection_retry_backoff'=>'Connection cooldowns',
+        'packet_fbb_queued_retry_backoff'=>'Delivery cooldowns',
     ];
 
     public static function read(string $path, int $minutes, int $now, string $partner = ''): array
@@ -38,7 +48,7 @@ final class CM_FIDO_FBB_Activity
             fseek($stream, $offset);
             fgets($stream, 65536);
         }
-        $rows = $recent = $seen = [];
+        $rows = $recent = $seen = $network = [];
         $first = null;
         $limited = false;
         while (ftell($stream) < $size && ($line = fgets($stream, 65536)) !== false) {
@@ -49,8 +59,14 @@ final class CM_FIDO_FBB_Activity
             $first ??= $at;
             $metric = self::METRICS[$e['event']] ?? '';
             $peer = $e['peer'] ?? '';
-            if (($partner !== '' && $partner !== $peer) || !$metric || $at < $now - 60 * $minutes || !is_string($peer)
+            if (($partner !== '' && $partner !== $peer) || $at < $now - 60 * $minutes || !is_string($peer)
                 || !preg_match('/^[A-Z0-9-]{1,16}$/D', $peer)) continue;
+            $nodes = self::nodesEvent($e,$at);
+            if ($nodes !== null) {
+                $network[] = $nodes;
+                if (count($network)>200) array_shift($network);
+            }
+            if (!$metric) continue;
             if ($metric === 'TX confirmed' && ($e['result'] ?? '') !== 'forwarded') continue;
             if (!isset($rows[$peer]) && count($rows) >= 512) {
                 $limited = true;
@@ -58,6 +74,14 @@ final class CM_FIDO_FBB_Activity
             }
             $row = &$rows[$peer];
             $row[$metric] = ($row[$metric] ?? 0) + 1;
+            $row['Last event'] = max($at,$row['Last event'] ?? 0);
+            if (in_array($metric,['AX.25 connected','TCP connected','Ready','TX confirmed','RX committed'],true)) {
+                if (($row['Last failure'] ?? 0)>($row['Last success'] ?? 0)) $row['Last recovery']=$at;
+                $row['Last success'] = max($at,$row['Last success'] ?? 0);
+            }
+            if (in_array($metric,['Failures','AX.25 exhausted','TCP failed','AX.25 send errors','Review'],true)) {
+                $row['Last failure'] = max($at,$row['Last failure'] ?? 0);
+            }
             if ($metric === 'Starts' && !empty($e['coalesced'])) {
                 $row['Merged'] = ($row['Merged'] ?? 0) + 1;
             }
@@ -84,12 +108,40 @@ final class CM_FIDO_FBB_Activity
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Read a bounded section of the live journal through a seekable local descriptor.
         fclose($stream);
         ksort($rows);
-        return compact('rows','recent','first','limited');
+        return compact('rows','recent','first','limited','network');
+    }
+
+    private static function nodesEvent(array $event,int $at): ?array
+    {
+        $type=$event['event'];
+        $part=(int)($event['fragment'] ?? 0);
+        $total=(int)($event['fragments'] ?? 0);
+        $state = match ($type) {
+            'netrom_nodes_received'=>'NODES received',
+            'netrom_nodes_broadcast_failed'=>'Fragment submission failed',
+            'netrom_nodes_broadcast_sent'=>$part>0 && $part===$total ? 'Table submitted' : 'Fragment submitted',
+            'netrom_nodes_schedule'=>'Schedule changed',
+            'netrom_route_changed'=>'Route changed',
+            default=>'',
+        };
+        if ($state==='') return null;
+        $detail='';
+        if ($type==='netrom_route_changed') {
+            $detail=($event['destination'] ?? '').' · '.($event['change'] ?? '').' · '.($event['before'] ?? '—').' → '.($event['after'] ?? '—');
+        } elseif ($type==='netrom_nodes_schedule') {
+            $next=(int)($event['next'] ?? 0);
+            $detail=($event['state'] ?? '').($next ? ' · next '.gmdate('H:i:s',$next).' UTC' : '');
+            if (!empty($event['remaining'])) $detail.=' · '.(int)$event['remaining'].' outstanding';
+            if (!empty($event['delayed'])) $detail.=' · delayed';
+        } elseif ($total>0) {
+            $detail=$part.'/'.$total;
+        }
+        return [gmdate('Y-m-d H:i:s',$at),$event['peer'],$state,$detail];
     }
 
     public static function render(): void
     {
-        echo '<h2 id="bbs-fbb">AX/IP FBB activity</h2><p>';
+        echo '<h2 id="bbs-fbb">AX/IP partner and FBB history</h2><p>';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter.
         $partner = is_string($_GET['fbb_peer'] ?? null) ? strtoupper(sanitize_text_field(wp_unslash($_GET['fbb_peer']))) : '';
         if (!preg_match('/^[A-Z0-9-]{1,16}$/D',$partner)) $partner = '';
@@ -116,7 +168,7 @@ final class CM_FIDO_FBB_Activity
             echo '<p><strong>Partial coverage.</strong> The current log or report limits may omit earlier activity.</p>';
         }
         echo '<p>Current AX/IP log, up to 64 MiB. Counts overlap. TX bulletins require a confirmed delivery with type B. Older workers may omit confirmations. Direct SID shows the advertised mode before BBS. Repeat skips count additional duplicate responses for the same partner and BID.</p>';
-        $columns = array_unique(array_merge(array_values(self::METRICS), ['TX bulletins','Repeat skips','Merged']));
+        $columns = ['Last event','Last success','Last failure','Last recovery',...array_unique(array_merge(array_values(self::METRICS), ['TX bulletins','Repeat skips','Merged']))];
         $table = static function(array $headers, array $rows): void {
             echo '<div style="overflow:auto"><table class="widefat striped"><thead><tr>';
             foreach ($headers as $label) echo '<th>'.esc_html($label).'</th>';
@@ -130,7 +182,10 @@ final class CM_FIDO_FBB_Activity
         };
         $summary = [];
         foreach ($data['rows'] as $peer=>$row) {
-            $summary[] = array_merge([$peer], array_map(static fn($key)=>$row[$key] ?? 0, $columns));
+            $summary[] = array_merge([$peer],array_map(static function (string $key) use ($row): int|string {
+                if (str_starts_with($key,'Last ')) return isset($row[$key]) ? gmdate('Y-m-d H:i:s',$row[$key]) : '—';
+                return $row[$key] ?? 0;
+            },$columns));
         }
         if (!$summary) echo '<p>No matching events in the retained window.</p>';
         else $table(array_merge(['Peer'], $columns), $summary);
@@ -138,5 +193,8 @@ final class CM_FIDO_FBB_Activity
             echo '<h3>Latest transfers and diagnostics (up to 100)</h3>';
             $table(['UTC','Peer','Event','BID','Area','Transport','Phase','Reason or mode'], array_reverse($data['recent']));
         }
+        echo '<h3 id="bbs-netrom-history">NET/ROM route and NODES history</h3><p>Table submission records all fragments sent to the local AX/IP transport. Check current partner status in Packet Routes.</p>';
+        if ($data['network']) $table(['UTC','Peer','Event','Detail'],array_reverse($data['network']));
+        else echo '<p>No matching NET/ROM observations in the retained window.</p>';
     }
 }

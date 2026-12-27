@@ -118,6 +118,7 @@ function cm_fido_vara_run(): void
                 $port->tickForwarding($forwardingRoutes);
             }
             if ($now >= $nextStatus) {
+                CM_FIDO_RF_History::flush('vara');
                 foreach ($ports as $number => $port) {
                     $port->publishMonitor(CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state));
                 }
@@ -139,6 +140,7 @@ function cm_fido_vara_run(): void
             @unlink($monitor); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove transient worker state from the local runtime directory.
             @unlink($monitor . '.tmp'); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove transient worker state from the local runtime directory.
         }
+        CM_FIDO_RF_History::flush('vara');
         @unlink($state . '/status.json'); // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove transient worker state from the local runtime directory.
         fclose($lock); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Manage the local descriptor that holds the worker lock.
     }

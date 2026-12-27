@@ -454,10 +454,16 @@ final class CM_FIDO_Packet_Bulletins
         $outbox = $read("SELECT id,area_tag,authored_route,route_target,route_peer,route_lines,subject,from_user_id,from_callsign,
             raw_headers,raw_message,state,state_detail,last_error,created_at,updated_at,sent_at FROM %i WHERE bid_key=%s AND message_type='B'",
             self::outgoing_table(), $bid)[0] ?? null;
-        $events = $read("SELECT event_type,source_map_peer,source_bbs,detail,occurred_at FROM %i WHERE bid_key=%s AND message_type='B'
-            ORDER BY occurred_at DESC,id DESC LIMIT 50", self::events_table(), $bid);
         $quarantine = $read("SELECT area_tag,reason,detail,source_map_peer,source_bbs,received_at FROM %i WHERE bid=%s AND message_type='B'
             ORDER BY received_at DESC,id DESC LIMIT 50", self::quarantine_table(), $bid);
+        // An FC/B2 offer can omit its type. Only include those refusal records when this BID is known to be a bulletin.
+        $knownBulletin = (bool)($bulletin || $incoming || $registry || $outbox || $quarantine);
+        $events = $read("SELECT event_type,source_map_peer,source_bbs,detail,occurred_at FROM %i WHERE bid_key=%s
+            AND (message_type='B' OR (%d=1 AND message_type='' AND event_type='duplicate_rejected'))
+            ORDER BY occurred_at DESC,id DESC LIMIT 50", self::events_table(), $bid, (int)$knownBulletin);
+        $duplicates = $read("SELECT source_map_peer,COUNT(*) AS offers,MIN(occurred_at) AS first_seen,MAX(occurred_at) AS last_seen
+            FROM %i WHERE bid_key=%s AND event_type='duplicate_rejected' AND (message_type='B' OR (%d=1 AND message_type=''))
+            GROUP BY source_map_peer ORDER BY last_seen DESC,source_map_peer LIMIT 100", self::events_table(), $bid, (int)$knownBulletin);
         $deliveries = $outbox ? $read('SELECT route_peer,state,state_detail,queued_at,updated_at,sent_at,expired_at
             FROM %i WHERE outgoing_id=%d ORDER BY route_peer', self::bulletin_deliveries_table(), (int) $outbox->id) : [];
         if ($failed) {
@@ -531,6 +537,9 @@ final class CM_FIDO_Packet_Bulletins
         self::render_trace_table(__('Receive events (latest 50)', 'anything-goes-bbs'),
             [__('Time', 'anything-goes-bbs'), __('Event', 'anything-goes-bbs'), __('MAP peer', 'anything-goes-bbs'), __('BBS', 'anything-goes-bbs'), __('Detail', 'anything-goes-bbs')],
             array_map(static fn(object $row): array => [self::trace_time($row->occurred_at), $row->event_type, $row->source_map_peer, $row->source_bbs, $row->detail], $events));
+        self::render_trace_table(__('Duplicate proposals by peer (up to 100 peers)', 'anything-goes-bbs'),
+            [__('Offering peer', 'anything-goes-bbs'), __('Offers refused', 'anything-goes-bbs'), __('First', 'anything-goes-bbs'), __('Last', 'anything-goes-bbs')],
+            array_map(static fn(object $row): array => [$row->source_map_peer, $row->offers, self::trace_time($row->first_seen), self::trace_time($row->last_seen)], $duplicates));
         self::render_trace_table(__('Quarantine records (latest 50)', 'anything-goes-bbs'),
             [__('Time', 'anything-goes-bbs'), __('Area', 'anything-goes-bbs'), __('MAP peer', 'anything-goes-bbs'), __('BBS', 'anything-goes-bbs'), __('Reason', 'anything-goes-bbs'), __('Detail', 'anything-goes-bbs')],
             array_map(static fn(object $row): array => [self::trace_time($row->received_at), $row->area_tag, $row->source_map_peer, $row->source_bbs, $row->reason, $row->detail], $quarantine));

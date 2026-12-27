@@ -240,7 +240,7 @@ abstract class CM_FIDO_Radio_TCP
         return $this->state === 'connected';
     }
 
-    public function sendFrame(int $channel, string $frame, ?Closure $written = null): bool
+    public function sendFrame(int $channel, string $frame, ?Closure $written = null, ?Closure $lost = null): bool
     {
         if (strlen($frame) < 15 || strlen($frame) > 4095) {
             return false;
@@ -260,7 +260,7 @@ abstract class CM_FIDO_Radio_TCP
             ++$this->refusals;
             return false;
         }
-        if ($written) $this->receipts[] = [$this->queuedBytes,$written];
+        if ($written) $this->receipts[] = [$this->queuedBytes,$written,$lost];
         return true;
     }
 
@@ -318,6 +318,9 @@ abstract class CM_FIDO_Radio_TCP
         }
         $this->socket = null;
         $this->discardedBytes += strlen($this->output);
+        foreach ($this->receipts as [,, $lost]) {
+            if ($lost) $lost();
+        }
         $this->receipts = [];
         $this->output = '';
         $this->resetDecoder();

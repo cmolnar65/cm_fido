@@ -548,11 +548,15 @@ function cm_fido_axip_match_map_peer(array $peers, string $source_call, string $
 function cm_fido_axip_spool_usage(string $spool): array
 {
     clearstatcache();
-    $usage = ['files' => 0, 'bytes' => 0];
+    $usage = ['files' => 0, 'bytes' => 0, 'pending_files' => 0, 'oldest' => 0];
     foreach (glob($spool . '/*.json', GLOB_NOSORT) ?: [] as $existing_file) {
         $usage['files']++;
-        $size = @filesize($existing_file);
-        $usage['bytes'] += $size === false ? 0 : $size;
+        $stat = @stat($existing_file);
+        $usage['bytes'] += $stat['size'] ?? 0;
+        if ($stat && preg_match('/^\d{14}-[a-f0-9]{16}\.json$/D',basename($existing_file))) {
+            ++$usage['pending_files'];
+            if (!$usage['oldest'] || $stat['mtime']<$usage['oldest']) $usage['oldest']=$stat['mtime'];
+        }
     }
     return $usage;
 }
@@ -661,6 +665,8 @@ function cm_fido_axip_spool(string $spool, array &$spool_usage, array $frame, ar
     }
     $spool_usage['files']++;
     $spool_usage['bytes'] += $record_size;
+    $spool_usage['pending_files']=(int)($spool_usage['pending_files'] ?? 0)+1;
+    if ($spool_usage['pending_files']===1) $spool_usage['oldest']=time();
     return $id;
 }
 
@@ -738,21 +744,23 @@ function cm_fido_axip_finish_spool(string $spool, array &$spool_usage, string $i
     if (!is_string($encoded)) {
         return false;
     }
+    $mtime=@filemtime($path);
     if (!cm_fido_axip_atomic_write($path, $encoded . "\n")) return false;
     $processed_size = strlen($encoded) + 1;
     $spool_usage['bytes'] += $processed_size - strlen($bytes);
     if ($debug) {
         // Both names count toward the spool quota.
         // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Atomically reclassify the spool record for debug retention.
-        return @rename($path, $spool . '/' . $id . '.processed.json');
+        if (!@rename($path, $spool . '/' . $id . '.processed.json')) return false;
+    } else {
+        // Keep the processed marker if unlink fails; the periodic sweep removes it.
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the exact processed spool record and keep it if deletion fails.
+        if (!@unlink($path)) return false;
+        $spool_usage['files']--;
+        $spool_usage['bytes'] -= $processed_size;
     }
-    // Keep the processed marker if unlink fails; the periodic sweep removes it.
-    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the exact processed spool record and keep it if deletion fails.
-    if (!@unlink($path)) {
-        return false;
-    }
-    $spool_usage['files']--;
-    $spool_usage['bytes'] -= $processed_size;
+    $spool_usage['pending_files']=max(0,(int)($spool_usage['pending_files'] ?? 1)-1);
+    if ($mtime===(int)($spool_usage['oldest'] ?? 0)) $spool_usage['oldest']=0;
     if ($spool_usage['files'] < 0 || $spool_usage['bytes'] < 0) {
         $spool_usage = cm_fido_axip_spool_usage($spool);
     }
@@ -2599,7 +2607,11 @@ function cm_fido_axip_run(array $options): int
                 (int) $config['port_quality'], $nodes_pacer, $nodes_cycle_active, $nodes_cycle_due,
                 $nodes_next_fragment_at, $nodes_cycle_queue[$nodes_cycle_index]['peer'] ?? null
             );
-            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard), $chat_status(), $nodes_tx);
+            $nodes = $route_engine->nodeEntries();
+            foreach ($nodes_stats->history($nodes_tx,$nodes,$now) as $event) {
+                cm_fido_axip_log($event,$log_path,$options['syslog']);
+            }
+            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $nodes, array_values($heard), $chat_status(), $nodes_tx);
             $last_snapshot = $now;
         }
         if ($now - $last_resolution >= 900) {

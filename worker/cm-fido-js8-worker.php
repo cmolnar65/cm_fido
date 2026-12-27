@@ -90,6 +90,7 @@ function cm_fido_js8_run(): void
         }
         $now = microtime(true);
         if ($now >= $nextStatus) {
+            CM_FIDO_RF_History::flush('js8');
             global $wpdb;
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current transmit settings across processes before sending.
             $rows = $wpdb->get_results($wpdb->prepare('SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s,%s,%s,%s)',
@@ -185,6 +186,7 @@ function cm_fido_js8_run(): void
     foreach ($ports as $port) {
         $port->archiveStop(time());
     }
+    CM_FIDO_RF_History::flush('js8');
     cm_fido_js8_publish($state . '/status.json', ['updated_at' => gmdate('c'), 'running' => false, 'ports' => []]);
 }
 

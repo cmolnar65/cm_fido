@@ -96,6 +96,7 @@ final class CM_FIDO_VARA_Port
             || strlen($this->toRadio) + strlen($bytes) > self::FBB_QUEUE_LIMIT) {
             return false;
         }
+        if ($this->toRadio==='') $this->rfHistory('queued','data-buffered');
         $this->toRadio .= $bytes;
         return true;
     }
@@ -137,6 +138,7 @@ final class CM_FIDO_VARA_Port
                 'connection_state' => is_resource($this->control) ? 'connected' : 'waiting',
                 'busy' => $this->busy || microtime(true) < $this->busyUntil,
                 'session_state' => $this->phase, 'peer' => $this->peer, 'tx_buffer' => $this->buffered,
+                'fbb'=>$this->forwarding?->diagnostics(),
                 'links' => in_array($this->phase, ['inbound', 'outbound', 'fbb_outbound'], true) ? [$this->peer] : [],
                 'last_error' => $this->error];
     }
@@ -185,6 +187,7 @@ final class CM_FIDO_VARA_Port
 
     private function finish(): void
     {
+        if ($this->toRadio!=='' || $this->buffered>0) $this->rfHistory('uncertain','link-closed-with-pending-data');
         if ($this->peer !== '' && in_array($this->phase, ['fbb_dialing', 'fbb_outbound', 'closing'], true)) {
             $this->forwarding?->disconnected($this->peer, 'link_disconnected');
         }
@@ -268,6 +271,8 @@ final class CM_FIDO_VARA_Port
         if (preg_match('/^(?:BUSY (?:ON|OFF)|PTT (?:ON|OFF)|PENDING|CANCELPENDING|CONNECTED .+|DISCONNECTED|BUFFER \d+|SN .+|FAULT(?: .*)?)$/D', $line)) {
             $this->recordMonitorEvent($line, $now);
         }
+        if ($line==='PTT ON') $this->rfHistory('transmitting','modem-ptt-on');
+        elseif ($line==='PTT OFF') $this->rfHistory('completed','modem-ptt-off');
         if ($line === 'BUSY ON' || $line === 'BUSY OFF') {
             $this->busy = $line === 'BUSY ON';
             $this->busyUntil = $now + 1;
@@ -281,6 +286,7 @@ final class CM_FIDO_VARA_Port
         } elseif ($line === 'DISCONNECTED') {
             $this->finish();
         } elseif (str_starts_with($line, 'FAULT')) {
+            $this->rfHistory('failed','modem-fault');
             throw new RuntimeException('VARA reported a modem fault.');
         } elseif (preg_match('/^CONNECTED ([A-Z0-9-]+) ([A-Z0-9-]+)(?: |$)/D', $line, $match)) {
             $local = $this->port['vara_call'];
@@ -426,6 +432,7 @@ final class CM_FIDO_VARA_Port
                     self::write($this->data, $this->toRadio);
                 }
                 if (strlen($this->toRadio) < $before) {
+                    if ($this->toRadio==='') $this->rfHistory('submitted','modem-data-written');
                     $this->lastRadioWrite = $now;
                 }
             }
@@ -444,6 +451,13 @@ final class CM_FIDO_VARA_Port
             $this->error = $error->getMessage();
             $this->recordMonitorEvent($this->error, $now);
             $this->retry = $now + 5;
+        }
+    }
+
+    private function rfHistory(string $state,string $event): void
+    {
+        if (class_exists('CM_FIDO_RF_History',false)) {
+            CM_FIDO_RF_History::record('vara',(int)$this->port['portnum'],'vara',$state,$event);
         }
     }
 }
