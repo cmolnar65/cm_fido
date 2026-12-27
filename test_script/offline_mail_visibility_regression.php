@@ -17,10 +17,15 @@ $prefix = $wpdb->prefix . 'cm_fido_';
 $packet = $prefix . 'packet_';
 $messages = CM_FIDO_Packet_Bulletins::deferred_table();
 $netmail = $prefix . 'netmail';
-foreach ([$packet.'users', $packet.'callsigns', $messages, $netmail] as $table) {
+foreach ([$packet.'users', $packet.'callsigns', $messages, $netmail, $wpdb->usermeta] as $table) {
     $schema = $wpdb->get_row($wpdb->prepare('SHOW CREATE TABLE %i', $table), ARRAY_N);
-    offline_check($schema && str_starts_with($schema[1], 'CREATE TABLE ') && false !== $wpdb->query('CREATE TEMPORARY TABLE ' . substr($schema[1], 13)), 'temporary '.$table);
+    offline_check($schema && str_starts_with($schema[1], 'CREATE TABLE ') && false !== $wpdb->query('CREATE TEMPORARY TABLE ' . substr($schema[1], strlen('CREATE TABLE '))), 'temporary '.$table);
 }
+offline_check(false !== $wpdb->insert($wpdb->usermeta, [
+    'user_id' => $user,
+    'meta_key' => $wpdb->prefix . 'capabilities',
+    'meta_value' => serialize(['subscriber' => true]),
+]), 'temporary subscriber permissions');
 $now = gmdate('Y-m-d H:i:s');
 $wpdb->insert($packet.'users',['user_id'=>$user,'callsign'=>'K1ABC','approval_status'=>'approved','updated_at'=>$now]);
 $wpdb->insert($packet.'callsigns',['user_id'=>$user,'callsign'=>'K1ABC','callsign_key'=>'K1ABC','claim_status'=>'active','created_at'=>$now]);
@@ -39,12 +44,11 @@ offline_check(CM_FIDO_Messages::offline_netmail_batch($owner,0)===[], 'read FTN 
 $batch = static fn()=>CM_FIDO_Packet_Users::offline_personal_batch($user,0);
 $visible = static fn()=>CM_FIDO_Packet_Users::offline_personal_visible($user,$id);
 offline_check(array_map('intval',array_column($batch(),'id'))===[$id] && $visible(),'packet recipient isolation');
-offline_check(false !== $wpdb->query('START TRANSACTION'), 'temporary mailbox flags transaction');
-try {
-    foreach (['read','deleted'] as $flag) {
-        $wpdb->insert($wpdb->usermeta,['user_id'=>$user,'meta_key'=>'_cm_fido_personal_'.$flag.'_'.$id,'meta_value'=>'1']);
-        offline_check($batch()===[] && $visible()===($flag==='read'), 'respect packet '.$flag.' flag immediately');
-    }
-} finally {
-    $wpdb->query('ROLLBACK');
+foreach (['read', 'deleted'] as $flag) {
+    offline_check(false !== $wpdb->insert($wpdb->usermeta, [
+        'user_id' => $user,
+        'meta_key' => '_cm_fido_personal_' . $flag . '_' . $id,
+        'meta_value' => '1',
+    ]), 'set temporary ' . $flag . ' flag');
+    offline_check($batch() === [] && $visible() === ($flag === 'read'), 'respect packet ' . $flag . ' flag immediately');
 }

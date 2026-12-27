@@ -32,7 +32,7 @@ try {
     }
     $root = cm_fido_worker_wp_root($options['wp-path']);
     $spool = realpath($options['spool']);
-    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Use the framed CLI channel without buffering or mixing diagnostics into protocol output.
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Check the receiver process can write to its local spool before accepting frames.
     if ($root === null || $spool === false || !is_dir($spool) || !is_writable($spool)) {
         throw new RuntimeException('Child WordPress or spool path is unavailable.');
     }

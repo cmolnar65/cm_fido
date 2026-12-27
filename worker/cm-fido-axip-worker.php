@@ -603,7 +603,7 @@ function cm_fido_axip_resources(array $sockets): array
         if (!empty($stat['ino'])) $inodes[$stat['ino']] = true;
     }
     foreach (['/proc/net/udp','/proc/net/udp6'] as $path) {
-        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Read live UDP drop counters line by line from the Linux proc filesystem using a local stream.
         $file = @fopen($path,'r');
         if (!$file) continue;
         while (($line = fgets($file)) !== false) {
@@ -612,7 +612,7 @@ function cm_fido_axip_resources(array $sockets): array
                 $drops = ($drops ?? 0) + (int)$fields[12];
             }
         }
-        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Read live UDP drop counters line by line from the Linux proc filesystem using a local stream.
         fclose($file);
     }
     return ['cpu_seconds'=>$cpu === null ? null : round($cpu,2),'udp_drops'=>$drops];
