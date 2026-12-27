@@ -12,6 +12,8 @@ Under **Mail & Forwarding → Delivery and forwarding queues**, filter current s
 
 **Station Setup → Configuration consistency** checks saved Packet identity, Port 2 listener collisions, enabled radio endpoints and digipeater targets, Convers dependencies, and enabled Internet and Winlink hosts. Each finding links to its setting. The checks do not change settings or prove a live network connection.
 
+**Maintenance & Recovery → Support bundle** downloads a ZIP for troubleshooting. It contains a README, build and runtime versions, limited station and port settings, worker service states, aggregate queue counts and configuration findings. It excludes credentials, host endpoints, private logs and message bodies. Review the ZIP before sharing it.
+
 Compare the build above the BBS navigation with the WordPress Plugins row and the BBS page footer. The label shows the version, build type, revision and abbreviated package fingerprint. See [build identification](INSTALL.md#choose-the-build-and-verify-the-first-login) for release checks and asset caching.
 
 | I need to… | Open under Anything Goes BBS |
