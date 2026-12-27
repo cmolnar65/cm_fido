@@ -72,6 +72,11 @@ final class CM_FIDO_QWKNet
         return str_starts_with($key, 'serve-') ? self::server_configuration(substr($key, 6)) : self::configuration($key);
     }
 
+    public static function mailConfigured(): bool
+    {
+        return self::peers() !== [];
+    }
+
     /** Queue metadata for station administration. Never loads routes, credentials or message bodies into rows. */
     public static function deliveryRecords(): array
     {

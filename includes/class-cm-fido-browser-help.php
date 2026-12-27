@@ -30,17 +30,17 @@ final class CM_FIDO_Browser_Help
             return;
         }
         $topic = get_query_var('cm_fido_help_topic', '');
-        $topics = CM_FIDO_Help_Registry::topics(current_user_can('manage_options'));
+        $topics = CM_FIDO_Help_Registry::forCaller(current_user_can('manage_options'),get_current_user_id());
         status_header(is_string($topic) && ($topic === '' || isset($topics[$topic])) ? 200 : 404);
         CM_FIDO_Page_Layout::header();
-        self::render(is_string($topic) ? $topic : '-');
+        self::render(is_string($topic) ? $topic : '-', $topics);
         CM_FIDO_Page_Layout::footer();
         exit;
     }
 
-    public static function render(string $topic): void
+    public static function render(string $topic, ?array $topics = null): void
     {
-        $topics = CM_FIDO_Help_Registry::topics(current_user_can('manage_options'));
+        $topics ??= CM_FIDO_Help_Registry::forCaller(current_user_can('manage_options'),get_current_user_id());
         $entry = $topics[$topic] ?? null;
         echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content">';
         echo '<nav aria-label="' . esc_attr__('Help navigation', 'anything-goes-bbs') . '"><p>';

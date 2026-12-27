@@ -1096,7 +1096,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 || ($command === 'MAIL' && strcasecmp($argument, 'HELP') === 0))
                 && $this->interactiveGuide() && class_exists('CM_FIDO_Help_Registry')) {
                 $topic = $command === 'MAIL' ? 'mailbox commands' : $argument;
-                $this->printMailResult('MAIL', CM_FIDO_Help_Registry::terminal($topic, $this->treeCaller()['sysop']));
+                $this->printMailResult('MAIL', CM_FIDO_Help_Registry::terminal($topic, $this->treeCaller()['sysop'], $this->userId, $this->packetId));
                 $this->prompt();
                 return;
             }

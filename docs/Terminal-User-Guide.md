@@ -412,6 +412,8 @@ Use `SETTINGS PROFILE NAME`, `QTH`, `ZIP`, or `HOMEBBS` followed by a value to e
 
 New interactive callers can take a first-login tour with `GUIDE TOUR`. It covers display settings, navigation, personal mail and services available to the caller. Enter a topic number from 1 to 4, or use `GUIDE TOUR DONE` or `GUIDE TOUR SKIP` to dismiss the invitation. You can replay the tour from Caller Settings on the web or with `GUIDE TOUR` in the terminal. Expert Mode, BBS-flagged logins and native RF sessions keep their normal sign-in prompts.
 
+Use `HELP access` or **Help → Service and mail access** on the web to see enabled mail modes and account restrictions. Service help can explain a disabled port, missing caller approval or a station policy denial. The same information is available in Web Terminal, SSH and ANSI Telnet.
+
 In guided personal mail use `/SAVE` to keep an unfinished message. Open `GUIDE DRAFTS` to resume it on any interactive terminal, or open **Drafts** in web Personal Mail. Use `GUIDE BOOK` to manage typed addresses, `/BOOK` at a delivery prompt to look up a contact and `/USE ID` to select it. `SETTINGS NOTIFY` lists per-mode notice options. For example, `SETTINGS NOTIFY JS8 TERMINAL` selects terminal notices and `SETTINGS NOTIFY RF APRS JS8 OFF` opts out of APRS notices for JS8-originated mail when those notices are configured by the sysop. See [Personal Mail](Unified-Mail.md).
 
 ## New Mail across areas

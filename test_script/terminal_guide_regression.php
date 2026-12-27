@@ -20,6 +20,8 @@ function typed($session,string $line): string {
     return $session->output;
 }
 add_filter('pre_option_cm_fido_terminal_news',static fn()=>'Fixture news');
+add_filter('pre_option_cm_fido_settings',static fn()=>['enable_packet_mail'=>1]);
+add_filter('pre_option_cm_fido_kiss_ports',static fn()=>[7=>['driver'=>'js8','enabled'=>1]]);
 add_filter('pre_option_cm_fido_terminal_guide',static fn()=>['staff'=>[]]);
 add_filter('pre_option_cm_fido_caller_settings_wp_'.$id,static fn()=>['help'=>'normal','menus'=>'menu']);
 add_filter('update_user_metadata',static fn($check,$user,$key)=>$key==='cm_fido_terminal_last'?true:$check,10,3);

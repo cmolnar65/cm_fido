@@ -9,6 +9,10 @@ $_SERVER['REQUEST_URI']='/cm-fido/?mailbox=in';
 require getenv('CM_FIDO_TEST_WP_ROOT').'/wp-load.php';
 require_once 'includes/class-cm-fido-admin-navigation.php';
 
+$packetEnabled = true;
+add_filter('pre_option_cm_fido_settings',static function () use (&$packetEnabled): array { return ['enable_packet_mail'=>$packetEnabled]; });
+add_filter('pre_option_cm_fido_kiss_ports',static fn(): array => [7=>['driver'=>'js8','enabled'=>1]]);
+
 function help_check(bool $ok, string $label): void
 {
     if (!$ok) throw new RuntimeException("FAIL: $label");
@@ -89,6 +93,18 @@ foreach ([false, true] as $staff) {
     help_check(!str_contains($html,'<script>') && str_contains($html,'No matches'), 'Escaped empty result');
     unset($_GET['help_search']);
 }
+$packetEnabled=false;
+wp_set_current_user(0);
+help_check(str_contains(help_render('js8-status'),'JS8 is disabled') && !str_contains(help_render('js8-status'),'RIG.GET_HEALTH')
+    && str_contains(CM_FIDO_Help_Registry::terminal('js8-status',false,0),'JS8 is disabled'),
+    'Web and terminal explain disabled services without showing their commands');
+$packetEnabled=true;
+add_filter('pre_option_cm_fido_mail_policy',static fn()=>['rules'=>['default'=>['receive'=>false,'offline'=>false]]]);
+wp_set_current_user($admin);
+help_check(str_contains(help_render('access'),'receive blocked by station policy')
+    && str_contains(CM_FIDO_Help_Registry::terminal('access',true,$admin),'receive blocked by station policy')
+    && str_contains(help_render('offline-mail'),'Station policy blocks offline mail'),
+    'Current mailbox permissions are shared by web and terminal help');
 $sections=CM_FIDO_Help_Registry::sections();
 help_check(array_keys($sections)===array_keys((new ReflectionClass(CM_FIDO_Admin_Navigation::class))->getConstant('SECTIONS')), 'All admin sections');
 foreach ($sections as $key=>$section) {

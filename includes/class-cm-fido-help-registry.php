@@ -416,6 +416,8 @@ final class CM_FIDO_Help_Registry
                 'browser' => [
                     __('Review Inbox or Sent with a WordPress ID, packet:ID or guest:CALL. Review is audited and preserves read state. Check the BBS flag before applying changes to a forwarding account.', 'anything-goes-bbs'),
                     __('In Users & Security open Authentication & permissions. Load the scope before editing. A port denial takes priority. For emergency operations restrict users and ports, set expiry and check the audit history.', 'anything-goes-bbs'),
+                    __('In Reports & Logs, filter Forwarding activity by peer to review AX/IP and NET/ROM history. Bulletin trace distinguishes the source partner from duplicate offers and downstream delivery. RF transmission history shows modem, socket and protocol evidence by port.', 'anything-goes-bbs'),
+                    __('Dashboard spool and queue alerts flag growth, old staging files and stalled recovery. Follow the maintenance links to review existing records. Email requires the administrator digest to be enabled.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
                     'SYSOP MENU / SYSOP HELP' => __('Display available actions in this context.', 'anything-goes-bbs'),
@@ -475,15 +477,118 @@ final class CM_FIDO_Help_Registry
         return $topics;
     }
 
-    public static function terminal(string $argument, bool $sysop): string
+    /** Live help uses the authenticated caller passed by the interface. The manual is also used as an admin index. */
+    public static function forCaller(bool $sysop, int $user, int $packet = 0): array
     {
         $topics = self::topics($sysop);
+        $station = (array)get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        $packetEnabled = !empty($station['enable_packet_mail']);
+        $js8 = $packetEnabled && (bool)CM_FIDO_JS8_Received::receivePorts();
+        $files = CM_FIDO_Files::enabled();
+        $disabled = [];
+        foreach ([
+            'Packet Station'=>[$packetEnabled, ['packet-stations','packet-personal','packet-bulletins','packet-forwarding','radio']],
+            'APRS'=>[CM_FIDO_APRS::enabled(), ['aprs-gateway']],
+            'JS8'=>[$js8, ['js8','js8-status']],
+            'Files'=>[$files, ['files']],
+            'Packet Chat'=>[CM_FIDO_Packet_Chat::enabled(), ['chat']],
+            'Doors'=>[(bool)array_filter(CM_FIDO_Door_Settings::settings(),static fn(array $door): bool => !empty($door['enabled'])), ['doors']],
+        ] as $service=>[$enabled,$slugs]) {
+            if ($enabled) continue;
+            foreach ($slugs as $slug) $disabled[$slug] = sprintf(__('%s is disabled or has no configured port on this station.', 'anything-goes-bbs'), $service);
+        }
+        if (!$user && !$packet) $disabled['offline-mail'] = __('Sign in to use Offline Mail.', 'anything-goes-bbs');
+        if (!CM_FIDO_Web_Terminal::enabled()) {
+            foreach ($topics as &$topic) unset($topic['links']['terminal/']);
+            unset($topic);
+        }
+        $policy = CM_FIDO_Mail_Policy::settings();
+        $ports = CM_FIDO_KISS_Port_Settings::ports();
+        $packetPorts = [1];
+        foreach ($ports as $number=>$port) {
+            if (!empty($port['enabled']) && empty($port['listen_only']) && in_array($port['driver'] ?? 'kiss', ['kiss','agw','vara'], true)) $packetPorts[] = (int)$number;
+        }
+        $modes = ['FTN'=>[0], 'Local'=>[0]];
+        $isp = CM_FIDO_ISP_Settings::saved() ?? ['enabled'=>getenv('ISP_POP_HOST') || getenv('ISP_SMTP_HOST')];
+        if ($packetEnabled) $modes['Packet'] = $packetPorts;
+        if ($js8) $modes['JS8'] = array_keys(CM_FIDO_JS8_Received::receivePorts());
+        if (CM_FIDO_APRS::enabled()) $modes['APRS'] = CM_FIDO_APRS::transmit_ports();
+        if ($packetEnabled && !empty($isp['enabled'])) $modes['Internet'] = [0];
+        $winlink = CM_FIDO_Winlink::settings();
+        if (!empty($winlink['poll']) || !empty($winlink['outbound']) || !empty($winlink['gateway'])) $modes['Winlink'] = [0];
+        if (CM_FIDO_QWKNet::mailConfigured()) $modes['QWKnet'] = [0];
+        $verified = ($user || $packet) && CM_FIDO_Terminal_Callers::verified($user,$packet);
+        $profile = $user ? CM_FIDO_Packet_Users::terminal_profile($user) : null;
+        $aprsIdentity = $user && isset($modes['APRS']) ? CM_FIDO_APRS_Messages::identity($user) : '';
+        $access = [];
+        foreach ($modes as $mode=>$modePorts) {
+            if ($mode === 'Local' && !$packet) continue;
+            $sendPorts = match ($mode) {
+                'JS8'=>array_keys(array_filter(CM_FIDO_JS8_Received::ports(), static fn(array $port): bool => empty($port['listen_only']))),
+                'APRS'=>CM_FIDO_APRS::message_ports(),
+                default=>$modePorts,
+            };
+            $receive = self::allowsOnPort('receive',$user,$mode,$modePorts ?: [0],$policy);
+            $denied = match (true) {
+                !$user && !$packet => __('sign in to send', 'anything-goes-bbs'),
+                !$verified && $mode!=='Local' => __('caller approval is required to send', 'anything-goes-bbs'),
+                in_array($mode,['Packet','JS8','Internet'],true) && empty($profile->permit_email) => __('an approved Packet profile with Permit Email is required', 'anything-goes-bbs'),
+                $mode==='Internet' && !CM_FIDO_ISP_Mail::allowed($user) => __('the station must authorize this callsign for Internet mail', 'anything-goes-bbs'),
+                $mode==='APRS' && !$aprsIdentity => __('an approved APRS identity is required', 'anything-goes-bbs'),
+                $mode==='Winlink' && (empty($winlink['outbound']) || !$profile) => __('outbound Winlink and an authorized mailbox are required', 'anything-goes-bbs'),
+                $mode==='QWKnet' && !$user => __('a linked WordPress account with a mapped alias is required', 'anything-goes-bbs'),
+                !$sendPorts => __('no transmit-capable message port is configured', 'anything-goes-bbs'),
+                !self::allowsOnPort('send',$user,$mode,$sendPorts,$policy) => __('station policy blocks sending', 'anything-goes-bbs'),
+                default=>'',
+            };
+            $access[] = $mode . ' — ' . ($receive ? __('receive permitted by policy', 'anything-goes-bbs') : __('receive blocked by station policy', 'anything-goes-bbs'))
+                . '. ' . ($denied ?: __('send permitted by policy, subject to service and destination checks', 'anything-goes-bbs')) . '.';
+        }
+        if (($user || $packet) && !self::allowsOnPort('offline',$user,'',[0],$policy)) {
+            $disabled['offline-mail'] = __('Station policy blocks offline mail for this account.', 'anything-goes-bbs');
+        }
+        if (!$user && !$packet && !isset($disabled['doors'])) $disabled['doors'] = __('Sign in to use terminal doors.', 'anything-goes-bbs');
+        $topics['access'] = [
+            'title'=>__('Service and mail access', 'anything-goes-bbs'),
+            'summary'=>__('Check what is configured and why a mail mode may be unavailable for this account.', 'anything-goes-bbs'),
+            'browser'=>$access,
+            'related'=>['mailbox','delivery','security'],
+        ];
+        foreach (['mailbox','delivery','terminal'] as $slug) $topics[$slug]['related'][] = 'access';
+        foreach ($disabled as $slug=>$reason) {
+            $topics[$slug]['summary'] = $reason;
+            $topics[$slug]['browser'] = [$reason];
+            $topics[$slug]['unavailable'] = true;
+            unset($topics[$slug]['links'], $topics[$slug]['commands'], $topics[$slug]['radio']);
+        }
+        foreach ($topics['commands']['commands'] as $command=>$description) {
+            if ((!$packetEnabled && preg_match('/\] (?:BBS|GUIDE (?:STATIONS|RADIO|FORWARD))\b/', $command))
+                || (!$js8 && preg_match('/\] GUIDE JS8\b/', $command))
+                || (!$files && preg_match('/\] (?:FILES|GUIDE FILE)\b/', $command))
+                || (isset($disabled['offline-mail']) && preg_match('/\] QWK\b/', $command))
+                || (isset($disabled['doors']) && preg_match('/\] DOORS\b/', $command))
+                || (isset($disabled['chat']) && preg_match('/\] CHAT\b/', $command))) unset($topics['commands']['commands'][$command]);
+        }
+        return $topics;
+    }
+
+    private static function allowsOnPort(string $action,int $user,string $mode,array $ports,array $policy): bool
+    {
+        foreach ($ports as $port) {
+            if (CM_FIDO_Mail_Policy::allows($action,$user,$mode,(int)$port,$policy)) return true;
+        }
+        return false;
+    }
+
+    public static function terminal(string $argument, bool $sysop, ?int $user = null, int $packet = 0): string
+    {
+        $topics = $user === null ? self::topics($sysop) : self::forCaller($sysop,$user,$packet);
         [$slug, $rest] = array_pad(explode(' ', strtolower(trim($argument)), 2), 2, '');
         if ($slug === 'topics' || $slug === 'search') {
             $matches = self::search($topics, $slug === 'search' ? $rest : '');
             $lines = ['HELP topic | HELP SEARCH words | HELP MENU'];
             foreach ($matches as $id => $entry) {
-                $lines[] = $id . ' - ' . $entry['title'];
+                $lines[] = $id . ' - ' . $entry['title'] . (empty($entry['unavailable']) ? '' : ' (unavailable)');
             }
             if (!$matches) $lines[] = 'No matches. Try HELP TOPICS.';
             return implode("\n", $lines);
@@ -520,7 +625,7 @@ final class CM_FIDO_Help_Registry
             'ports' => ['Match the driver to the modem. Check receive activity, TX permission and response ownership before enabling automatic replies.', 'radio', 'js8-status', 'aprs-gateway'],
             'mail' => ['Delivery and forwarding queues show filterable records and totals. Use the row actions for eligible FTN retries, JS8 cancellations and file cancellations. Open controls for native recovery. Check the destination, route, partner schedule and negotiated capabilities before a recovery action.', 'mailbox', 'delivery', 'packet-forwarding', 'offline-mail'],
             'content' => ['Check caller access and transport requirements. Review topic mappings before bridging local chat.', 'files', 'doors', 'chat', 'packet-bulletins'],
-            'reports' => ['Compare recent traffic with worker health. Check per-partner NODES timing in Packet Routes and distinguish queued from transmitted mail.', 'radio', 'js8-status', 'packet-forwarding'],
+            'reports' => ['Compare worker health with the retained AX/IP partner and NET/ROM history in Forwarding activity. Open Bulletin trace for ingress, duplicate proposals and peer outcomes. Use RF transmission history for port and stage filters.', 'radio', 'js8-status', 'packet-forwarding'],
             'maintenance' => ['Inspect claims in FBB Recovery and preview AX/IP spool selections in Packet Bulletin Quarantine. The support bundle downloads sanitized diagnostics. Configuration backup compares station, radio, forwarding and service settings before selective restore. Keep the JSON private. Credentials and local authorizations stay on the station. Download a current backup before restoring. Restore actions are audited. Preserve unresolved mail and BID evidence.', 'packet-forwarding', 'sysop'],
         ];
     }
