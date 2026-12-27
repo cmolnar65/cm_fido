@@ -202,7 +202,7 @@ INP3 requests are accepted only with ALLOWINP3; ENABLEINP3 sends periodic probes
 
 ## 8. Other worker features
 
-- **NET/ROM/NODES:** learns NODES routes, expires routes, and publishes route metrics. Broadcast MAPs with nonzero QUALITY send generated PID-CF fragments. Independent pacing is enabled by default. Route changes schedule a broadcast after five seconds; normal cycles repeat after 900 seconds. Fallback pacing spaces successful fragments by 10 seconds and failed ones by 60 seconds. Peer NODES polls are rate-limited to 60 seconds.
+- **NET/ROM/NODES:** Broadcast-enabled MAPs on a nonzero QUALITY port receive independently scheduled PID-CF fragments. The parent owns every send. It builds each table at the start of that partner’s turn and keeps it intact through retries. New routes appear at the next scheduled start. See [AX/IP pacing](../docs/AXIP-Rollback.md#independent-broadcast-timing) for tuning and rollback.
 - **Direct/reverse FBB:** forwarding engine reads WordPress routes/message queues, honors schedules and route/port selection, negotiates BBS/FBB sessions, handles reverse turns and reports completion. It is ticked every five seconds. Direct sessions can intentionally disconnect; Maintain link does not mean permanent FBB application session.
 - **Inbound FBB:** endpoint-verified BBS application calls can open eligible inbound forwarding sessions. Caller/SID and route policy are checked; message records go through WordPress storage. Active/conflicting peer sessions are rejected.
 - **Interactive terminal:** eligible SABM creates terminal application session; terminal data can reserve link ownership. Login/access checks apply.

@@ -425,7 +425,12 @@ function cm_fido_axip_load_config(): array
     $frack_ms = filter_var($port['frack'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 100, 'max_range' => 60000]]);
     $retries = filter_var($port['retries'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0, 'max_range' => 20]]);
     $reconnect_delay = filter_var($port['reconnect_delay'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 10, 'max_range' => 86400]]);
-    return [
+    $nodesSettings = [];
+    foreach (['nodes_gap' => [1, 60, 5], 'nodes_min_quality' => [85, 255, 85], 'nodes_min_lifetime' => [0, 4499, 0]] as $key => [$min, $max, $default]) {
+        $value = filter_var($port[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+        $nodesSettings[$key] = $value === false ? $default : $value;
+    }
+    return $nodesSettings + [
         'enabled' => true,
         'nodecall' => trim((string) ($config['nodecall'] ?? '')),
         'idmsg' => substr((string) ($config['idmsg'] ?? ''), 0, 511),
@@ -1362,7 +1367,11 @@ function cm_fido_axip_run(array $options): int
     $nodes_route_revision = $route_engine->revision();
     $batch_queue_lookup = getenv('CM_FIDO_AXIP_BATCH_QUEUE_LOOKUP') !== '0';
     $independent_nodes_pacing = getenv('CM_FIDO_AXIP_INDEPENDENT_NODES_PACING') !== '0';
-    $nodes_pacer = $independent_nodes_pacing ? new CM_FIDO_NETROM_Nodes_Pacer() : null;
+    $nodes_pacer = $independent_nodes_pacing ? new CM_FIDO_NETROM_Nodes_Pacer($config['nodes_gap']) : null;
+    $nodes_payloads = static function (string $peer) use ($route_engine, &$config, &$peers): array {
+        return $route_engine->nodesBroadcastPayloads($peer, 11, $config['nodes_min_quality'],
+            $config['nodes_min_lifetime'], time(), $peers);
+    };
 
     $nodes_stats = new CM_FIDO_NETROM_Nodes_Stats();
     $send_nodes_fragment = static function (array $item, array $active_maps) use ($nodes_stats, &$config, $send_link_frame, $log_path, $options): bool {
@@ -1409,6 +1418,9 @@ function cm_fido_axip_run(array $options): int
         'queued_retry_backoff' => $queued_retry_backoff,
         'supervised_fbb' => $fbb_service !== null,
         'independent_nodes_pacing' => $independent_nodes_pacing,
+        'nodes_gap' => $nodes_pacer ? $config['nodes_gap'] : 10,
+        'nodes_min_quality' => $config['nodes_min_quality'],
+        'nodes_min_lifetime' => $config['nodes_min_lifetime'],
         'queue' => $spool,
     ], $log_path, $options['syslog']);
 
@@ -1881,10 +1893,10 @@ function cm_fido_axip_run(array $options): int
                     && (ord($frame['frame'][$nodes_offset]) & 0xEF) === 0x03
                     && substr($frame['frame'], $nodes_offset + 1, 2) === "\xCF\xFE";
                 if ($nodes_poll && !empty($peer['broadcast']) && (int) $config['port_quality'] > 0
-                    && time() >= $next_nodes_poll_reply && ($nodes_pacer !== null || !$nodes_cycle_active)) {
+                    && ($nodes_pacer !== null || (!$nodes_cycle_active && time() >= $next_nodes_poll_reply))) {
                     $nodes_cycle_due = microtime(true);
                     if ($nodes_pacer !== null) {
-                        $nodes_pacer->request($nodes_cycle_due);
+                        $nodes_pacer->request($nodes_cycle_due, $callsign);
                     }
                     $next_nodes_poll_reply = time() + 60;
                 }
@@ -2292,18 +2304,17 @@ function cm_fido_axip_run(array $options): int
             $last_forwarding_status = $now;
         }
         if ($nodes_pacer !== null) {
-            if ($route_engine->revision() !== $nodes_route_revision) {
-                $nodes_route_revision = $route_engine->revision();
-                $nodes_pacer->request($monotonic_now + 5.0);
-            }
+            // Route churn is reflected at the next scheduled start. Never restart a table mid-flight.
             $broadcast_maps = (int) $config['port_quality'] === 0
                 ? [] : array_filter($active_maps, static fn(array $map): bool => !empty($map['broadcast']));
             $nodes_stats->interrupt($broadcast_maps);
             $nodes_pacer->tick(
                 $monotonic_now,
                 $broadcast_maps,
-                [$route_engine, 'nodesBroadcastPayloads'],
-                static fn(array $item): bool => $send_nodes_fragment($item, $active_maps)
+                $nodes_payloads,
+                static fn(array $item): bool => $send_nodes_fragment($item, $active_maps),
+                $terminal_reservations || $fbb_service?->busy() || $tcp->hasPendingOutput()
+                    || $fbb_forwarder->activePeers() || array_sum($link_engine->pendingBytes()) > 0
             );
         } else {
             if ($route_engine->revision() !== $nodes_route_revision) {
@@ -2320,7 +2331,7 @@ function cm_fido_axip_run(array $options): int
                     if (empty($peer['broadcast']) || (int) $config['port_quality'] === 0) {
                         continue;
                     }
-                    $fragments = $route_engine->nodesBroadcastPayloads((string) $callsign);
+                    $fragments = $nodes_payloads((string) $callsign);
                     foreach ($fragments as $index => $payload) {
                         $nodes_cycle_queue[] = [
                             'peer' => (string) $callsign,
@@ -2509,9 +2520,8 @@ function cm_fido_axip_run(array $options): int
                             $nodes_route_revision = $route_engine->revision();
                             $nodes_cycle_active = false;
                             $nodes_cycle_due = $monotonic_now;
-                            if ($nodes_pacer !== null) {
-                                $nodes_pacer->request($monotonic_now);
-                            } else {
+                            // Independent timers reconcile stopped and newly enabled peers on tick.
+                            if ($nodes_pacer === null) {
                                 $nodes_stats->interrupt();
                             }
                         }

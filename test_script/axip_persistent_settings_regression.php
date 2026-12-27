@@ -32,3 +32,16 @@ check_setting(strpos($html, 'Maintain link') !== false, 'MAP table labels the op
 check_setting(strpos($html, 'name="cm_fido_packet_mail_config[port1][maps][0][persistent_link]" value="1" checked="checked"') !== false,
     'MAP table renders the enabled checkbox');
 echo "PASS: AX/IP persistent-link settings checks\n";
+
+function add_settings_error($option, $code, $description): void {
+    global $errors;
+    $errors[] = $code;
+}
+$errors = [];
+$sanitize = new ReflectionMethod(CM_FIDO_Packet_Mail_Settings::class, 'sanitize_port1');
+if (PHP_VERSION_ID < 80100) $sanitize->setAccessible(true);
+$fields = ['nodes_gap'=>2, 'nodes_min_quality'=>121, 'nodes_min_lifetime'=>450];
+$saved = $sanitize->invoke(null, $fields + ['reconnect_delay'=>300], []);
+check_setting(array_intersect_key($saved,$fields) === $fields && !$errors, 'Port 1 stores independent NODES controls');
+$bad = $sanitize->invoke(null, ['nodes_gap'=>0,'nodes_min_quality'=>256,'nodes_min_lifetime'=>4500,'reconnect_delay'=>300], $saved);
+check_setting(array_intersect_key($bad,$fields) === $fields && count($errors) === 3, 'invalid NODES controls keep last saved settings');

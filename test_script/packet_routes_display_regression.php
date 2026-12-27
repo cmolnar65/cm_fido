@@ -79,12 +79,14 @@ ck_route(str_contains($html, 'outgoing NET/ROM frame is acknowledged'), 'Node-No
 $stale = $snapshot;
 ck_route(str_contains($html, 'Independent NODES pacing</strong> · Unavailable'), 'older workers have no implied pacing setting');
 $snapshot['nodes_tx'] = ['independent'=>true, 'peers'=>['N2NOV-7'=>[
-    'state'=>'sending', 'sent'=>32, 'total'=>48, 'last_sent'=>$now-10, 'last_complete'=>$now-1300,
+    'state'=>'sending', 'sent'=>32, 'total'=>48, 'eta'=>$now+87, 'expiry_warning'=>true, 'last_sent'=>$now-10, 'last_complete'=>$now-1300,
     'destinations'=>352, 'completed'=>6, 'failed'=>2, 'interrupted'=>1, 'next'=>$now+12,
 ]]];
 $html = render_routes($snapshot, $now);
 $row = row_for($html, 'N2NOV-7');
 ck_route(str_contains($html, 'Independent NODES pacing</strong> · Enabled') && str_contains($row, 'Sending · 32/48')
+    && str_contains($row, 'Remaining fragments</dt><dd>16</dd>') && str_contains($row, 'Route expiry risk')
+    && str_contains($row, gmdate('Y-m-d H:i:s', $now+87))
     && str_contains($row, '352</dd>') && str_contains($row, gmdate('Y-m-d H:i:s', $now+12))
     && str_contains($row, gmdate('Y-m-d H:i:s', $now-1300)) && !str_contains(row_for($html, 'KE0GB-7'), '32/48'),
     'expandable outbound progress, destinations and UTC times belong to the selected MAP');

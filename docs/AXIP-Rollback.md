@@ -52,6 +52,43 @@ field reads `true`.
   advertisement budget and each failed send gets its own 60-second retry
   delay.
 
+## Independent broadcast timing
+
+In **Packet Mail → Port 1**, the following settings apply when the AX/IP worker
+starts. The existing configuration refresh and restart policy applies. Verify
+the values in the next `listener_started` event.
+
+| Setting | Range | Default | Journal key |
+|---|---|---|---|
+| Seconds between fragments for each partner | 1–60 | 5 | `nodes_gap` |
+| Minimum advertised route quality | 85–255 | 85 | `nodes_min_quality` |
+| Minimum remaining lifetime in seconds | 0–4499 | 0 | `nodes_min_lifetime` |
+
+The target is one table start per peer every 900 seconds. A long transfer
+finishes first. A manual SENDNODES request can bring the next start forward.
+An inbound poll applies only to its sender, at most once per minute, and
+an in-progress table satisfies the poll. Ordinary route changes wait for the
+next snapshot. A failed first fragment can retry with an updated table.
+After any successful fragment the remaining payloads stay fixed until the
+table finishes or the MAP becomes ineligible.
+
+The parent sends at most one fragment per due partner per iteration and
+eight attempts per rolling second across Port 1. Link, terminal and FBB
+processing runs first. When busy, the parent limits NODES to one attempt
+per iteration and rotates that peer behind waiting partners. With seven
+ready peers and no delays, 85 fragments take 84 intervals, or seven
+minutes at the default. A send failure delays that peer for 60 seconds.
+The rollback switch restores serial scheduling with a shared ten-second
+gap and route-change resets. KISS RF scheduling is separate.
+
+Filters apply at snapshot creation. The worker excludes expired learned
+routes, stopped or unconfigured next hops, invalid SSIDs, NOCALL and
+`##TEMP` placeholders, the receiving partner and routes back through that
+partner. An eligible alternate can still be selected. Manual routes do
+not expire. Raising either threshold can reduce advertised reachability
+without changing the local table. Use the defaults unless the partner
+requires a more selective table.
+
 ## Verify outbound broadcasts in Packet Routes
 
 Check **Independent NODES pacing** above the table after the worker publishes
@@ -72,3 +109,11 @@ During a broadcast the next time applies to the next fragment. After completion
 it applies to the next broadcast. Other peers share the same send budget and
 may delay transmission. In shared queue mode only the head of an active queue
 has a scheduled time. A dash indicates an unknown or unscheduled time.
+
+
+Remaining fragments and estimated completion use the current table and
+pacing budget. New failures or competing traffic can delay completion.
+The independent estimate assumes all eligible peers compete for slots.
+The legacy queue has no completion estimate. **Route expiry risk** appears
+at 60 minutes of elapsed or projected duration, 80% of the local 75-minute
+route lifetime. Remote aging settings may differ.

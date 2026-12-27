@@ -34,11 +34,11 @@ check_nodes($row()['next'] === 171 && $row()['failed'] === 1 && $row()['sent'] =
     && $row()['destinations'] === 11 && $row()['last_sent'] === 101, 'failed fragment preserves progress and reports retry');
 $tick(171);
 check_nodes($row()['completed'] === 1 && $row()['destinations'] === 16 && $row()['last_complete'] === 171
-    && $row()['next'] === 1071, 'successful retry counted once and refresh scheduled from completion');
+    && $row()['next'] === 1001, 'successful retry counted once and refresh scheduled from first fragment');
 $pacer->request(181);
 $tick(181);
 $stats->interrupt($maps);
-check_nodes($row()['interrupted'] === 0 && $row()['sent'] === 1 && $row()['next'] === 191, 'active snapshot survives refresh');
+check_nodes($row()['interrupted'] === 0 && $row()['sent'] === 1 && $row()['next'] === 186, 'active snapshot survives refresh');
 $stats->interrupt([]);
 $stats->interrupt([]);
 $legacy = $stats->snapshot($maps, $maps, 192, null, false, 205, 0, null);
@@ -57,3 +57,17 @@ try {
 } finally {
     unlink($file);
 }
+
+$pacer = new CM_FIDO_NETROM_Nodes_Pacer(60);
+$stats = new CM_FIDO_NETROM_Nodes_Stats();
+$time = time();
+$payloads = static fn() => array_fill(0, 85, 'fragment');
+$send = static function ($item) use ($stats, $time) {
+    $stats->record($item + ['route_entries'=>11], true, $time);
+    return true;
+};
+$pacer->tick($time-1, $maps, $payloads, $send);
+$pacer->tick($time, $maps, $payloads, $send);
+$live = $stats->snapshot($maps, $maps, 192, $pacer, false, 0, 0, null)['peers'][$peer];
+check_nodes($live['remaining'] === 84 && $live['eta'] === $time+5040 && $live['expiry_warning'],
+    'long projected broadcasts warn before local routes expire');

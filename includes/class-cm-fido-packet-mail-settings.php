@@ -107,6 +107,9 @@ final class CM_FIDO_Packet_Mail_Settings
                 'retries' => '',
                 'auto_connect' => 1,
                 'reconnect_delay' => 300,
+                'nodes_gap' => 5,
+                'nodes_min_quality' => 85,
+                'nodes_min_lifetime' => 0,
                 'unproto' => '',
                 'bcall' => '',
                 'config_enabled' => 1,
@@ -1016,6 +1019,19 @@ final class CM_FIDO_Packet_Mail_Settings
         $port['netrom_transit'] = self::checkbox_value($port_input['netrom_transit'] ?? null);
         $port['prefer_inp3_routes'] = self::checkbox_value($port_input['prefer_inp3_routes'] ?? null);
         $port['auto_connect'] = self::checkbox_value($port_input['auto_connect'] ?? null);
+        foreach (['nodes_gap' => [1, 60], 'nodes_min_quality' => [85, 255], 'nodes_min_lifetime' => [0, 4499]] as $key => [$min, $max]) {
+            if (!array_key_exists($key, $port_input)) {
+                continue;
+            }
+            $value = self::bounded_integer($port_input[$key], $min, $max);
+            if ($value === null) {
+                add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(
+                    __('Invalid %1$s. Enter %2$d to %3$d. The previous value was kept.', 'anything-goes-bbs'), $key, $min, $max
+                ));
+            } else {
+                $port[$key] = $value;
+            }
+        }
         $reconnect_delay = self::bounded_integer($port_input['reconnect_delay'] ?? null, 10, 86400);
         if ($reconnect_delay === null) {
             add_settings_error(self::OPTION_NAME, 'invalid_reconnect_delay', __('Link retry delay must be between 10 and 86400 seconds; the previous value was kept.', 'anything-goes-bbs'));
@@ -1361,6 +1377,9 @@ final class CM_FIDO_Packet_Mail_Settings
                         <?php self::render_port_text_row('RETRIES', 'retries', $port['retries'], 16, __('Maximum SABM retransmissions in one attempt cycle. Defaults to 5 when blank.', 'anything-goes-bbs')); ?>
                         <?php self::render_checkbox_row('Allow terminal AX/IP restart', 'allow_terminal_restart', $port['allow_terminal_restart'], __('Allow an authorized sysop to use RESTART AXIP. Requires the systemd self-restart settings. Defaults off.', 'anything-goes-bbs'), 'port1'); ?>
                         <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to enabled UDP, Raw IP, and ready TCP MAP peers and reconnect after a link closes.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_port_number_row('NODES fragment interval (seconds)', 'nodes_gap', (int) ($port['nodes_gap'] ?? 5), 1, 60, __('Seconds between fragments for each AX/IP partner with independent pacing enabled. Default 5. Changes apply on worker restart.', 'anything-goes-bbs')); ?>
+                        <?php self::render_port_number_row('NODES minimum advertised quality', 'nodes_min_quality', (int) ($port['nodes_min_quality'] ?? 85), 85, 255, __('Default 85. Higher values restrict outgoing advertisements without changing local routing.', 'anything-goes-bbs')); ?>
+                        <?php self::render_port_number_row('NODES minimum remaining lifetime (seconds)', 'nodes_min_lifetime', (int) ($port['nodes_min_lifetime'] ?? 0), 0, 4499, __('Skip learned routes closer to expiration when preparing the table. Default 0 includes all unexpired routes. Manual routes do not age.', 'anything-goes-bbs')); ?>
                         <?php self::render_port_number_row('Link retry delay (seconds)', 'reconnect_delay', (int) $port['reconnect_delay'], 10, 86400, __('After FRACK retries are exhausted or a link closes, wait this long before starting a new SABM attempt cycle. FRACK sets the interval within a cycle; RETRIES sets its retry count.', 'anything-goes-bbs')); ?>
                         <?php self::render_port_text_row('UNPROTO', 'unproto', $port['unproto'], 64); ?>
                         <?php self::render_port_text_row('BCALL', 'bcall', $port['bcall'], 16); ?>

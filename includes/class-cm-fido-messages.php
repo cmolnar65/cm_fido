@@ -1955,6 +1955,8 @@ final class CM_FIDO_Messages
             __('Last NODES sent (UTC)', 'anything-goes-bbs') => $utc($row['last_sent'] ?? null),
             __('Last complete broadcast (UTC)', 'anything-goes-bbs') => $utc($row['last_complete'] ?? null),
             __('Broadcast progress', 'anything-goes-bbs') => $progress,
+            __('Remaining fragments', 'anything-goes-bbs') => $count('total') ? max(0, $count('total') - $count('sent')) : '—',
+            __('Estimated completion (UTC)', 'anything-goes-bbs') => $utc($row['eta'] ?? null),
             __('Destinations advertised', 'anything-goes-bbs') => $count('destinations'),
             __('Completed broadcasts', 'anything-goes-bbs') => $count('completed'),
             __('Interrupted broadcasts', 'anything-goes-bbs') => $count('interrupted'),
@@ -1962,6 +1964,9 @@ final class CM_FIDO_Messages
             $nextLabel => is_int($next) && $next <= $now ? __('Due', 'anything-goes-bbs') : $utc($next),
         ];
         $summary = $states[$state] . ($count('total') ? ' · ' . $progress : '');
+        if (!empty($row['expiry_warning'])) {
+            $summary .= ' · ' . __('Route expiry risk', 'anything-goes-bbs');
+        }
         $html = '<details class="cm-fido-nodes-tx"><summary>' . esc_html($summary) . '</summary><dl>';
         foreach ($fields as $label => $value) {
             $html .= '<dt>' . esc_html($label) . '</dt><dd>' . esc_html((string) $value) . '</dd>';
@@ -2018,7 +2023,7 @@ final class CM_FIDO_Messages
             default => __('Unavailable', 'anything-goes-bbs'),
         };
         echo '<p><strong>' . esc_html__('Independent NODES pacing', 'anything-goes-bbs') . '</strong> · ' . esc_html($pacing) . '</p>';
-        echo '<p>' . esc_html__('Expand Outbound NODES for local sends since worker startup. Progress and destinations cover the current or most recent broadcast. Completion means all fragments were sent locally. Remote reception is unconfirmed. Scheduled times are the earliest opportunities on the shared port. A dash means no time is available.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Expand Outbound NODES for local sends since worker startup. Progress and destinations cover the current or most recent broadcast. Completion means all fragments were sent locally. Remote reception is unconfirmed. Next times are the earliest opportunities. Estimated completion assumes no further retries or delays. Route expiry risk appears at 60 minutes of a 75-minute local route lifetime. A dash means no time is available.', 'anything-goes-bbs') . '</p>';
 
         echo '<div class="cm-fido-packet-route-table-wrap"><table class="cm-fido-packet-route-table"><thead><tr><th>' . esc_html__('Port', 'anything-goes-bbs') . '</th><th>' . esc_html__('Callsign', 'anything-goes-bbs') . '</th><th>' . esc_html__('Transport', 'anything-goes-bbs') . '</th><th>' . esc_html__('Outbound NODES', 'anything-goes-bbs') . '</th><th>' . esc_html__('Connected-mode session', 'anything-goes-bbs') . '</th><th>' . esc_html__('Recent peer activity', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link type', 'anything-goes-bbs') . '</th><th>' . esc_html__('Session direction', 'anything-goes-bbs') . '</th><th>' . esc_html__('NET/ROM evidence', 'anything-goes-bbs') . '</th><th>' . esc_html__('Quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('Node count', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link frames RX', 'anything-goes-bbs') . '</th><th>' . esc_html__('Frames accepted', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retries', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retry %', 'anything-goes-bbs') . '</th><th>' . esc_html__('MAXFRAME', 'anything-goes-bbs') . '</th><th>' . esc_html__('FRACK', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Queued', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last NODES heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Control TX', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
         if ($maps === []) {

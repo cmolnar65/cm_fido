@@ -31,6 +31,7 @@ final class CM_FIDO_NETROM_Nodes_Stats
             }
             $row['sent'] = $row['destinations'] = 0;
             $row['total'] = $total;
+            $row['started'] = $now;
         }
         if (!$success) {
             ++$row['failed'];
@@ -82,6 +83,17 @@ final class CM_FIDO_NETROM_Nodes_Stats
             } elseif ($peer === $queueHead) {
                 $next = $nextFragment;
             }
+            $row['remaining'] = max(0, $row['total'] - $row['sent']);
+            if (in_array($row['state'], ['sending', 'retry'], true) && $pacer !== null) {
+                $row += $pacer->estimate((string) $peer);
+            }
+            if (isset($row['started'])) {
+                $end = $row['state'] === 'complete' ? $row['last_complete'] : ($row['eta'] ?? time());
+                $row['duration'] = max($row['duration'] ?? 0, $end - $row['started']);
+            }
+            // Warn at 80% of the Port 1 5 x 15 minute route lifetime.
+            $row['expiry_warning'] = in_array($row['state'], ['sending', 'retry', 'complete'], true)
+                && ($row['duration'] ?? 0) >= 3600;
             $row['next'] = $next === null ? null : (int) ceil($next);
             $rows[$peer] = $row;
         }

@@ -283,8 +283,12 @@ final class CM_FIDO_NETROM_Route_Engine
      *
      * @return array<int, string>
      */
-    public function nodesBroadcastPayloads(string $excludePeer = '', int $maxEntries = 11): array
+    public function nodesBroadcastPayloads(string $excludePeer = '', int $maxEntries = 11,
+        int $minQuality = 0, int $minLifetime = 0, ?int $now = null, ?array $configured = null): array
     {
+        $now ??= time();
+        $maxAge = $this->nodesInterval * $this->obsolescence;
+        $floor = max(1, $this->minimumQuality, $minQuality);
         $excludePeer = self::normalizeCall($excludePeer);
         $maxEntries = max(1, min(11, $maxEntries));
         $alias = substr($this->localAlias, 0, 6);
@@ -292,14 +296,23 @@ final class CM_FIDO_NETROM_Route_Engine
         $entries = [];
 
         foreach ($this->routes as $destination => $candidates) {
-            if ($destination === $this->localCall) {
+            if ($destination === $this->localCall || $destination === $excludePeer
+                || !self::advertisableCall((string) $destination)) {
                 continue;
             }
             $bestPeer = '';
             $best = null;
             foreach ($candidates as $peer => $route) {
-                if ($peer === $excludePeer || self::normalizeCall((string) $peer) === ''
-                    || (int) ($route['quality'] ?? 0) < $this->minimumQuality) {
+                // Filter before choosing the best route so an eligible alternate can win.
+                $remaining = $maxAge - ($now - (int) ($route['last_heard'] ?? 0));
+                if ($peer === $excludePeer || isset($this->stopped[$peer])
+                    || ($configured !== null && !isset($configured[$peer]))
+                    || !self::advertisableCall((string) $peer)
+                    || ($route['next_hop'] ?? '') === $this->localCall
+                    || ($excludePeer !== '' && ($route['next_hop'] ?? '') === $excludePeer)
+                    || strcasecmp(trim((string) ($route['alias'] ?? '')), '##TEMP') === 0
+                    || (empty($route['manual']) && ($remaining <= 0 || $remaining < $minLifetime))
+                    || (int) ($route['quality'] ?? 0) < $floor) {
                     continue;
                 }
                 if ($best === null || (int) $route['quality'] > (int) $best['quality']) {
@@ -438,6 +451,12 @@ final class CM_FIDO_NETROM_Route_Engine
             $this->routeRevision++;
         }
         $this->routes[$destination][$peer] = $route;
+    }
+
+    private static function advertisableCall(string $call): bool
+    {
+        return self::normalizeCall($call) !== '' && !preg_match('/^NOCALL(?:-|$)/', $call)
+            && (int) (explode('-', $call, 2)[1] ?? 0) <= 15;
     }
 
     private static function encodeRouteCall(string $callsign): ?string
