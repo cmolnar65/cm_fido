@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/../includes/class-cm-fido-js8-rig-health.php';
 
 /**
  * JS8Modem v1 wire adapter. The existing JS8 port owns all application policy,
@@ -27,6 +28,41 @@ final class CM_FIDO_JS8Modem_API
     private ?int $offset = null;
     private int $lastResponse = 0;
     private int $nextPing = 0;
+    private int $nextHealth = 0;
+    private array $health = [];
+    private ?string $healthId = null;
+
+    public function healthCapable(): bool
+    {
+        return $this->ready() && in_array('RIG.GET_HEALTH', (array) ($this->capabilities['requests'] ?? []), true);
+    }
+
+    public function health(): array { return $this->ready() ? $this->health : []; }
+
+    /** Optional probes never join a control job or its required response set. */
+    public function healthProbe(int $now, bool $refresh = false): string
+    {
+        if (!$this->healthCapable()) return '';
+        if ($this->healthId !== null) {
+            $sent = $this->pending[$this->healthId]['at'] ?? 0;
+            if ($now - $sent < 5) return '';
+            unset($this->pending[$this->healthId]);
+            $this->healthId = null;
+        }
+        if ((!$refresh && $now < $this->nextHealth) || count($this->pending) >= 110) return '';
+        $this->nextHealth = $now + 10;
+        $this->healthId = 'health-' . bin2hex(random_bytes(8));
+        $wire = $this->request('RIG.GET_HEALTH', $this->healthId, []);
+        $this->pending[$this->healthId]['at'] = $now;
+        return $wire;
+    }
+
+    private function resetHealth(): void
+    {
+        $this->healthId = null;
+        $this->health = [];
+        $this->nextHealth = 0;
+    }
 
     public static function token(int $port): string
     {
@@ -112,6 +148,7 @@ final class CM_FIDO_JS8Modem_API
 
     public function begin(string $token, int $now): string
     {
+        $this->resetHealth();
         $this->pending = $this->capabilities = $this->speeds = [];
         $this->grid = ''; $this->offset = null;
         $this->session = bin2hex(random_bytes(12));
@@ -126,6 +163,7 @@ final class CM_FIDO_JS8Modem_API
         // at the modem; keep its ID for an explicit recovery cancellation.
         if ($this->active !== null) { $this->uncertain = $this->active; }
         $this->active = null; $this->stage = '';
+        $this->resetHealth();
         $this->phase = 'disconnected'; $this->pending = []; $this->speeds=[];
     }
 
@@ -229,6 +267,15 @@ final class CM_FIDO_JS8Modem_API
             if (!is_string($id) && !is_int($id)) { return ['',[]]; }
             $id=(string)$id; $pending=$this->pending[$id] ?? null; unset($this->pending[$id]);
             if ($pending === null) { return ['',[]]; }
+            if ($pending['type'] === 'RIG.GET_HEALTH') {
+                if ($id !== $this->healthId) return ['',[]];
+                $this->healthId = null;
+                if ($now - $pending['at'] < 5) {
+                    $this->health = $type === 'RESPONSE'
+                        ? CM_FIDO_JS8_Rig_Health::sample($p, $pending['at'], $this->pttMode()) : [];
+                }
+                return ['',[]];
+            }
             $this->lastResponse=$now;
             if ($id === 'auth') {
                 if ($type !== 'RESPONSE' || ($p['authenticated'] ?? null) !== true) {

@@ -1,6 +1,7 @@
 <?php
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-js8-rig-health.php';
 
 /** Read-only status for the local Fido systemd units and host. */
 final class CM_FIDO_Worker_Status
@@ -15,6 +16,22 @@ final class CM_FIDO_Worker_Status
         'ExecMainStartTimestamp', 'NRestarts', 'Unit', 'InvocationID',
     ];
 
+    private static function renderRigHealth(array $cards, array $snapshot, int $now): void
+    {
+        $rows = [];
+        foreach ($cards as $card) {
+            if (!is_array($card) || ($card['driver'] ?? '') !== 'js8modem' || empty($card['portnum'])) continue;
+            $live = CM_FIDO_KISS_Port_Status::current($card, $snapshot);
+            $state = CM_FIDO_KISS_Port_Status::stateLabel($card, $live);
+            $rows[] = [(string) $card['portnum'], $state, empty($card['enabled']) ? '' :
+                CM_FIDO_JS8_Rig_Health::fromPort($live, $now)];
+        }
+        if (!$rows) return;
+        echo '<h2>' . esc_html__('JS8Modem rig health', 'anything-goes-bbs') . '</h2>';
+        self::table([__('Port', 'anything-goes-bbs'), __('Modem API', 'anything-goes-bbs'),
+            __('Rig diagnostics at page load', 'anything-goes-bbs')], $rows);
+    }
+
     public static function render(): void
     {
         if (!current_user_can('manage_options')) {
@@ -24,6 +41,7 @@ final class CM_FIDO_Worker_Status
         echo '<div class="wrap"><h1>' . esc_html__('Worker Status', 'anything-goes-bbs') . '</h1>';
         CM_FIDO_Worker_Report::renderRestartHelper();
         self::render_host();
+        self::renderRigHealth(CM_FIDO_KISS_Port_Settings::ports(), CM_FIDO_KISS_Port_Settings::liveStatus(), time());
         $status = self::worker_rows();
         if ($status === null) {
             echo '<p>' . esc_html__('Local systemd status is unavailable to WordPress.', 'anything-goes-bbs') . '</p></div>';

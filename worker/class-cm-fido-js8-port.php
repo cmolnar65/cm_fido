@@ -172,6 +172,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 $this->record($this->modemError,(int)$now);
                 $this->disconnect($now); return;
             }
+            $ping .= $this->modem->healthProbe((int) $now);
             if ($ping!=='' && !$this->rawWrite($ping,(int)$now)) { return; }
         }
 
@@ -1621,6 +1622,11 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if ($stage === 'preflight' || ($this->controlJob['command']['action'] ?? '') === 'status') {
             $commands += $this->voxProbe();
         }
+        if ($stage === 'read' && ($this->controlJob['command']['action'] ?? '') === 'status' && $this->modem !== null) {
+            $this->controlJob['healthRequested'] = $now;
+            $probe = $this->modem->healthProbe($now, true);
+            if ($probe !== '' && !$this->rawWrite($probe, $now)) return;
+        }
         $this->controlJob['stage'] = $stage;
         $this->controlJob['deadline'] = $now + 5;
         $this->controlJob['ids'] = $this->controlJob['responses'] = [];
@@ -1888,7 +1894,24 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         $details = [];
         if ($action === 'status') {
-            $details[] = $this->rigDescription($responses['RIG.PTT_STATUS']['params'] ?? []);
+            $rig = $responses['RIG.PTT_STATUS']['params'] ?? [];
+            if ($this->modem?->healthCapable()) {
+                $sample = $this->modem->health();
+                // A missing optional reply must not mask a newer offline or keyed observation.
+                if (!$sample || ($sample['sampled_at'] ?? 0) < ($job['healthRequested'] ?? 0)) {
+                    $details[] = $this->rigDescription($rig);
+                    $details[] = 'Rig health refresh unavailable';
+                } else {
+                    if ($sample['online'] !== ($rig['ONLINE'] ?? null) || $sample['ptt'] !== ($rig['PTT'] ?? null)) {
+                        $sample['ptt_confirmed'] = false;
+                        $details[] = 'Rig readings differ or unconfirmed';
+                    }
+                    $details[] = CM_FIDO_JS8_Rig_Health::describe($sample, $now);
+                }
+            } else {
+                $details[] = $this->rigDescription($rig);
+                if ($this->modem !== null) $details[] = 'RIG.GET_HEALTH not advertised';
+            }
             if (($policyBlock = $this->voxPolicyBlock()) !== '') $details[] = $policyBlock;
             $modem = $responses['STATION.CALLSIGN']['value'] ?? '';
             $config = $responses['STATION.CONFIG']['params'] ?? [];
@@ -1924,6 +1947,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         foreach ($responses as $type=>$response) {
             $params = $response['params'] ?? [];
             unset($params['_ID'], $params['MESSAGE']);
+            if ($action === 'status' && $this->modem?->healthCapable() && in_array($type, ['RIG.FREQ','RIG.PTT_STATUS'], true)) {
+                // The legacy status response cannot distinguish pending release from confirmed off.
+                unset($params['PTT']);
+            }
             if ($type === 'RIG.FREQ' && is_int($params['DIAL'] ?? null) && $params['DIAL'] > 0) {
                 if ($this->dial !== $params['DIAL']) { $this->heartbeatOffsets = []; }
                 $this->dial = $params['DIAL'];
@@ -3092,7 +3119,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             'groups' => $this->subscriptions, 'groups_time' => $this->groupsTime,
             'radio_control' => $this->controlResult, 'radio_hold' => $this->radioHold,
             'radio_hold_reason' => $this->radioHold ? $this->holdDescription() : '', 'tune_until' => $this->tuneUntil,
-        ] + ($this->modem === null ? [] : ['tx_speed'=>$this->modem->transmitSpeed(), 'rx_modes'=>$this->modem->receiveModes()]);
+        ] + ($this->modem === null ? [] : ['tx_speed'=>$this->modem->transmitSpeed(), 'rx_modes'=>$this->modem->receiveModes(),
+            'rig_health_supported'=>$this->modem->healthCapable(), 'rig_health'=>$this->modem->health()]);
     }
 
     private function remoteSnr(array $params, string $value): ?int

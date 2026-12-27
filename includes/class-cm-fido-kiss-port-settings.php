@@ -7,6 +7,7 @@ require_once __DIR__ . '/class-cm-fido-js8-relay.php';
 require_once __DIR__ . '/class-cm-fido-kiss-port-status.php';
 require_once __DIR__ . '/class-cm-fido-rf-beacon.php';
 require_once __DIR__ . '/class-cm-fido-js8-radio-control.php';
+require_once __DIR__ . '/class-cm-fido-js8-rig-health.php';
 require_once __DIR__ . '/class-cm-fido-js8-response-ownership.php';
 require_once __DIR__ . '/class-cm-fido-js8-microblog.php';
 require_once __DIR__ . '/class-cm-fido-js8-group-mail.php';
@@ -1090,7 +1091,9 @@ final class CM_FIDO_KISS_Port_Settings
                 <p><?php echo esc_html($notice['message']); ?></p>
             <?php endif; ?>
             <?php if ($connected): ?>
-                <?php if (!empty($status['rig_status']) && ($status['rig_time'] ?? 0) >= time() - 45): ?>
+                <?php if (($port['driver'] ?? '') === 'js8modem'): ?>
+                    <p><?php echo esc_html(CM_FIDO_JS8_Rig_Health::fromPort($status, time())); ?></p>
+                <?php elseif (!empty($status['rig_status']) && ($status['rig_time'] ?? 0) >= time() - 45): ?>
                     <p><?php echo esc_html($status['rig_status']); ?></p>
                 <?php endif; ?>
                 <p><?php echo esc_html(!empty($status['radio_hold']) ? __('BBS transmit HOLD active', 'anything-goes-bbs') : __('BBS transmit hold off', 'anything-goes-bbs')); ?>
