@@ -391,6 +391,26 @@ For the optional radio activity archive, decode its envelope first as well: `jq 
 
 JS8Call, JS8Net and JS8Modem decoded source calls are recorded per logical port for `MHEARD`, `MHU` and the dated web MHEARD view. Callsigns are unverified observations. Records contain UTC time, source and backend, and follow the shared log-retention policy.
 
+### Rig status and heartbeat retries
+
+Use `RIG STATUS` to request fresh readings. `RX STATUS` and the port card show recent observations. JS8Modem reports the PTT mode and separates Hamlib connectivity from keying. An offline radio shows unknown PTT and the worker clears its cached dial frequency. The monitor reports loss and restoration once per change. Check the modem host's CAT service if decoding continues with an empty queue and an offline rig. A recovered connection alone does not authorize a transmission.
+
+JS8Call reports PTT through its own API. The worker labels rig connectivity unreported when that API supplies no separate online flag. Both drivers check readiness again before sending. The monitor identifies the driver and distinguishes active or unknown PTT, queue depth, pending TX text, TX availability and a missing response.
+
+Automatic heartbeat replies can retry a temporary readiness failure or timeout twice, five seconds apart. Each attempt requests new readings. The normal 20-second reply deadline still applies. An existing direct ACK window can postpone the first attempt. Retries never extend the deadline. A disabled port, changed endpoint, disabled TX or expired reply cannot cause a new submission. Once an API write is attempted the worker never retries that reply, even if the outcome is unknown. The five-minute retry policy applies separately to manual and scheduled heartbeats.
+
+### Optional external VOX
+
+Keep existing Hamlib ports unchanged. For a dedicated external VOX station, first verify the radio's frequency, keying, release and audio path locally. Use a [JS8Modem version supporting external VOX](https://github.com/cmolnar65/JS8Modem/blob/3cf43219798446a41c713390c54fbe70c72e4aa8/docs/API.md#external-vox-status) with `tx_ptt_mode=vox` and `rig_enabled=false`. To authorize only logical port 8, for example, add the following to `wp-config.php` and restart the JS8 worker.
+
+```php
+define('CM_FIDO_JS8MODEM_VOX_PORTS', [8]);
+```
+
+The default permits no VOX ports. An offline Hamlib rig never switches to VOX. The authenticated modem must advertise VOX and `TX.GET_STATUS`, report consistent external VOX settings, confirm an idle engine with no queued or active work, and report fresh audio capture. The worker accepts the correlated TX status only during its receipt second or the following second. Ordinary permissions, station identity, holds, receive protection and cooldowns still apply.
+
+External VOX cannot confirm physical PTT or actual dial frequency. CAT retuning and automatic release of interrupted transmit holds are unavailable. Verify the radio and modem before using `RIG RESUME`. Remove the port from the list before repurposing it and restart the worker.
+
 ### JS8Modem authenticated RF backend
 
 With `DEBUG OFF`, the JS8Modem Console shows complete unverified observations once, identifiable incomplete observations, and heartbeat or CQ frames. Available estimated RF frequency (`freq~`) and decoded audio offset remain visible in Hz; when RF frequency is unavailable, a recent dial value (`dial~`) is shown if available. `DEBUG ON` shows individual frames and modem reasons in `RX OBS`, including `missing_slot` or `integrity_not_available`. `MON` retains the full observations regardless of Console settings. The dial is from a correlated poll at most 45 seconds old; estimated RF is dial plus offset, so both are approximate rather than frame-time measurements. Missing values are omitted. Observations do not establish message integrity or sender identity.

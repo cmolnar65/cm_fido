@@ -84,6 +84,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private ?array $pendingHeartbeat = null;
     private int $nextReply = 0;
     private int $nextSend = 0;
+    private ?bool $rigOnline = null;
+    private bool $rigLost = false;
+    private string $rigStatus = '';
+    private int $rigTime = 0;
     private bool $busy = false;
     private bool $listenOnly = true;
     private bool $mailEnabled = false;
@@ -248,6 +252,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->mailCall = '';
         $this->mailPoll = 0;
         $this->mailPollId = 0;
+        if ($this->rigOnline === true) $this->observeRig([], (int)$now);
+        $this->rigStatus = '';
+        $this->rigTime = 0;
         $this->dialPoll = $this->dialPollId = $this->dialTime = 0;
         $this->dial = $this->offset = null;
         $this->heartbeatOffsets = [];
@@ -881,10 +888,128 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
     }
 
+    private function driverName(): string
+    {
+        return $this->modem === null ? 'JS8Call' : 'JS8Modem';
+    }
+
+    private function voxAllowed(): bool
+    {
+        return defined('CM_FIDO_JS8MODEM_VOX_PORTS') && is_array(CM_FIDO_JS8MODEM_VOX_PORTS)
+            && in_array($this->number, CM_FIDO_JS8MODEM_VOX_PORTS, true);
+    }
+
+    private function voxPolicyBlock(): string
+    {
+        if ($this->modem?->pttMode() !== 'vox') return '';
+        if (!$this->voxAllowed()) return 'external VOX disabled for this port';
+        if (!$this->modem->recoveryCapable()) return 'external VOX requires TX.GET_STATUS';
+        return '';
+    }
+
+    private function voxProbe(): array
+    {
+        return $this->modem?->pttMode() === 'vox' && $this->modem->recoveryCapable()
+            ? ['TX.GET_STATUS'=>'TX.GET_STATUS'] : [];
+    }
+
+    private function rigDescription(array $params): string
+    {
+        $ptt = match ($params['PTT'] ?? null) { true=>'on', false=>'off', default=>'unknown' };
+        if ($this->modem === null) {
+            return 'JS8Call rig connectivity unreported, PTT ' . $ptt;
+        }
+        if ($this->modem->pttMode() === 'vox') {
+            return 'JS8Modem external VOX, CAT unavailable, physical PTT unknown, BBS VOX '
+                . ($this->voxAllowed() ? 'enabled' : 'disabled');
+        }
+        $online = match ($params['ONLINE'] ?? null) { true=>'online', false=>'offline', default=>'unknown' };
+        return 'JS8Modem ' . $this->modem->pttMode() . ' rig ' . $online . ', PTT ' . $ptt;
+    }
+
+    /** Only correlated samples change the displayed state. Never use cached status to authorize a send. */
+    private function observeRig(array $params, int $now): void
+    {
+        $this->rigStatus = $this->rigDescription($params);
+        $this->rigTime = $now;
+        if ($this->modem === null || $this->modem->pttMode() !== 'hamlib') return;
+        $online = $params['ONLINE'] ?? null;
+        if ($online !== true) {
+            $this->dial = null;
+            $this->dialTime = 0;
+            $this->heartbeatOffsets = [];
+        }
+        if ($online !== $this->rigOnline) {
+            if ($online === true) {
+                if ($this->rigOnline === false || $this->rigLost) $this->record('JS8Modem rig connection restored', $now);
+                $this->rigLost = false;
+            } else {
+                $this->record('JS8Modem rig ' . ($online === false ? 'offline' : 'status unknown') . ', transmission inhibited', $now);
+                $this->rigLost = true;
+            }
+            $this->rigOnline = $online;
+        }
+    }
+
+    private function busyReason(array $checks, int $now): string
+    {
+        $rig = $checks['RIG.PTT_STATUS']['params'] ?? [];
+        $depth = $checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? null;
+        $text = $checks['TX.TEXT']['value'] ?? null;
+        $mode = $this->modem?->pttMode();
+        if ($mode === 'vox') {
+            // A failed Hamlib read must never select this path. Require independent, fresh evidence.
+            $tx = $checks['TX.GET_STATUS'] ?? [];
+            if (($block = $this->voxPolicyBlock()) !== '') return $block;
+            if (($rig['EXTERNAL_VOX'] ?? null) !== true || ($checks['STATION.CONFIG']['params']['PTT_MODE'] ?? '') !== 'vox'
+                || ($checks['STATION.CONFIG']['params']['TX_ENABLED'] ?? null) !== true) return 'inconsistent VOX configuration';
+            if (($tx['received_at'] ?? 0) < $now - 1 || ($tx['received_at'] ?? 0) > $now) return 'stale VOX readiness';
+            if (($tx['params']['IDLE'] ?? false) !== true) return 'VOX modem busy or idle unconfirmed';
+            if (($tx['params']['CAPTURE_READY'] ?? false) !== true) return 'VOX capture unavailable';
+        } else {
+            if ($mode === 'unknown') return 'unknown PTT mode';
+            if ($mode === 'hamlib' && ($rig['ONLINE'] ?? null) !== true) {
+                return ($rig['ONLINE'] ?? null) === false ? 'rig offline, PTT unknown' : 'rig connectivity unknown';
+            }
+            if (!is_bool($rig['PTT'] ?? null)) return 'PTT unknown';
+            if ($rig['PTT']) return 'PTT active';
+        }
+        if ($this->busy || $this->modem?->busy()) return 'transmission active or pending';
+        if (!is_int($depth) || $depth < 0) return 'TX queue depth unknown';
+        if ($depth > 0) return 'TX queue busy (depth ' . $depth . ')';
+        if (!is_string($text)) return 'TX text unknown';
+        return $text === '' ? '' : 'TX text pending';
+    }
+
+    /** Only retry before a write, with a new set of request IDs and the original reply deadline. */
+    private function retryReply(array $job, string $reason, int $now): void
+    {
+        $attempt = ($job['retries'] ?? 0) + 1;
+        if ($attempt > 2 || $now + self::HB_RETRY_SECONDS >= $job['expires'] || $this->reply !== null) {
+            $this->record('TX skipped: ' . $reason . ', heartbeat reply retry limit or expiry reached', $now);
+            return;
+        }
+        unset($job['kind']);
+        $job['reason'] = $reason;
+        $job['retries'] = $attempt;
+        $job['retry_at'] = $now + self::HB_RETRY_SECONDS;
+        $this->reply = $job;
+        $this->record('TX skipped: ' . $reason . ', heartbeat reply retry ' . $attempt . '/2 in 5s', $now);
+    }
+
     private function handleRadioEvent(array $message, int $now, bool $relay = false): void
     {
         $type = $message['type'] ?? '';
         $params = is_array($message['params'] ?? null) ? $message['params'] : [];
+        if (in_array($type, ['RIG.FREQ','RIG.PTT_STATUS'], true) && isset($params['_ID'])) {
+            $id = (string)$params['_ID'];
+            if (($type === 'RIG.FREQ' && $this->dialPollId > 0 && $id === (string)$this->dialPollId)
+                || (isset($this->controlJob['ids'][$type]) && $id === (string)$this->controlJob['ids'][$type])
+                || ($this->job !== null && isset($this->preflightIds[$type]) && $id === (string)$this->preflightIds[$type])) {
+                if ($this->modem !== null || $type === 'RIG.PTT_STATUS') $this->observeRig($params, $now);
+            }
+        }
+        if ($type === 'TX.GET_STATUS') $message['received_at'] = $now;
         if ($type === 'MODE.SPEED' && $this->modePollId > 0
             && (string) ($params['_ID'] ?? '') === (string) $this->modePollId) {
             $this->modeSpeed = is_int($params['SPEED'] ?? null) ? $params['SPEED'] : null;
@@ -935,8 +1060,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->controlJob['responses'][$type] = $message;
         }
         if ($type === 'RIG.PTT') {
+            if ($this->modem === null) $this->observeRig($params, $now);
             $this->busy = ($params['PTT'] ?? true) !== false;
-            $this->record($this->busy ? 'TX PTT on' : 'TX PTT off', $now);
+            $this->record(match ($params['PTT'] ?? null) {true=>'TX PTT on', false=>'TX PTT off', default=>'TX PTT unknown'}, $now);
         } elseif ($type === 'TX.START' || $type === 'TX.END') {
             $this->record($type, $now);
         } elseif ($type === 'TX.FRAME' && $this->observedHeartbeat === null) {
@@ -1302,6 +1428,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if (!$this->modem->ready()) {
             return 'automatic recovery checking JS8Modem connection and capabilities';
         }
+        if ($this->modem->pttMode() !== 'hamlib') {
+            return 'physical PTT unavailable, verify the radio before manual resume';
+        }
         if (!$this->modem->recoveryCapable()) {
             return 'automatic recovery unavailable: modem does not advertise TX.GET_STATUS; manual resume required';
         }
@@ -1392,7 +1521,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     {
         if ($this->modem === null || !$this->radioHold
             || !in_array($this->radioHoldReason, ['modem_tx_interrupted','worker_shutdown_tx'], true)
-            || !$endpointMatches || !$this->modem->recoveryCapable() || $this->listenOnly
+            || !$endpointMatches || $this->modem->pttMode() !== 'hamlib' || !$this->modem->recoveryCapable() || $this->listenOnly
             || $this->tuneStopPending || $this->tuneUntil > 0 || $this->controlJob !== null) {
             $this->recovery = []; $this->recoveryNext = 0;
             return;
@@ -1489,6 +1618,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     /** All commands use the same socket and individually correlated response IDs. */
     private function controlRequests(array $commands, string $stage, int $now): void
     {
+        if ($stage === 'preflight' || ($this->controlJob['command']['action'] ?? '') === 'status') {
+            $commands += $this->voxProbe();
+        }
         $this->controlJob['stage'] = $stage;
         $this->controlJob['deadline'] = $now + 5;
         $this->controlJob['ids'] = $this->controlJob['responses'] = [];
@@ -1572,7 +1704,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                     $this->pendingHeartbeat !== null ? gmdate('H:i:s', $this->pendingHeartbeat['expires']) : '-',
                     $this->radioHold ? 'ON (' . $this->holdDescription() . ')' : 'OFF', $this->queueHeld ? 'ON' : 'OFF'), $now);
             } elseif (!is_resource($this->socket)) {
-                $this->controlEvent($request, 'JS8Call disconnected', $now);
+                $this->controlEvent($request, $this->driverName() . ' disconnected', $now);
             } elseif (CM_FIDO_JS8_Radio_Control::urgent($command)) {
                 if ($this->controlJob !== null) {
                     $this->finishControl('Interrupted by sysop stop', $now);
@@ -1633,7 +1765,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         if (count($job['responses']) !== count($job['ids'])) {
             if ($now >= $job['deadline']) {
-                $this->finishControl('Modem response timed out; operation not confirmed or unsupported', $now, true);
+                $this->finishControl($this->driverName() . ' response timed out; operation not confirmed or unsupported', $now, true);
             }
             return $this->controlJob !== null;
         }
@@ -1644,11 +1776,12 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             // Revalidate permissions, endpoint, and settings immediately before a write.
             if (CM_FIDO_JS8_Radio_Control::authorize($job['request'], $this->number ?: (int) $this->port['portnum'], $saved, $now) !== $job['command']) {
                 $this->finishControl('Authorization or settings changed; not sent', $now);
-            } elseif ($this->busy || $this->tuneUntil > 0 || $this->tuneStopPending
-                || ($responses['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
-                || ($responses['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
-                || ($responses['TX.TEXT']['value'] ?? null) !== '') {
-                $this->finishControl('Modem busy or TX text/queue not empty; not sent', $now);
+            } elseif ($this->modem?->pttMode() === 'vox' && $action === 'set_freq' && !isset($args['OFFSET'])) {
+                $this->finishControl('JS8Modem external VOX has no CAT frequency control', $now);
+            } elseif ($this->tuneUntil > 0 || $this->tuneStopPending) {
+                $this->finishControl('Radio tuning active', $now);
+            } elseif (($reason = $this->busyReason($responses, $now)) !== '') {
+                $this->finishControl($this->driverName() . ' ' . $reason . ', command withheld', $now);
             } elseif ($action === 'resume') {
                 if (!$this->saveRadioHold(false, false)) {
                     $this->finishControl('Could not persist release of transmit hold', $now);
@@ -1755,6 +1888,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         $details = [];
         if ($action === 'status') {
+            $details[] = $this->rigDescription($responses['RIG.PTT_STATUS']['params'] ?? []);
+            if (($policyBlock = $this->voxPolicyBlock()) !== '') $details[] = $policyBlock;
             $modem = $responses['STATION.CALLSIGN']['value'] ?? '';
             $config = $responses['STATION.CONFIG']['params'] ?? [];
             $details[] = CM_FIDO_JS8_Response_Ownership::status($saved, $this->localCall,
@@ -1967,6 +2102,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $controlBusy = $this->radioControlTick($now, $saved, $endpointMatches, $radioCommand);
         $this->recoveryTick($now, $saved, $endpointMatches);
         $this->reportRecoveryStatus($now);
+        if (!empty($this->reply['retries']) && $this->reply['expires'] < $now) {
+            $this->record('TX skipped: ' . $this->driverName() . ' heartbeat reply expired', $now);
+        }
         if ($this->listenOnly || empty($saved['js8_auto_reply']) || ($this->reply['expires'] ?? 0) < $now) {
             $this->reply = null;
         }
@@ -1990,7 +2128,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 $this->pendingHeartbeat['expires'] = max($this->pendingHeartbeat['expires'],
                     ($ackDeadline ?? $now) + self::HB_RETRY_WINDOW);
             }
-            if ($this->reply !== null && ($ackDeadline === null || $ackDeadline > $now)) {
+            if ($this->reply !== null && empty($this->reply['retries']) && ($ackDeadline === null || $ackDeadline > $now)) {
                 $this->reply['expires'] = max($this->reply['expires'], ($ackDeadline ?? $now) + 20);
             }
         }
@@ -2008,7 +2146,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if (!is_resource($this->socket)) {
             CM_FIDO_JS8_Queries::observe($this->job ?? [], 'skipped', $now);
             $this->job = $this->reply = null;
-            $this->deferHeartbeat('JS8Call disconnected', $now);
+            $this->deferHeartbeat($this->driverName() . ' disconnected', $now);
             return;
         }
 
@@ -2031,7 +2169,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             if (in_array($this->job['kind'] ?? '', ['manual','scheduled','reply'], true)
                 && ($ackDeadline === null || $ackDeadline > $now)) {
                 if ($this->job['kind'] === 'reply') {
-                    $this->job['expires'] = max($this->job['expires'], ($ackDeadline ?? $now) + 20);
+                    if (empty($this->job['retries'])) $this->job['expires'] = max($this->job['expires'], ($ackDeadline ?? $now) + 20);
                     unset($this->job['kind']);
                     $this->reply ??= $this->job;
                     $this->job = null;
@@ -2052,9 +2190,11 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             } elseif ($now >= $this->deadline) {
                 $missing = array_diff(array_keys($this->preflightIds), array_keys($this->checks));
                 CM_FIDO_JS8_Queries::observe($this->job, 'skipped', $now, 'preflight_timeout');
-                $reason = 'JS8Call readiness check timed out waiting for ' . implode(', ', $missing);
+                $reason = $this->driverName() . ' readiness check timed out waiting for ' . implode(', ', $missing);
                 if (in_array($this->job['kind'], ['manual', 'scheduled'], true)) {
                     $this->deferHeartbeat($reason, $now);
+                } elseif ($this->job['kind'] === 'reply') {
+                    $this->retryReply($this->job, $reason, $now);
                 } else {
                     $this->record('TX skipped: ' . $reason, $now);
                 }
@@ -2078,8 +2218,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             ? CM_FIDO_JS8_Mail::pendingAck($this->number, $this->localCall, $now, $protected ? $peer : '') : 0;
         if ($this->busy || ($this->modem!==null && $this->modem->busy()) || $now < $this->nextSend) {
             if ($heartbeat) {
-                if ($this->busy) {
-                    $this->deferHeartbeat('JS8Call busy (PTT active)', $now);
+                if ($this->busy || $this->modem?->busy()) {
+                    $this->deferHeartbeat($this->modem ? 'JS8Modem transmission active or pending' : 'JS8Call busy (PTT active)', $now);
                 } else {
                     $this->deferHeartbeat('recent TX request (cooldown)', $now, $this->nextSend);
                 }
@@ -2106,7 +2246,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 $candidate = $this->mailQuery !== null ? ['kind'=>'mail-query', 'mail'=>$this->mailQuery]
                     : ($ack ? ['kind'=>'mail-ack', 'id'=>$ack] : $this->pickup);
                 $candidate ??= $this->outboundQuery ?? $readyQuery
-                    ?? ($this->reply !== null && $ackDeadline !== null && $ackDeadline <= $now ? ['kind'=>'reply'] + $this->reply : null);
+                    ?? ($this->reply !== null && ($this->reply['retry_at'] ?? 0) <= $now && $ackDeadline !== null && $ackDeadline <= $now ? ['kind'=>'reply'] + $this->reply : null);
                 if ($candidate !== null) {
                     ++$this->foregroundTurns;
                 } else {
@@ -2141,7 +2281,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->requestId = max($this->requestId, (int) (microtime(true) * 1000));
         $this->deadline = $now + 5;
         $commands = '';
-        $preflight = self::PREFLIGHT;
+        $preflight = self::PREFLIGHT + $this->voxProbe();
         if (!empty($this->job['cross']) || !empty($this->job['automatic']) || $this->job['kind'] === 'relay' || ($this->job['kind'] === 'station-query' && str_starts_with($this->job['command'], '>'))) {
             $preflight['RIG.GET_FREQ'] = 'RIG.FREQ';
         }
@@ -2368,42 +2508,48 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         if ($heartbeat) {
             if (($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false) {
-                $this->cancelHeartbeat('JS8Call native HB or HBACK controls enabled or unknown', $now);
+                $this->cancelHeartbeat($this->driverName() . ' native HB or HBACK controls enabled or unknown', $now);
                 return;
             }
             if (($config['TX_ENABLED'] ?? false) !== true || ($config['CAN_HB'] ?? false) !== true) {
-                $this->cancelHeartbeat('JS8Call TX or heartbeat unavailable', $now);
+                $this->cancelHeartbeat($this->driverName() . (($config['TX_ENABLED'] ?? null) === true
+                    ? ' heartbeat unavailable' : ' TX disabled or unavailable'), $now);
                 return;
             }
             if (!is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)
                 || !is_string($grid) || !preg_match('/\A[A-R]{2}[0-9]{2}/iD', $grid)) {
-                $this->cancelHeartbeat('JS8Call callsign or grid invalid', $now);
-                return;
-            }
-            if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
-                || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
-                || ($this->checks['TX.TEXT']['value'] ?? null) !== '') {
-                $this->deferHeartbeat('JS8Call busy (PTT, queued TX or TX text)', $now);
-                return;
-            }
-            if ($now < $this->nextSend) {
-                $this->deferHeartbeat('recent TX request (cooldown)', $now, $this->nextSend);
+                $this->cancelHeartbeat($this->driverName() . ' callsign or grid invalid', $now);
                 return;
             }
         }
-        if ($this->busy || ($this->checks['RIG.PTT_STATUS']['params']['PTT'] ?? true) !== false
-            || ($this->checks['TX.QUEUE_DEPTH']['params']['DEPTH'] ?? -1) !== 0
-            || ($this->checks['TX.TEXT']['value'] ?? null) !== ''
-            || ($config['TX_ENABLED'] ?? false) !== true || (!$relay && !$isQuery && !$callerQuery && !$autoRepost && !$isPickup && !$mail && ($config['CAN_HB'] ?? false) !== true)
-            || ($config['HB_TIMER_ACTIVE'] ?? true) !== false || ($config['HBACK'] ?? true) !== false
-            || !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call)) {
-            CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'modem_busy_or_tx_unavailable');
-            $reason = match (true) {
-                ($config['HB_TIMER_ACTIVE'] ?? null) !== false => 'native heartbeat timer enabled or unknown',
-                ($config['HBACK'] ?? null) !== false => 'native heartbeat acknowledgments enabled or unknown',
-                default => 'JS8Call busy or TX unavailable',
-            };
-            $this->record('TX skipped: ' . $reason, $now);
+        $reason = match (true) {
+            ($config['HB_TIMER_ACTIVE'] ?? null) !== false => 'native heartbeat timer enabled or unknown',
+            ($config['HBACK'] ?? null) !== false => 'native heartbeat acknowledgments enabled or unknown',
+            ($config['TX_ENABLED'] ?? null) !== true => 'TX disabled or unavailable',
+            ($heartbeat || $job['kind'] === 'reply') && ($config['CAN_HB'] ?? null) !== true => 'heartbeat unavailable',
+            $this->voxPolicyBlock() !== '' => $this->voxPolicyBlock(),
+            !is_string($call) || !preg_match('~\A[A-Z0-9]+(?:/[A-Z0-9]+){0,2}\z~D', $call) => 'invalid station callsign',
+            default => '',
+        };
+        $transient = $reason === '';
+        if ($transient) $reason = $this->busyReason($this->checks, $now);
+        if ($reason !== '') {
+            $description = $this->driverName() . ' ' . $reason;
+            if ($heartbeat && !$transient) {
+                $this->cancelHeartbeat($description, $now);
+            } elseif ($heartbeat) {
+                $this->deferHeartbeat($description, $now);
+            } elseif ($job['kind'] === 'reply' && $transient && !empty($saved['js8_auto_reply'])
+                && $job['call'] !== $call) {
+                $this->retryReply($job, $description, $now);
+            } else {
+                CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'modem_busy_or_tx_unavailable');
+                $this->record('TX skipped: ' . $description, $now);
+            }
+            return;
+        }
+        if ($heartbeat && $now < $this->nextSend) {
+            $this->deferHeartbeat('recent TX request (cooldown)', $now, $this->nextSend);
             return;
         }
         if ($callerQuery && (!empty($job['web_direct']) || !empty($job['direct_request'])) && !CM_FIDO_JS8_Relay_Outbox::update(
@@ -2501,7 +2647,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         } else {
             if (($job['kind'] === 'scheduled' && $this->interval === 0) || !is_string($grid)
                 || !preg_match('/\A[A-R]{2}[0-9]{2}/iD', $grid)) {
-                $this->cancelHeartbeat('requires a JS8Call grid and an enabled schedule', $now);
+                $this->cancelHeartbeat('requires a ' . $this->driverName() . ' grid and an enabled schedule', $now);
                 return;
             }
             $type = 'STATION.SEND_HB';
@@ -2886,7 +3032,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             !is_resource($this->socket) => 'disconnected',
             $this->radioHold => 'radio hold',
             $this->tuneUntil > 0 || $this->tuneStopPending || $this->controlJob !== null => 'radio control',
-            $this->busy => 'PTT active',
+            $this->busy => $this->modem ? 'modem transmitting' : 'PTT active or unknown',
+            $this->rigOnline === false && $this->modem?->pttMode() === 'hamlib' => 'JS8Modem rig offline',
             $this->nextSend > $now => 'cooldown ' . ($this->nextSend - $now) . 's',
             $this->rxProtection->active($now) => 'RX protection (peer exception)',
             $this->job !== null => 'preflight ' . $this->job['kind'],
@@ -2937,6 +3084,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             'beacon_types' => $this->listenOnly || !$this->supportsTransmit() ? [] : ['heartbeat'],
             'connection_state' => is_resource($this->socket) && ($this->modem===null || $this->modem->ready()) ? 'connected' : 'waiting',
             'endpoint_enabled' => $this->endpointEnabled, 'connecting' => $this->connecting !== null,
+            'rig_status'=>$this->rigStatus, 'rig_time'=>$this->rigTime,
             'last_error'=>$this->connectError ?: $this->modemError,
             'last_decode' => $this->lastDecode, 'dial' => $this->dial, 'dial_time' => $this->dialTime,
             'tx_queue' => $this->queueStatus(time()),

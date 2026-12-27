@@ -127,7 +127,9 @@ final class CM_FIDO_JS8_Tx_Queue
                 return ['Worker status unavailable.'];
             }
             if ($line === 'RX STATUS') {
-                return ['Port ' . $port . ' ' . $live['connection_state'] . ' | PTT ' . ($q['ptt'] ? 'ON' : 'OFF')
+                $rig = ($live['rig_time'] ?? 0) >= time() - 45 ? ($live['rig_status'] ?? '') : '';
+                if ($rig === '') $rig = ($live['driver'] ?? '') === 'js8modem' ? 'Rig status stale, PTT unknown' : 'PTT ' . ($q['ptt'] ? 'ON' : 'OFF');
+                return ['Port ' . $port . ' ' . $live['connection_state'] . ' | ' . $rig
                     . ' | last decode ' . ($live['last_decode'] ?? 'none'),
                     'RX protection ' . $q['rx'] . ' | reply peer ' . ($q['peer'] ?: 'none') . ' | buffers ' . count($q['buffers'])];
             }

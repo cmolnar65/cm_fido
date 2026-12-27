@@ -101,7 +101,7 @@ check($get('job') === null, 'cooldown prevents premature preflight');
 $tick($now + 315);
 $readiness($now + 316, ['TX.QUEUE_DEPTH'=>['params'=>['DEPTH'=>1]]]);
 $tick($now + 316);
-check($requests() === 0 && str_contains($log(), 'queued TX or TX text'), 'preflight queue busy retains due heartbeat');
+check($requests() === 0 && str_contains($log(), 'JS8Call TX queue busy (depth 1)'), 'preflight queue busy retains due heartbeat');
 $tick($now + 321);
 $readiness($now + 322);
 $tick($now + 322);

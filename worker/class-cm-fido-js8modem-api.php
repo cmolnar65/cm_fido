@@ -55,6 +55,23 @@ final class CM_FIDO_JS8Modem_API
 
     public function ready(): bool { return $this->phase === 'ready'; }
     public function txAvailable(): bool { return $this->ready() && ($this->capabilities['transmission'] ?? false) === true; }
+    public function pttMode(): string
+    {
+        // Older API v1 servers predate VOX and only support Hamlib.
+        $mode = array_key_exists('tx_ptt_mode', $this->capabilities) ? $this->capabilities['tx_ptt_mode'] : 'hamlib';
+        return in_array($mode, ['hamlib','vox'], true) ? $mode : 'unknown';
+    }
+
+    private static function voxIdle(array $p): bool
+    {
+        return ($p['tx_ptt_mode'] ?? null) === 'vox' && ($p['idle'] ?? null) === true
+            && ($p['state'] ?? null) === 'idle' && ($p['engine_running'] ?? null) === true
+            && ($p['tx_enabled'] ?? null) === true && ($p['stopping'] ?? null) === false
+            && ($p['core_transmitting'] ?? null) === false && ($p['queued_request_ids'] ?? null) === []
+            && array_key_exists('active',$p) && $p['active'] === null
+            && array_key_exists('physical_ptt',$p) && $p['physical_ptt'] === null;
+    }
+
     public function recoveryCapable(): bool
     {
         return $this->ready() && in_array('TX.GET_STATUS', (array) ($this->capabilities['requests'] ?? []), true);
@@ -151,6 +168,9 @@ final class CM_FIDO_JS8Modem_API
                 case 'STATION.GET_CONFIG': case 'TX.GET_QUEUE_DEPTH': case 'TX.GET_TEXT':
                 case 'STATION.GET_INFO': case 'STATION.GET_STATUS': case 'STATION.VERSION':
                     $target = 'MODEM.GET_STATUS'; break;
+                case 'TX.GET_STATUS':
+                    if ($this->pttMode() !== 'vox' || !$this->recoveryCapable()) return '';
+                    break;
                 case 'RIG.GET_PTT': case 'RIG.GET_FREQ':
                     $target = 'RIG.GET_STATUS'; break;
                 case 'RIG.SET_FREQ':
@@ -311,26 +331,40 @@ final class CM_FIDO_JS8Modem_API
                 $params['ERROR']='JS8Modem request refused';
                 return ['', $response === '' ? [] : [self::event($response,'',$params)]];
             }
-            if ($pending['type'] === 'MODEM.GET_STATUS') {
+            if ($pending['type'] === 'TX.GET_STATUS') {
+                // Supply readiness only to the matching request. Do not expose request IDs or workload details.
+                $params['IDLE'] = self::voxIdle($p);
+                $params['CAPTURE_READY'] = ($p['capture_ready'] ?? null) === true;
+            } elseif ($pending['type'] === 'MODEM.GET_STATUS') {
                 if (!$this->allReceiveModes($p['mode_speeds'] ?? null)) {
                     $this->speeds=[]; $this->phase='receive modes unavailable'; return ['',[]];
                 }
                 if (is_numeric($p['tx_audio_frequency_hz'] ?? null)) { $this->offset=(int)$p['tx_audio_frequency_hz']; }
-                $enabled=$this->txAvailable() && ($p['tx_enabled'] ?? false) === true
-                    && ($p['engine_running'] ?? false) === true && ($p['audio_enabled'] ?? false) === true
-                    && ($p['rig_enabled'] ?? false) === true;
+                $mode=$this->pttMode();
+                $consistent=($mode==='hamlib' && ($p['rig_enabled'] ?? null)===true
+                        && (!array_key_exists('tx_ptt_mode',$p) || $p['tx_ptt_mode']==='hamlib'))
+                    || ($mode==='vox' && ($p['tx_ptt_mode'] ?? null)==='vox' && ($p['rig_enabled'] ?? null)===false);
+                $enabled=$consistent && $this->txAvailable() && ($p['tx_enabled'] ?? false) === true
+                    && ($p['engine_running'] ?? false) === true && ($p['audio_enabled'] ?? false) === true;
                 $depth=is_int($p['tx_queued'] ?? null) ? $p['tx_queued'] : -1;
                 if ($this->busy()) { $depth=max(1,$depth); }
                 if ($legacy === 'STATION.GET_CONFIG') {
                     // These are adapter facts: this API has no native automatic service.
-                    $params += ['TX_ENABLED'=>$enabled,'CAN_HB'=>$enabled,'AUTO_REPLY'=>false,'HB_TIMER_ACTIVE'=>false,'HBACK'=>false];
+                    $params += ['PTT_MODE'=>$mode,'TX_ENABLED'=>$enabled,'CAN_HB'=>$enabled,'AUTO_REPLY'=>false,'HB_TIMER_ACTIVE'=>false,'HBACK'=>false];
                 } elseif ($legacy === 'TX.GET_QUEUE_DEPTH') { $params['DEPTH']=$depth; }
                 elseif ($legacy === 'TX.GET_TEXT') { $value=$depth===0 ? '' : 'busy or unknown'; }
                 elseif ($legacy === 'STATION.VERSION') { $params['API_VERSION']=1; }
             } elseif ($pending['type'] === 'RIG.GET_STATUS') {
-                $online=($p['online'] ?? false) === true;
-                $params += ['PTT'=>!$online || ($p['ptt'] ?? true) !== false];
-                if ($online && is_int($p['rx_frequency_hz'] ?? null)) { $params['DIAL']=$p['rx_frequency_hz']; }
+                $online=is_bool($p['online'] ?? null) ? $p['online'] : null;
+                $mode=$this->pttMode();
+                $params['PTT_MODE']=$mode;
+                $params['ONLINE']=$online;
+                $params['PTT']=$online === true && is_bool($p['ptt'] ?? null) ? $p['ptt'] : null;
+                if ($mode==='vox') {
+                    $params['EXTERNAL_VOX']=$online===false && array_key_exists('ptt',$p) && $p['ptt']===null
+                        && ($p['ptt_source'] ?? null)==='unavailable';
+                }
+                if ($mode==='hamlib' && $online===true && is_int($p['rx_frequency_hz'] ?? null)) { $params['DIAL']=$p['rx_frequency_hz']; }
                 $params['OFFSET']=$this->offset;
             } elseif ($legacy === 'STATION.GET_CALLSIGN') { $value=is_string($p['callsign'] ?? null) ? $p['callsign'] : ''; }
             elseif ($legacy === 'STATION.GET_GRID') { $value=$this->grid=is_string($p['grid'] ?? null) ? $p['grid'] : ''; }

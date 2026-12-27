@@ -1090,6 +1090,9 @@ final class CM_FIDO_KISS_Port_Settings
                 <p><?php echo esc_html($notice['message']); ?></p>
             <?php endif; ?>
             <?php if ($connected): ?>
+                <?php if (!empty($status['rig_status']) && ($status['rig_time'] ?? 0) >= time() - 45): ?>
+                    <p><?php echo esc_html($status['rig_status']); ?></p>
+                <?php endif; ?>
                 <p><?php echo esc_html(!empty($status['radio_hold']) ? __('BBS transmit HOLD active', 'anything-goes-bbs') : __('BBS transmit hold off', 'anything-goes-bbs')); ?>
                 <?php if (!empty($status['radio_hold']) && is_string($status['radio_hold_reason'] ?? null) && $status['radio_hold_reason'] !== ''): ?>
                     <?php echo esc_html(' — ' . $status['radio_hold_reason']); ?>
@@ -1097,7 +1100,7 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php if (is_int($status['dial'] ?? null) && ($status['dial_time'] ?? 0) >= time() - 45): ?>
                         — <?php echo esc_html(CM_FIDO_JS8_Received::band($status['dial']) . ' ' . sprintf('%.6f MHz', $status['dial'] / 1000000)); ?>
                     <?php endif; ?></p>
-            <?php else: ?><p><?php esc_html_e('JS8Call connection unavailable.', 'anything-goes-bbs'); ?></p><?php endif; ?>
+            <?php else: ?><p><?php echo esc_html(($port['driver'] ?? '') === 'js8modem' ? 'JS8Modem connection unavailable.' : 'JS8Call connection unavailable.'); ?></p><?php endif; ?>
             <?php if (is_array($result) && !empty($result['message'])): ?>
                 <p><strong><?php echo esc_html($result['line'] . ' — ' . gmdate('H:i:s', (int) $result['time']) . ' UTC'); ?></strong></p>
                 <p><?php echo esc_html($result['message']); ?></p>
