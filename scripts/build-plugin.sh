@@ -12,14 +12,15 @@ usage() {
 }
 
 channel=development
+if ! command -v git >/dev/null 2>&1 ||
+    ! commit="$(git -C "${PROJECT_ROOT}" rev-parse --verify HEAD 2>/dev/null)"; then
+    printf 'Error: a Git checkout with a commit is required.\n' >&2
+    exit 1
+fi
+revision="${commit:0:12}"
+changes="$(git -C "${PROJECT_ROOT}" status --porcelain --untracked-files=all --ignore-submodules=none)"
 case "$#" in
     0)
-        if ! command -v git >/dev/null 2>&1 ||
-            ! revision="$(git -C "${PROJECT_ROOT}" rev-parse --short=12 --verify HEAD 2>/dev/null)"; then
-            printf 'Error: a Git checkout with a commit is required for a commit-named build. Use -release MAJOR.MINOR.PATCH for a release archive.\n' >&2
-            exit 1
-        fi
-        changes="$(git -C "${PROJECT_ROOT}" status --porcelain --untracked-files=normal -- . ':(exclude)dist')"
         if [[ -n "${changes}" ]]; then
             revision+="-dirty"
         fi
@@ -37,6 +38,10 @@ case "$#" in
             [[ ! "$2" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             usage >&2
             exit 2
+        fi
+        if [[ -n "${changes}" ]]; then
+            printf 'Error: release builds require a clean Git working tree.\n' >&2
+            exit 1
         fi
         revision="$2"
         channel=release
@@ -67,13 +72,19 @@ STAGING_DIR="$(mktemp -d "${TMPDIR:-/tmp}/anything-goes-bbs-build.XXXXXX")"
 trap 'rm -rf -- "${STAGING_DIR}"' EXIT
 PACKAGE_DIR="${STAGING_DIR}/${PLUGIN_SLUG}"
 mkdir -p -- "${PACKAGE_DIR}"
+SOURCE_ROOT="${PROJECT_ROOT}"
+if [[ "$channel" == release ]]; then
+    SOURCE_ROOT="${STAGING_DIR}/source"
+    mkdir -p -- "$SOURCE_ROOT"
+    git -C "$PROJECT_ROOT" archive --format=tar "$commit" | tar -x -C "$SOURCE_ROOT"
+fi
 
 # Copy only known runtime directories and release documentation. This keeps
 # developer scripts, test scripts, generated images, Git metadata, and dist
 # artifacts out of the release archive by construction. The development-only
 # BPQ configuration reference under docs/reference and the handoff/checklist
 # under docs/development are intentionally excluded.
-cp -- "${PROJECT_ROOT}/anything-goes-bbs.php" "${PACKAGE_DIR}/anything-goes-bbs.php"
+cp -- "${SOURCE_ROOT}/anything-goes-bbs.php" "${PACKAGE_DIR}/anything-goes-bbs.php"
 
 copy_runtime_tree() {
     local source_dir="$1"
@@ -103,18 +114,23 @@ copy_runtime_tree() {
     done < <(find "${source_dir}" -type f -print0)
 }
 
-copy_runtime_tree "${PROJECT_ROOT}/includes" "${PACKAGE_DIR}/includes" 'php'
-copy_runtime_tree "${PROJECT_ROOT}/assets" "${PACKAGE_DIR}/assets" 'php|css|js|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|eot'
-cp -- "${PROJECT_ROOT}/assets/leaflet/LICENSE.txt" "${PACKAGE_DIR}/assets/leaflet/LICENSE.txt"
-copy_runtime_tree "${PROJECT_ROOT}/languages" "${PACKAGE_DIR}/languages" 'mo|po|json'
-copy_runtime_tree "${PROJECT_ROOT}/worker" "${PACKAGE_DIR}/worker" 'php|service|timer|path'
-copy_runtime_tree "${PROJECT_ROOT}/doors" "${PACKAGE_DIR}/doors" 'php'
+copy_runtime_tree "${SOURCE_ROOT}/includes" "${PACKAGE_DIR}/includes" 'php'
+copy_runtime_tree "${SOURCE_ROOT}/assets" "${PACKAGE_DIR}/assets" 'php|css|js|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|eot'
+cp -- "${SOURCE_ROOT}/assets/leaflet/LICENSE.txt" "${PACKAGE_DIR}/assets/leaflet/LICENSE.txt"
+copy_runtime_tree "${SOURCE_ROOT}/languages" "${PACKAGE_DIR}/languages" 'mo|po|json'
+copy_runtime_tree "${SOURCE_ROOT}/worker" "${PACKAGE_DIR}/worker" 'php|service|timer|path'
+copy_runtime_tree "${SOURCE_ROOT}/doors" "${PACKAGE_DIR}/doors" 'php'
 
 for file in README.md readme.txt LICENSE license.txt COPYING; do
-    if [[ -f "${PROJECT_ROOT}/${file}" ]]; then
-        cp -- "${PROJECT_ROOT}/${file}" "${PACKAGE_DIR}/${file}"
+    if [[ -f "${SOURCE_ROOT}/${file}" ]]; then
+        cp -- "${SOURCE_ROOT}/${file}" "${PACKAGE_DIR}/${file}"
     fi
 done
+
+# Development documentation is source-only; keep packaged links pinned to its source revision.
+if [[ -f "$PACKAGE_DIR/README.md" ]]; then
+    sed -i "s|](docs/|](https://github.com/cmolnar65/cm_fido/blob/${commit}/docs/|g" "$PACKAGE_DIR/README.md"
+fi
 
 # Validate literal declarations without loading WordPress or executing plugin PHP.
 if [[ "$channel" == release ]]; then
@@ -131,19 +147,16 @@ fi
 
 # Include the printable JS8 console reference, not the development documents.
 mkdir -p -- "${PACKAGE_DIR}/docs"
-cp -- "${PROJECT_ROOT}/docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx" "${PACKAGE_DIR}/docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx"
+cp -- "${SOURCE_ROOT}/docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx" "${PACKAGE_DIR}/docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx"
 
 # Identify the exact package even when two installations use the same version label.
-build_revision=unknown
-if command -v git >/dev/null 2>&1; then
-    build_revision=$(git -C "${PROJECT_ROOT}" rev-parse --short=12 --verify HEAD 2>/dev/null || printf unknown)
-    if [[ "$build_revision" != unknown ]] && [[ -n "$(git -C "${PROJECT_ROOT}" status --porcelain --untracked-files=normal -- . ':(exclude)dist')" ]]; then
-        build_revision+="-dirty"
-    fi
+build_revision="${commit:0:12}"
+if [[ "$channel" == development && -n "$changes" ]]; then
+    build_revision+="-dirty"
 fi
 build_hash=$(cd -- "$PACKAGE_DIR" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
 # Both systemd watchers use this host-installed helper. Ship its checksum only.
-helper_hash=$(sha256sum < "$SCRIPT_DIR/fido-worker-update-restart.sh")
+helper_hash=$(sha256sum < "$SOURCE_ROOT/scripts/fido-worker-update-restart.sh")
 printf '{"channel":"%s","revision":"%s","id":"%s","restart_helper_sha256":"%s"}\n' \
     "$channel" "$build_revision" "${build_hash%% *}" "${helper_hash%% *}" > "$PACKAGE_DIR/build-info.json"
 
