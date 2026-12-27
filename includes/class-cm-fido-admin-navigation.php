@@ -378,6 +378,7 @@ final class CM_FIDO_Admin_Navigation
             $services = CM_FIDO_Worker_Status::service_states() ?? [];
             set_transient('cm_fido_admin_services',$services,60);
         }
+        self::stationHealth($services);
         if (isset(self::$pages['cm-fido-packet-ports'])) self::forwarding();
         echo '<h2>Workers</h2><p>Service status refreshes every minute. Open Worker Status for current details.</p>';
         if (!$services) echo '<p>Service status unavailable on this host.</p>';
@@ -393,6 +394,25 @@ final class CM_FIDO_Admin_Navigation
             .' · '.self::link(admin_url('admin.php?page=cm-fido-radio-archive'),'Radio log').'</p>';
         if (isset(self::$pages['cm-fido-packet-ports'])) self::ports();
         else echo '<p>Packet Mail is off. '.self::link(self::url('station'),'Configure services').'</p>';
+    }
+
+    private static function stationHealth(array $services): void
+    {
+        require_once __DIR__.'/class-cm-fido-station-health.php';
+        $summary = CM_FIDO_Station_Health::assess($services ?: null, CM_FIDO_KISS_Port_Settings::ports(),
+            CM_FIDO_KISS_Port_Settings::liveStatus(), (array)get_option('cm_fido_packet_forwarding_status',[]),
+            CM_FIDO_Station_Health::queueTotals(), time());
+        $targets = [
+            'worker-status'=>'cm-fido-worker-status', 'ports'=>'cm-fido-admin-ports',
+            'fbb-recovery'=>'cm-fido-fbb-recovery', 'mail'=>'cm-fido-admin-mail',
+        ];
+        echo '<section aria-labelledby="bbs-station-health"><h2 id="bbs-station-health">Station health · '
+            .esc_html(ucfirst($summary['overall'])).'</h2><p>Live snapshots and current queue totals; unknown means a source could not be verified.</p><ul>';
+        foreach ($summary['items'] as [$label, $state, $detail, $target]) {
+            echo '<li><strong>'.self::link(admin_url('admin.php?page='.$targets[$target]), $label).'</strong> · '
+                .esc_html(ucfirst($state)).' · '.esc_html($detail).'</li>';
+        }
+        echo '</ul></section>';
     }
 
     /** The worker owns these counters. A spool file is not necessarily an error. */

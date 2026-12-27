@@ -7,6 +7,7 @@ $_SERVER['REQUEST_METHOD']='GET';
 $_SERVER['REQUEST_URI']='/wp-admin/admin.php';
 require getenv('CM_FIDO_TEST_WP_ROOT').'/wp-load.php';
 require_once ABSPATH.'wp-admin/includes/admin.php';
+require_once dirname(__DIR__).'/includes/class-cm-fido-station-health.php';
 
 function nav_assert(bool $pass,string $label): void
 {
@@ -17,6 +18,16 @@ function nav_assert(bool $pass,string $label): void
 $admin=(int)(get_users(['role'=>'administrator','number'=>1,'fields'=>'ID'])[0]??0);
 wp_set_current_user($admin);
 nav_assert(current_user_can('manage_options'),'Disposable administrator');
+$health=CM_FIDO_Station_Health::assess(['cm-fido-mail.service'=>['active','running']],[],[],
+    ['published_at'=>time()],['pending'=>2,'failed'=>0,'unknown'=>false],time());
+nav_assert($health['overall']==='unknown' && $health['items'][3][2]==='2 pending; 0 failed', 'Station health distinguishes unknown ports from queue depth');
+$health=CM_FIDO_Station_Health::assess(['cm-fido-mail.service'=>['failed','failed']],[],[],
+    ['published_at'=>time()-90],['pending'=>2,'failed'=>1,'unknown'=>false],time());
+nav_assert($health['overall']==='degraded' && $health['items'][0][1]==='degraded'
+    && $health['items'][2][1]==='unknown','Station health reports failures and stale transport separately');
+$health=CM_FIDO_Station_Health::assess(['cm-fido-mail.service'=>['inactive','dead']],[],[],
+    ['published_at'=>time()],['pending'=>0,'failed'=>0,'unknown'=>false],time());
+nav_assert($health['items'][0][1]==='unknown', 'Inactive service is not reported healthy');
 $pagenow = 'admin.php';
 $parent=CM_FIDO_Settings::PAGE_SLUG;
 $enabled = true;
@@ -70,6 +81,7 @@ foreach ([true,false] as $enabled) {
         nav_assert(str_contains($html,'Help for ') && str_contains($html,'Search all help'),'Inline help '.$plugin_page);
         nav_assert(str_contains($html,'<h1>') && str_contains($html,'bbs-find') && !$wpdb->last_error,'Render '.$plugin_page);
         if ($plugin_page==='cm-fido-admin-dashboard') {
+            nav_assert(str_contains($html,'Station health') && str_contains($html,'Delivery queues'), 'Dashboard station health links');
             nav_assert(str_contains($html,'1472 files in total') && str_contains($html,'Blocked sends · 3')
                 && str_contains($html,'fbb_peer=K1ABC-15') && str_contains($html,'No enabled MAP'),'Live worker summary and peer link');
             $stamp=time()-90;
