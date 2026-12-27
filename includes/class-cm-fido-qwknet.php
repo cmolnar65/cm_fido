@@ -72,6 +72,43 @@ final class CM_FIDO_QWKNet
         return str_starts_with($key, 'serve-') ? self::server_configuration(substr($key, 6)) : self::configuration($key);
     }
 
+    public static function mailboxItems(int $user,bool $sent,bool $review): Generator
+    {
+        foreach (self::peers() as $peer) {
+            try { $config=self::peer_config($peer); } catch (RuntimeException $e) { continue; }
+            if (!$review && CM_FIDO_QWKNet_Exchange::alias($config,$user)==='') continue;
+            $state=CM_FIDO_QWKNet_Exchange::state($peer);
+            if ($sent) $state['sent']=(array)get_option('cm_fido_qnet_sent_'.strtolower($peer).'_'.$user,[]);
+            foreach ($sent?['out','sent']:['in'] as $folder) {
+                foreach ($state[$folder]??[] as $id=>$item) {
+                    if ($item['type']!=='mail' || $item['owner']!==$user) continue;
+                    yield ['key'=>($sent?'sq':'iq').substr(hash('sha256',$peer.':'.$id),0,24),
+                        'mode'=>'QWKnet','route'=>$peer,'port'=>0,'subject'=>$item['subject'],'body'=>$item['body'],
+                        'peer'=>$item[$sent?'recipient':'sender'],'stamp'=>$item['date']??'','seen'=>$sent,
+                        'status'=>['in'=>'received','out'=>'queued','sent'=>'accepted'][$folder]];
+                }
+            }
+        }
+    }
+
+    public static function mailboxSend(int $user,string $address,string $subject,string $body): bool
+    {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'QWKnet')) return false;
+        [$key,$to]=array_pad(explode('/',$address,2),2,'');
+        if (!in_array($key,self::peers(),true) || strlen($subject)>128 || strlen($body)>60000
+            || !preg_match('/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,24}(?:@[A-Z0-9]{1,8})?$/iD',$to)) return false;
+        $config=self::peer_config($key);
+        $alias=CM_FIDO_QWKNet_Exchange::alias($config,$user);
+        if ($alias==='' || (!empty($config['server']) && str_contains($to,'@'))) return false;
+        $lock=self::lock($key);
+        try {
+            CM_FIDO_QWKNet_Exchange::queue($key,['type'=>'mail','owner'=>$user,'sender'=>$alias,'recipient'=>$to,
+                'subject'=>sanitize_text_field($subject),'body'=>sanitize_textarea_field($body),'date'=>gmdate('Y-m-d H:i:s'),
+                'msgid'=>'<'.bin2hex(random_bytes(16)).'@'.strtolower($config['node']).'>']);
+        } finally { self::unlock($lock); }
+        return true;
+    }
+
     private static function field(string $name): string
     {
         // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- exchange_action verifies the nonce first. Each field is validated by its consumer, including raw Synchronet voting records.
@@ -97,6 +134,7 @@ final class CM_FIDO_QWKNet
                 $lock = self::lock($key);
                 $op = self::field('qnet_action');
                 if ($op === 'mail' && $alias !== '') {
+                    if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'QWKnet')) throw new RuntimeException('QWKnet sending disabled.');
                     $to = trim(self::field('recipient')); $subject = sanitize_text_field(self::field('subject'));
                     $body = sanitize_textarea_field(self::field('body'));
                     if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,24}(?:@[A-Z0-9]{1,8})?$/iD', $to)
@@ -190,6 +228,7 @@ final class CM_FIDO_QWKNet
             foreach ($state['in'] as $id => $item) {
                 if ($item['type'] === 'receipt') { continue; }
                 if ($item['type'] === 'mail') {
+                    if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',$user,'QWKnet')) continue;
                     if ($alias === '' || $item['owner'] !== $user) { continue; }
                     echo '<h3>' . esc_html($item['subject']) . '</h3><p>From: ' . esc_html($item['sender']) . '</p><pre style="white-space:pre-wrap">' . esc_html($item['body']) . '</pre>';
                 } elseif (!$admin) { continue; }

@@ -118,6 +118,9 @@ function cm_fido_isp_collect(array $config): string
             )) !== $user) {
                 throw new RuntimeException('Could not confirm the ISP receipt.');
             }
+            if ($files && class_exists('CM_FIDO_Mail_Policy') && !empty(CM_FIDO_Mail_Policy::settings()['scan'])) {
+                wp_schedule_single_event(time()+5,'cm_fido_mail_scan',[$bid,$user]);
+            }
             ++$imported;
             if ($delete && $pop->delete($number)) {
                 ++$removed;
@@ -227,7 +230,7 @@ function cm_fido_isp_send(array $config): string
             continue;
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
-        if ($wpdb->update($table, ['state' => 'sent', 'body' => '', 'attachments' => null], $where) !== 1) {
+        if ($wpdb->update($table, ['state' => 'sent', 'attachments' => null], $where) !== 1) {
             throw new RuntimeException('Provider accepted mail but the delivery status could not be saved.');
         }
         fprintf(STDOUT, '%s', "Provider SMTP accepted queue ID={$row->id}\n");

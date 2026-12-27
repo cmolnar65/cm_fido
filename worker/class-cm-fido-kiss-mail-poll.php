@@ -63,7 +63,7 @@ class CM_FIDO_RF_FBB
             }
         }
         $sendText = [$link, 'sendApplication'];
-        $this->receiver = new CM_FIDO_AX25_FBB_Receiver($local, $spool, $sendText, $this->log, $transport . '-pickup:');
+        $this->receiver = new CM_FIDO_AX25_FBB_Receiver($local, $spool, $sendText, $this->log, $transport . '-pickup:', mailPort:$port);
         if ($environment && $transport === 'kiss') $this->frames->startup($this->receiver);
         $this->forwarder = new CM_FIDO_AX25_FBB_Forwarder(explode('-', $bbs ?: $local, 2)[0], $sendText, $this->log,
             $environment ? null : [$this->receiver, 'beginFbbConversation'],
@@ -265,7 +265,7 @@ class CM_FIDO_RF_FBB
             if (!$this->child) {
                 $this->childPeer = $peer;
                 $this->child = new CM_FIDO_AXIP_Application($this->environment,
-                    ['role'=>'kiss-receiver','spool'=>$this->spool,'peer'=>$peer,'local'=>$this->local]);
+                    ['role'=>'kiss-receiver','port'=>$this->port,'spool'=>$this->spool,'peer'=>$peer,'local'=>$this->local]);
             }
             if ($peer !== $this->childPeer) throw new RuntimeException('RF ownership mismatch');
             $this->child->submit(['op'=>'input','data'=>base64_encode($bytes),'mode'=>$mode,'id'=>$id],$id);

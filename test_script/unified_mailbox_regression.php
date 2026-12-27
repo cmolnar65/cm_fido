@@ -1,0 +1,163 @@
+<?php
+declare(strict_types=1);
+// Disposable WordPress only. Connection-local tables isolate mailbox fixtures.
+if (PHP_SAPI !== 'cli' || !getenv('CM_FIDO_TEST_WP_ROOT')) exit(2);
+require getenv('CM_FIDO_TEST_WP_ROOT') . '/wp-load.php';
+
+function mailbox_check(bool $ok, string $label): void
+{
+    global $wpdb;
+    if (!$ok || $wpdb->last_error !== '') throw new RuntimeException('FAIL: ' . $label . ' ' . $wpdb->last_error);
+    echo "PASS: $label\n";
+}
+global $wpdb;
+CM_FIDO_ISP_Mail::install();
+CM_FIDO_Winlink::install();
+$user = (int) (get_users(['role'=>'administrator','fields'=>'ID','number'=>1])[0] ?? 0);
+mailbox_check($user > 0, 'disposable administrator');
+$prefix = $wpdb->prefix . 'cm_fido_';
+$packet = $prefix . 'packet_';
+$messages = CM_FIDO_Packet_Bulletins::deferred_table();
+$netmail = $prefix . 'netmail';
+foreach ([$packet.'users', $packet.'callsigns', $messages, $netmail, $prefix."outbox", $packet."outgoing_messages", $prefix."aprs_messages", $prefix."isp_outbox", $prefix."winlink_outbox", $prefix."winlink_messages", $wpdb->usermeta] as $table) {
+    $schema = $wpdb->get_row($wpdb->prepare('SHOW CREATE TABLE %i', $table), ARRAY_N);
+    mailbox_check($schema && str_starts_with($schema[1], 'CREATE TABLE ') && false !== $wpdb->query('CREATE TEMPORARY TABLE ' . substr($schema[1], strlen('CREATE TABLE '))), 'temporary '.$table);
+}
+mailbox_check(false !== $wpdb->insert($wpdb->usermeta, [
+    'user_id' => $user,
+    'meta_key' => $wpdb->prefix . 'capabilities',
+    'meta_value' => serialize(['subscriber' => true]),
+]), 'temporary subscriber permissions');
+$now = gmdate('Y-m-d H:i:s');
+$wpdb->insert($packet.'users',['user_id'=>$user,'callsign'=>'K1ABC','permit_email'=>1,'approval_status'=>'approved','updated_at'=>$now]);
+$wpdb->insert($packet.'callsigns',['user_id'=>$user,'callsign'=>'K1ABC','callsign_key'=>'K1ABC','claim_status'=>'active','created_at'=>$now]);
+mailbox_check((bool)CM_FIDO_Packet_Users::terminal_profile($user), 'approved test mailbox');
+$id = random_int(100000000, 900000000);
+foreach ([$user,$user+1] as $offset=>$owner) {
+    $wpdb->insert($messages,['id'=>$id+$offset,'bid_key'=>'TEST'.$offset,'message_type'=>'P','raw_headers'=>'',
+        'raw_message'=>'test','received_at'=>$now,'recipient_user_id'=>$owner,'recipient_status'=>'approved']);
+    $wpdb->insert($netmail,['id'=>$id+$offset,'recipient_user_id'=>$owner,'body'=>'test','received_at'=>$now,
+        'dedupe_key'=>hash('sha256',(string)$owner),'packet_sha256'=>hash('sha256','packet')]);
+}
+$owner = ['user_id'=>$user,'packet_id'=>0];
+wp_cache_delete($user,'user_meta');
+$policy=[];
+add_filter('pre_option_cm_fido_mail_policy',static function () use (&$policy) { return $policy; });
+$box=new CM_FIDO_Mailbox($user);
+$keys=array_column($box->listing(),'key');
+mailbox_check(in_array('ip'.$id,$keys,true) && in_array('if'.$id,$keys,true),'Packet and FTN with overlapping IDs');
+foreach (['ip','if'] as $source) {
+    try {
+        $box->open($source.($id+1));
+        throw new LogicException('foreign mail visible');
+    } catch (RuntimeException $e) { mailbox_check(true,'foreign ID refused '.$source); }
+}
+mailbox_check($box->open('if'.$id,true)['body']==='test' && $box->open('if'.$id)['seen'],'FTN read state');
+mailbox_check($box->open('ip'.$id,true)['body']==='test' && $box->open('ip'.$id)['seen'],'Packet read state');
+$box->trash('ip'.$id,false);
+mailbox_check(!$box->listing(false,1,'Packet') && $box->listing(false,1,'Packet','',false,true)[0]['key']==='ip'.$id,'trash');
+$box->trash('ip'.$id,true);
+mailbox_check($box->open('ip'.$id)['seen'],'restore preserves read state');
+foreach ([$user,$user+1] as $offset=>$ownerId) {
+    $wpdb->insert($prefix.'aprs_messages',['id'=>$id+$offset,'message_key'=>hash('sha256',(string)$ownerId),
+        'kind'=>'outbound','owner_id'=>$ownerId,'source_call'=>'K1ABC','target_call'=>'K1DEF','body'=>'test','port'=>7,'created_at'=>time()]);
+}
+mailbox_check(array_column($box->listing(true,1,'APRS'),'key')===['sa'.$id],'APRS Sent isolation');
+mailbox_check(str_contains(CM_FIDO_Mailbox_UI::terminal($user,0,'SENT'),'sa'.$id),'terminal sent listing');
+$wpdb->update($messages,['source_bbs'=>'ISP','bid_key'=>'ISP-'.str_repeat('a',60),'raw_message'=>"\r\n\r\nHELLO",
+    'from_field'=>'someone@example.com','subject'=>'Meeting'],['id'=>$id]);
+$r=$box->open('ip'.$id);
+mailbox_check($r['mode']==='Internet' && $box->listing(false,1,'Internet','Meet')[0]['key']==='ip'.$id,'Internet origin and search');
+mailbox_check(!in_array('JS8',$box->modes($r,'reply',7),true),'default denies cross-mode');
+$policy=['users'=>[$user],'ports'=>[7],'until'=>time()+600];
+$box=new CM_FIDO_Mailbox($user);
+foreach (['reply','forward'] as $action) {
+    mailbox_check(in_array('JS8',$box->modes($r,$action,7),true) && !in_array('JS8',$box->modes($r,$action,8),true),'emergency scope '.$action);
+}
+$pickup=static fn(int $port)=>CM_FIDO_Mailbox_UI::terminal($user,0,'READ ip'.$id,true,$port);
+mailbox_check(str_contains($pickup(7),'Repeat radio pickup disabled'),'packet terminal repeat pickup permission');
+$policy['rules']['user:'.$user]['read_pickup']=true;
+mailbox_check(str_contains($pickup(7),'HELLO') && !str_contains($pickup(8),'HELLO'),'terminal emergency applies only on incoming port');
+$policy['until']=time()-1;
+mailbox_check(!CM_FIDO_Mail_Policy::allows('internet_rf',$user,'JS8',7),'emergency expires');
+$policy['rules']['port:7']['internet_rf']=false;
+$policy['until']=time()+600;
+mailbox_check(!CM_FIDO_Mail_Policy::allows('internet_rf',$user,'JS8',7),'port deny wins');
+$policy=[];
+CM_FIDO_JS8_Mail::terminalPreference($user,'ALL');
+$get=static fn()=>CM_FIDO_JS8_Mail::query(['kind'=>'get','from'=>'K1ABC','id'=>$id],time(),7);
+mailbox_check($get()==='K1ABC NO','Internet disabled for RF');
+$policy['rules']['user:'.$user]['internet_rf']=true;
+mailbox_check($get()==='K1ABC NO','read pickup disabled');
+$policy['rules']['user:'.$user]['read_pickup']=true;
+mailbox_check(str_contains($get(),'MSG HELLO'),'authorized Internet retrieval over RF');
+add_filter('pre_option_cm_fido_settings',static fn()=>['enable_packet_mail'=>1]);
+add_filter('pre_option_cm_fido_isp_settings',static fn()=>['enabled'=>1,'smtp'=>['enabled'=>1],'send_calls'=>['K1ABC']]);
+add_filter('pre_option_cm_fido_isp_version',static fn()=>'2');
+$box=new CM_FIDO_Mailbox($user);
+mailbox_check(str_contains($box->send('ip'.$id,'reply','','',0,'Reply sent'),'Queued'),'default Internet reply goes to the ISP queue');
+$sent=$box->listing(true,1,'Internet');
+mailbox_check(count($sent)===1 && $sent[0]['peer']==='someone@example.com' && $box->open($sent[0]['key'])['body']==='Reply sent','sent copy and original destination');
+$denied=CM_FIDO_Mailbox_UI::terminal($user,0,'forward if'.$id.'|Internet||other@example.com|');
+mailbox_check(str_contains($denied,'not authorized') && count($box->listing(true,1,'Internet'))===1,'unauthorized terminal override has no side effect');
+$policy['rules']['user:'.$user]['switch_forward']=true;
+$queued=CM_FIDO_Mailbox_UI::terminal($user,0,'forward if'.$id.'|Internet||other@example.com|See below');
+mailbox_check(str_contains($queued,'Queued'),'authorized terminal mode change');
+$sent=(new CM_FIDO_Mailbox($user))->listing(true,1,'Internet','other@example.com');
+mailbox_check($box->open($sent[0]['key'])['body']==="See below\ntest",'forward retains text');
+$policy['rules']['user:'.$user]['switch_reply']=true;
+$wpdb->update($messages,['source_bbs'=>'K1DEF','source_map_peer'=>'K1XYZ','bid_key'=>'PKT-1','from_field'=>'K1DEF','mail_port'=>3],['id'=>$id]);
+$box=new CM_FIDO_Mailbox($user);
+mailbox_check(str_contains(CM_FIDO_Mailbox_UI::terminal($user,0,'READ ip'.$id),'Packet #3'),'packet port visible');
+try {
+    $box->send('ip'.$id,'reply','','',0,'Test');
+    throw new LogicException('Missing partner should fail');
+} catch (RuntimeException $e) {
+    mailbox_check(str_contains($e->getMessage(),'matching partner'), 'no silent packet port fallback');
+}
+add_filter('pre_option_cm_fido_winlink',static fn()=>['outbound'=>1]);
+add_filter('pre_option_cm_fido_winlink_schema',static fn()=>'3');
+$schema=$wpdb->get_row("SHOW CREATE TABLE {$prefix}winlink_accounts",ARRAY_N);
+mailbox_check(false!==$wpdb->query('CREATE TEMPORARY TABLE '.substr($schema[1],strlen('CREATE TABLE '))),'temporary Winlink accounts');
+$wpdb->insert($prefix.'winlink_accounts',['owner_key'=>'wp:'.$user.':K1ABC','enabled'=>1,'ssids'=>'','secret'=>'']);
+mailbox_check(CM_FIDO_Winlink::mailboxSend($user,'K1DEF','Test','Winlink body'),'Winlink owner submission');
+$sent=$box->listing(true,1,'Winlink');
+mailbox_check(count($sent)===1 && trim($box->open($sent[0]['key'])['body'])==='Winlink body','Winlink sent envelope');
+$policy['rules']['user:'.$user]['receive']=false;
+$box=new CM_FIDO_Mailbox($user);
+mailbox_check(!$box->listing(),'receive override hides Inbox');
+$policy=[];
+$wpdb->update($messages,['js8_port'=>7,'from_field'=>'K1DEF'],['id'=>$id]);
+$box=new CM_FIDO_Mailbox($user);
+mailbox_check($box->open('ip'.$id)['mode']==='JS8','JS8 mode selection');
+$policy['rules']['user:'.$user]['reply']=false;
+try {
+    $box->send('ip'.$id,'reply','','',0,'hello');
+    throw new LogicException('policy change ignored');
+} catch (RuntimeException $e) {
+    mailbox_check(str_contains($e->getMessage(),'not authorized'),'policy rechecked before submission');
+}
+try {
+    new CM_FIDO_Mailbox($user,0,$user);
+    throw new LogicException('ordinary user acquired review');
+} catch (RuntimeException $e) {
+    mailbox_check(true,'review refuses non-administrator');
+}
+$policy=[];
+wp_set_current_user($user);
+add_filter('user_has_cap',static fn($caps)=>['manage_options'=>true]+$caps);
+$review=new CM_FIDO_Mailbox($user,0,$user);
+delete_user_meta($user,'_cm_fido_personal_read_'.$id);
+$review->open('ip'.$id,true);
+mailbox_check(!get_user_meta($user,'_cm_fido_personal_read_'.$id,true),'administrator review does not mark read');
+try {
+    $review->trash('ip'.$id,false);
+    throw new LogicException('review enabled trash');
+} catch (RuntimeException $e) {
+    mailbox_check(true,'administrator review cannot trash mail');
+}
+$policy=['retention'=>2];
+$box=new CM_FIDO_Mailbox($user);
+$box->trash('ip'.$id,false);
+update_user_meta($user,'_cm_fido_personal_trashed_'.$id,time()-3*DAY_IN_SECONDS);
+mailbox_check(!$box->listing(false,1,'JS8','',false,true) && $review->open('ip'.$id)['mode']==='JS8','expired trash leaves the source record available for oversight');

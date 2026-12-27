@@ -296,7 +296,8 @@ final class CM_FIDO_VARA_Port
                 $this->peer = $match[1];
                 $this->pending = false;
                 $this->phase = 'inbound';
-                $this->session = new CM_FIDO_Packet_Terminal_Session($this->station, false, $this->peer, true);
+                $this->session = new CM_FIDO_Packet_Terminal_Session(
+                    ['mail_access_port' => (int)$this->port['portnum']] + $this->station, false, $this->peer, true);
             } else {
                 $this->abort($now);
             }

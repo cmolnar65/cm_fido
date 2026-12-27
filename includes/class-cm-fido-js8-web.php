@@ -76,6 +76,7 @@ final class CM_FIDO_JS8_Web
 
     public static function personal(int $user, string $to, string $route, string $body, bool $pickup, array $fields)
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'JS8',(int)($fields['js8_port']??0))) return new WP_Error('mail_policy','JS8 sending disabled.');
         $sender = CM_FIDO_Packet_Users::approved_sender_for_user($user);
         $mode = $fields['js8_delivery'] ?? '';
         if (empty($sender['profile']->permit_email) || $sender['callsign'] !== CM_FIDO_JS8_Queries::operator($user, 0)

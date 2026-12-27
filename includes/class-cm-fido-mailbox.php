@@ -1,0 +1,335 @@
+<?php
+declare(strict_types=1);
+defined('ABSPATH') || exit;
+
+/** Shared reader. Source IDs are locators only. Every operation resolves the owner again. */
+final class CM_FIDO_Mailbox
+{
+    public const PAGE = 20;
+    private int $caller;
+    private array $settings;
+    private bool $review;
+
+    public function __construct(private int $user, int $packet = 0, int $reviewer = 0, private string $guest = '', private bool $radio = false, private int $accessPort = 0)
+    {
+        if ($user && PHP_SAPI==='cli') wp_cache_delete($user,'user_meta');
+        $this->review = $reviewer > 0;
+        if ($this->review && ($reviewer !== get_current_user_id() || !user_can($reviewer,'manage_options'))) {
+            throw new RuntimeException('Access denied.');
+        }
+        if ($guest!=='') {
+            if (!$this->review || !preg_match('/^[A-Z0-9\/-]{1,16}$/D',$guest)) throw new RuntimeException('Invalid guest.');
+            $this->caller=0;
+        } elseif ($user > 0) {
+            if (!get_userdata($user) || (!$this->review && !user_can($user,'read'))) throw new RuntimeException('Account unavailable.');
+            $this->caller = (int)(CM_FIDO_Terminal_Callers::forWordPress($user)->id ?? 0);
+        } else {
+            $identity = $packet > 0 ? CM_FIDO_BPQ_Import::identity_by_id($packet) : null;
+            if (!$identity || $identity->wordpress_user_id || (!$this->review && !CM_FIDO_Messages::mailbox_owner(0,$packet,true))) {
+                throw new RuntimeException('Login required.');
+            }
+            $this->caller = $packet;
+        }
+        $this->settings = CM_FIDO_Mail_Policy::settings();
+    }
+
+    private function allowed(string $action, string $mode, int $port=0): bool
+    {
+        return CM_FIDO_Mail_Policy::allows($action,$this->user,$mode,$port,$this->settings);
+    }
+
+    /** Projections and predicates are fixed by this class. Read large payloads only on open. */
+    private function sources(bool $sent): array
+    {
+        global $wpdb;
+        $u = $this->user;
+        $base = $wpdb->prefix.'cm_fido_';
+        $sources = [];
+        if ($this->guest!=='') {
+            return $sent ? [] : ['g'=>[CM_FIDO_Packet_Bulletins::deferred_table(),
+                $wpdb->prepare("message_type='G' AND recipient_callsign=%s AND js8_guest_until>=%s",$this->guest,gmdate('Y-m-d H:i:s')),
+                "'JS8',from_field,subject,received_at,state,js8_port,'',0",'raw_message']];
+        }
+        $owner = CM_FIDO_Messages::mailbox_owner($u,$u?0:$this->caller,true);
+        if ($owner) {
+            $where = CM_FIDO_Messages::mailbox_predicate($sent,$owner);
+            $sources['f'] = $sent
+                ? [$base.'outbox',$where,"'FTN',to_name,subject,created_at,status,0,recipient_address,1",'body']
+                : [$base.'netmail',$where,"'FTN',from_name,subject,received_at,'received',0,origin_address,terminal_read",'body'];
+        }
+        if ($this->caller && ($this->review || CM_FIDO_Terminal_Callers::active(CM_FIDO_BPQ_Import::identity_by_id($this->caller)))) {
+            $sources['l'] = [CM_FIDO_Terminal_Callers::mailTable(),
+                $wpdb->prepare('caller_id=%d AND from_sysop=%d',$this->caller,(int)!$sent),
+                "'Local','SYSOP',subject,created_at,'local',0,'',0 AS seen",'body'];
+        }
+        if (!$u) {
+            if ($this->review && get_option('cm_fido_winlink_schema')==='3') {
+                $where=$wpdb->prepare('owner_key LIKE %s','bpq:'.$this->caller.':%');
+                $sources['w']=$sent
+                    ? [$base.'winlink_outbox',$where,"'Winlink','Winlink' AS target,subject,created_at,state,0,mid,1",'compressed_payload,envelope_size']
+                    : [$base.'winlink_messages',$where,"'Winlink',sender,subject,received_at,'received',0,mid,0 AS seen",'envelope'];
+            }
+            return $sources;
+        }
+        if ($this->review || CM_FIDO_Packet_Users::terminal_profile($u)) {
+            $mailPort = CM_FIDO_Packet_Bulletins::mailboxPortColumn() ? 'mail_port' : '0';
+            $sources['p'] = $sent
+                ? [CM_FIDO_Packet_Bulletins::outgoing_table(),$wpdb->prepare("message_type='P' AND from_user_id=%d",$u),
+                   "IF(LEFT(bid_key,4)='JS8-','JS8','Packet'),to_callsign,subject,created_at,state,$mailPort,route_target,1",'raw_message']
+                : [CM_FIDO_Packet_Bulletins::deferred_table(),$wpdb->prepare("message_type='P' AND recipient_user_id=%d AND recipient_status='approved'",$u),
+                   "CASE WHEN js8_port>0 THEN 'JS8' WHEN source_bbs='ISP' AND LEFT(bid_key,4)='ISP-' THEN 'Internet' ELSE 'Packet' END,from_field,subject,received_at,state,IF(js8_port>0,js8_port,$mailPort),source_map_peer,0",'raw_message,bid_key'];
+        }
+        if ($sent && in_array(get_option('cm_fido_isp_version'),['1','2'],true)) {
+            $sources['i'] = [CM_FIDO_ISP_Mail::table(),$wpdb->prepare('user_id=%d',$u),
+                "'Internet',recipient,subject,created_at,state,0,'',1",'body'];
+        }
+        if ($this->review || CM_FIDO_APRS_Messages::identity($u) !== '') {
+            $sources['a'] = [CM_FIDO_APRS_Messages::table(),$wpdb->prepare('owner_id=%d AND kind=%s',$u,$sent?'outbound':'inbound'),
+                "'APRS',".($sent?'target_call':'source_call').",'APRS message',created_at,state,port,'',0",'body'];
+        }
+        $call = strtoupper((string)(CM_FIDO_Packet_Users::terminal_profile($u)->callsign ?? ''));
+        if (get_option('cm_fido_winlink_schema')==='3' && ($call || $this->review)) {
+            $where = $this->review ? $wpdb->prepare('owner_key LIKE %s','wp:'.$u.':%') : $wpdb->prepare('owner_key=%s','wp:'.$u.':'.$call);
+            $sources['w'] = $sent
+                ? [$base.'winlink_outbox',$where,"'Winlink','Winlink' AS target,subject,created_at,state,0,mid,1",'compressed_payload,envelope_size']
+                : [$base.'winlink_messages',$where,"'Winlink',sender,subject,received_at,'received',0,mid,0 AS seen",'envelope'];
+        }
+        return $sources;
+    }
+
+    private function rows(bool $sent, string $key, string $mode, string $search, bool $oldest, int $limit, bool $trash): array
+    {
+        global $wpdb;
+        $out = [];
+        $direction = $sent?'s':'i';
+        if ($sent && !$key && !$trash && $this->user && (!$mode || $mode==='JS8')
+            && (!$this->radio || $this->allowed('pickup','JS8',$this->accessPort))) {
+            foreach (CM_FIDO_JS8_Relay_Outbox::mailboxPending($this->user) as $item) {
+                if ($search==='' || stripos($item['peer'].' '.$item['subject'],$search)!==false) $out[]=$item;
+            }
+        }
+        foreach ($this->sources($sent) as $source=>[$table,$where,$fields,$body]) {
+            $prefix = $direction.$source;
+            if ($key !== '' && !str_starts_with($key,$prefix)) continue;
+            $fixed=['a'=>'APRS','w'=>'Winlink','l'=>'Local','f'=>'FTN','i'=>'Internet','g'=>'JS8'];
+            if ($mode!=='' && isset($fixed[$source]) && $fixed[$source]!==$mode) continue;
+            $cols = explode('|','mode|peer|subject|stamp|status|port|route|seen');
+            $payload = $key === '' ? '' : ','.$body;
+            if ($key !== '') {
+                if (!ctype_digit(substr($key,2))) continue;
+                $where .= $wpdb->prepare(' AND id=%d',(int)substr($key,2));
+            }
+            $order = $oldest?'ASC':'DESC';
+            $offset = $found = 0;
+            do {
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only internal projection, owner predicate and fixed sort direction.
+                $sql = "SELECT id,$fields$payload FROM %i WHERE $where ORDER BY 5 $order,id $order LIMIT %d OFFSET %d";
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Owner and delivery state must reflect live queues.
+                $records = $wpdb->get_results($wpdb->prepare($sql,$table,$key?1:64,$offset),ARRAY_N);
+                if ($wpdb->last_error!=='') throw new RuntimeException('Cannot read mailbox storage.');
+                foreach ($records as $record) {
+                    $id = (int)$record[0];
+                    $r = array_combine($cols,array_slice($record,1,8));
+                    $r['key'] = $prefix.$id;
+                    if ($key && $key !== $r['key']) continue;
+                    if (is_numeric($r['stamp'])) $r['stamp'] = gmdate('Y-m-d H:i:s',(int)$r['stamp']);
+                    if (!$this->visible($r,$sent,$mode,$search,$trash)) continue;
+                    if ($key) {
+                        $r['body'] = match($source) {
+                            'p','g'=>CM_FIDO_Packet_Users::personal_message_body((string)$record[9]),
+                            'w'=>self::winlinkBody($record,$r,$sent),
+                            default=>(string)$record[9],
+                        };
+                    }
+                    if ($key && $source==='p' && !$sent && $r['mode']==='Internet') {
+                        $r['scan'] = get_user_meta($this->user,'_cm_fido_scan_'.$record[10],true);
+                    }
+                    $out[] = $r;
+                    ++$found;
+                }
+                $offset += 64;
+            } while (!$key && count($records)===64 && $found<$limit);
+        }
+        if ($this->user && (!$key || str_starts_with($key,$direction.'q')) && (!$mode || $mode==='QWKnet')) {
+            foreach (CM_FIDO_QWKNet::mailboxItems($this->user,$sent,$this->review) as $r) {
+                if ((!$key || $r['key']===$key) && $this->visible($r,$sent,$mode,$search,$trash)) $out[]=$r;
+            }
+        }
+        usort($out,static fn($a,$b)=>($oldest?1:-1)*([$a['stamp'],$a['key']]<=>[$b['stamp'],$b['key']]));
+        return $out;
+    }
+
+    private static function winlinkBody(array $row,array &$r,bool $sent): string
+    {
+        require_once dirname(__DIR__).'/worker/class-cm-fido-winlink-b2.php';
+        try {
+            $raw = $sent ? (new CM_FIDO_FBB_Decoder())->decode($row[9],true,true,(int)$row[10]) : $row[9];
+            $parsed = CM_FIDO_Winlink_B2::envelope($raw,$r['route']);
+            if ($sent && preg_match('/^To: (.+)$/mi',$raw,$m)) $r['peer']=trim($m[1]);
+            return $parsed['body'];
+        } catch (Throwable $e) {
+            throw new RuntimeException('Cannot decode Winlink message.');
+        }
+    }
+
+    private function flag(string $key,string $flag): string
+    {
+        return str_starts_with($key,'ip') ? '_cm_fido_personal_'.$flag.'_'.substr($key,2) : '_cm_fido_box_'.$flag.'_'.$key;
+    }
+
+    private function visible(array &$r,bool $sent,string $mode,string $search,bool $trash): bool
+    {
+        if ($mode && $mode!==$r['mode']) return false;
+        if ($search!=='' && stripos($r['peer'].' '.$r['subject'],$search)===false) return false;
+        if (!$sent && !$this->review && !$this->allowed('receive',$r['mode'],(int)$r['port'])) return false;
+        if ($this->radio && !$this->review && (!$this->allowed('pickup',$r['mode'],$this->accessPort)
+            || ($r['mode']==='Internet' && !$this->allowed('internet_rf','Packet',$this->accessPort)))) return false;
+        $key=$r['key'];
+        $deleted = $this->user ? get_user_meta($this->user,$this->flag($key,'deleted'),true) : '';
+        if (!$this->review && ((bool)$deleted!==$trash || ($deleted && $this->expired($key)))) return false;
+        $r['seen'] = $sent || $r['seen'] || ($this->user && get_user_meta($this->user,$this->flag($key,'read'),true));
+        return true;
+    }
+
+    private function expired(string $key): bool
+    {
+        $days = (int)($this->settings['retention']??0);
+        $time = (int)get_user_meta($this->user,$this->flag($key,'trashed'),true);
+        return $days && $time && $time+$days*DAY_IN_SECONDS<=time();
+    }
+
+    public function listing(bool $sent=false,int $page=1,string $mode='',string $search='',bool $oldest=false,bool $trash=false): array
+    {
+        $page = min(10000,max(1,$page));
+        return array_slice($this->rows($sent,'',$mode,$search,$oldest,$page*self::PAGE+1,$trash),($page-1)*self::PAGE,self::PAGE+1);
+    }
+
+    public function open(string $key,bool $mark=false,bool $trash=false): array
+    {
+        if (!preg_match('/^[is][pfialwqg][a-z0-9]+$/D',$key)) throw new RuntimeException('Invalid mail ID.');
+        $sent = $key[0]==='s';
+        $row = $this->rows($sent,$key,'','',false,1,$trash)[0]??null;
+        if (!$row) throw new RuntimeException('Message unavailable.');
+        if ($mark && !$this->review && !$sent && !$trash) {
+            if ($this->radio && $row['seen'] && !$this->allowed('read_pickup',$row['mode'],$this->accessPort)) {
+                throw new RuntimeException('Repeat radio pickup disabled.');
+            }
+            if ($key[1]==='f') CM_FIDO_Messages::terminal_reader_message(['user_id'=>$this->user,'packet_id'=>$this->user?0:$this->caller],(int)substr($key,2));
+            elseif ($this->user) update_user_meta($this->user,$this->flag($key,'read'),1);
+        }
+        if ($mark) {
+            CM_FIDO_Mail_Policy::audit($this->review?'review':'read',$this->user,$key,$this->review);
+            if ($this->review && $this->user && !empty($this->settings['notify'])) {
+                wp_mail(get_userdata($this->user)->user_email,'Mailbox review','A station administrator reviewed message '.$key.'.');
+            }
+        }
+        return $row;
+    }
+
+    public function trash(string $key,bool $restore): void
+    {
+        if ($this->review || !$this->user) throw new RuntimeException('Read-only mailbox.');
+        $this->open($key,false,$restore);
+        foreach (['deleted'=>1,'trashed'=>time()] as $flag=>$value) {
+            $name=$this->flag($key,$flag);
+            if ($restore) delete_user_meta($this->user,$name);
+            else update_user_meta($this->user,$name,$value);
+        }
+        CM_FIDO_Mail_Policy::audit($restore?'restore':'trash',$this->user,$key);
+    }
+
+    public static function destination(array $row): string
+    {
+        return match ($row['mode']) {
+            'Packet'=>$row['peer'].(!empty($row['port']) && $row['route']!==''?'@'.$row['route']:''),
+            'FTN'=>$row['peer'].'@'.$row['route'],
+            'QWKnet'=>$row['route'].'/'.$row['peer'],
+            'Winlink'=>preg_replace('/^SMTP:/i','',$row['peer']),
+            default=>$row['peer'],
+        };
+    }
+
+    public function modes(array $row,string $action,int $port): array
+    {
+        if ($this->review || !in_array($action,['reply','forward'],true)) return [];
+        $origin = $row['mode'];
+        if (!$this->allowed($action,$origin,(int)$row['port'])) return [];
+        if ($action==='reply' && $row['key'][0]==='s') return [];
+        if (!CM_FIDO_Terminal_Callers::verified($this->user,$this->caller)) {
+            return $origin==='Local' && $this->caller && $this->allowed('send','Local') ? ['Local'] : [];
+        }
+        $result = [];
+        foreach (CM_FIDO_Mail_Policy::MODES as $mode) {
+            if (!$this->user && !in_array($mode,['Local','FTN'],true)) continue;
+            if ($mode==='Local' && !$this->caller) continue;
+            if ($mode==='Packet' && $origin!=='Packet' && !$port) continue;
+            $outPort = in_array($mode,['Packet','APRS','JS8'],true)?$port:0;
+            if (!$this->allowed('send',$mode,$outPort)) continue;
+            if ($mode!==$origin && !$this->allowed('switch_'.$action,$mode,$outPort)) continue;
+            if ($origin==='Internet' && in_array($mode,CM_FIDO_Mail_Policy::RF,true)
+                && !$this->allowed('internet_rf',$mode,$outPort)) continue;
+            $result[]=$mode;
+        }
+        return $result;
+    }
+
+    public function send(string $key,string $action,string $mode,string $to,int $port,string $text): string
+    {
+        $this->settings=CM_FIDO_Mail_Policy::settings();
+        $r = $this->open($key);
+        $mode = $mode ?: $r['mode'];
+        if (!$port && $mode===$r['mode']) $port=(int)$r['port'];
+        if (!in_array($mode,$this->modes($r,$action,$port),true)) throw new RuntimeException('Delivery not authorized.');
+        if ($mode===$r['mode'] && (int)$r['port']!==0 && (int)$r['port']!==$port
+            && !$this->allowed('switch_'.$action,$mode,$port)) throw new RuntimeException('Port change not authorized.');
+        $to = trim($to);
+        if ($to==='' && $action==='reply' && $mode===$r['mode']) $to=self::destination($r);
+        if ($to==='' || preg_match('/[\x00-\x1f\x7f]/',$to)) throw new RuntimeException('Enter a destination for the selected mode.');
+        $subject = ($action==='reply'?'Re: ':'Fwd: ').$r['subject'];
+        $body = trim($text);
+        if ($action==='forward') {
+            $body=trim($body."\n".$r['body']);
+            if (in_array($mode,['JS8','APRS'],true)) $body=preg_replace('/[\r\n]+/',' ',$body);
+        }
+        if ($body==='' || strlen($body)>65536 || str_contains($body,"\0")) throw new RuntimeException('Check message length.');
+        $user=$this->user;
+        switch ($mode) {
+            case 'Packet':
+                if (!preg_match('/^([A-Z0-9]{1,10})(?:@([A-Z0-9.#-]{1,128}))?$/iD',$to,$parts)
+                    || strtoupper($parts[2]??'')==='JS8') throw new RuntimeException('Use CALL or CALL@BBS.');
+                $result=CM_FIDO_Packet_Users::submit_personal($user,$parts[1],$parts[2]??'',$subject,$body,false,[],true,$port);
+                break;
+            case 'Internet':
+                if (!CM_FIDO_ISP_Mail::address($to)) throw new RuntimeException('Use an Internet email address.');
+                $result=CM_FIDO_Packet_Users::submit_personal($user,'SMTP:'.$to,'',$subject,$body);
+                break;
+            case 'JS8':
+                $result=CM_FIDO_JS8_Web::personal($user,$to,'',$body,false,['js8_port'=>$port,'js8_delivery'=>'direct']);
+                break;
+            case 'APRS':
+                $result=CM_FIDO_APRS::enabled() && CM_FIDO_APRS_Messages::queue($user,$to,$body,$port);
+                break;
+            case 'FTN':
+                $owner=CM_FIDO_Messages::mailbox_owner($user,$user?0:$this->caller);
+                if (!$owner || !preg_match('/^([^@]+)@([^@]+)$/D',$to,$m)) throw new RuntimeException('Use Name@zone:net/node.');
+                $reply=$action==='reply' && str_starts_with($key,'if') ? CM_FIDO_Messages::terminal_message($owner,(int)substr($key,2)) : null;
+                $result=CM_FIDO_Messages::queue_netmail($owner,['recipient'=>$m[1],'address'=>$m[2],'subject'=>$subject,'body'=>$body],false,$reply);
+                break;
+            case 'Winlink':
+                $result=CM_FIDO_Winlink::mailboxSend($user,$to,$subject,$body);
+                break;
+            case 'QWKnet':
+                $result=CM_FIDO_QWKNet::mailboxSend($user,$to,$subject,$body);
+                break;
+            case 'Local':
+                if (strtoupper($to)!=='SYSOP') throw new RuntimeException('Local mail goes to SYSOP.');
+                $result=CM_FIDO_Terminal_Callers::submitMail($this->caller,$subject,$body);
+                if ($result!=='Local personal mail saved.') throw new RuntimeException($result);
+                break;
+        }
+        if (is_wp_error($result)) throw new RuntimeException($result->get_error_message());
+        if (!$result) throw new RuntimeException('Unavailable or invalid destination, port or message. No fallback attempted.');
+        CM_FIDO_Mail_Policy::audit($action.'-'.$mode,$user,$key);
+        return is_string($result)?$result:'Queued for '.$mode.'.';
+    }
+}

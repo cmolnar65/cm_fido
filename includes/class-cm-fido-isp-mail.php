@@ -197,6 +197,7 @@ final class CM_FIDO_ISP_Mail
 
     public static function queue(int $user, string $recipient, string $subject, string $body, array $files = [])
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'Internet')) return new WP_Error('mail_policy','Internet mail sending disabled.');
         global $wpdb;
         $call = self::allowed($user);
         if ($call === null || !self::address($recipient)) {

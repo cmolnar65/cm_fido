@@ -64,7 +64,7 @@ try {
                     static function(array $event) use (&$events): void {
                         if (count($events)<32) $events[]=$event;
                         if (str_contains($event['event'],'persist_failed')) throw new RuntimeException('RF checkpoint failed');
-                    }, 'kiss-pickup:');
+                    }, 'kiss-pickup:', mailPort:(int)($request['port']??0));
                 $rfReceiver->onLinkConnected($peer);
                 $rfReceiver->beginFbbConversation($peer);
             } elseif ($request['role']==='terminal') {

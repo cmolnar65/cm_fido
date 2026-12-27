@@ -387,11 +387,25 @@ final class CM_FIDO_Winlink
         echo '</form>';
     }
 
+    public static function mailboxSend(int $user, string $to, string $subject, string $body): bool
+    {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'Winlink')) return false;
+        $call = self::call((string)(CM_FIDO_Packet_Users::terminal_profile($user)->callsign ?? ''));
+        if (!$call || self::ownerKey($call) !== 'wp:'.$user.':'.$call || empty(self::account($call)->enabled)
+            || empty(self::settings()['outbound']) || get_option(self::SCHEMA) !== '3') return false;
+        $address = is_email($to) ? 'SMTP:'.$to : strtoupper($to);
+        if (!is_email($to) && !preg_match('/^[A-Z0-9]{1,10}(?:-(?:[1-9]|1[0-5]))?$/D',$address)) return false;
+        $body = preg_replace('/\r\n|\r|\n/', "\r\n", $body);
+        return strlen($subject)<=128 && strlen($body)<=65536 && CM_FIDO_Plain_Text::valid($subject,false)
+            && CM_FIDO_Plain_Text::valid($body) && self::enqueue($call,[$address],$subject,$body);
+    }
+
     public static function queue(): void
     {
         global $wpdb;
         $call = self::call(self::field('callsign'));
         check_admin_referer('cm_fido_winlink_queue_' . $call);
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',get_current_user_id(),'Winlink')) wp_die('Winlink sending disabled.');
         $account = self::mailboxOwner($call) ? self::account($call) : null;
         if (!$account || empty($account->enabled) || empty(self::settings()['outbound']) || get_option(self::SCHEMA) !== '3') {
             wp_die('Winlink submission is unavailable.', '', ['response' => 403]);
@@ -496,6 +510,7 @@ final class CM_FIDO_Winlink
 
     private static function message(string $call, int $id): ?object
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !current_user_can('manage_options') && !CM_FIDO_Mail_Policy::allows('receive',get_current_user_id(),'Winlink')) return null;
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d AND owner_key=%s', self::table('messages'), $id, self::ownerKey($call))) ?: null;

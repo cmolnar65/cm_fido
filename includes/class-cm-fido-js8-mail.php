@@ -90,6 +90,7 @@ final class CM_FIDO_JS8_Mail
     /** Write directly to the existing JS8 inbox. Never create an outbox, ACK or modem job. */
     public static function deposit(int $user, int $packet, int $port, string $to, string $body, string $subject = 'JS8 message', string $route = '')
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'JS8',$port)) return new WP_Error('mail_policy','JS8 sending disabled.');
         $web = $port === 0;
         $available = CM_FIDO_JS8_Received::ports();
         $ports = array_filter($available, static fn(array $card): bool => !empty($card['js8_mail']));
@@ -167,6 +168,10 @@ final class CM_FIDO_JS8_Mail
         $recipient = $event['to'];
         $user = $diagnostic['recipient_user_id'];
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live cross-process mail and pickup state; caching could expose stale permission, read/deleted, guest or ACK state.
+        if (!$user && class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('guest_store',0,'JS8',$port)) {
+            $diagnostic['reason']='guest_storage_disabled';
+            return 0;
+        }
         $guestCount = $user === 0 ? $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM %i WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
             $table, $recipient, gmdate('Y-m-d H:i:s', $now)
@@ -313,19 +318,19 @@ final class CM_FIDO_JS8_Mail
         return $claimed === 1 ? $from . ' ACK' : '';
     }
 
-    public static function query(array $job, int $now): string
+    public static function query(array $job, int $now, int $port = 0): string
     {
         $call = $job['from'];
-        [$user, $mode] = self::pickupContext($call, $now);
+        [$user, $mode, $internet, $read] = self::pickupContext($call, $now, $port);
         if ($mode === 'off') {
             return $call . ' NO';
         }
         if ($job['kind'] === 'list') {
-            $summary = self::summary($user, $call, $mode, $now, 0);
+            $summary = self::summary($user, $call, $mode, $now, 0, $internet);
             return self::offer($call, (int) ($summary->first_id ?? 0), (int) ($summary->total ?? 0));
         }
 
-        $row = self::message($user, $call, $mode, $now, (int) $job['id']);
+        $row = self::message($user, $call, $mode, $now, (int) $job['id'], $internet, $read);
         if (!$row) {
             return $call . ' NO';
         }
@@ -337,38 +342,43 @@ final class CM_FIDO_JS8_Mail
             return $call . ' MSG LONG MESSAGE HTTPS://' . strtoupper($host) . '/ OPEN PERSONAL MAIL';
         }
         $from = preg_match(self::CALL, (string) $row->from_field) ? ' FROM ' . $row->from_field : '';
-        $next = self::summary($user, $call, $mode, $now, (int) $job['id']);
+        $next = self::summary($user, $call, $mode, $now, (int) $job['id'], $internet);
         $ahead = self::offer('', (int) ($next->first_id ?? 0), (int) ($next->total ?? 0));
         return $call . ' MSG ' . $body . $from . ($ahead === ' NO' ? '' : ' NEXT' . substr($ahead, 4));
     }
 
     /** Reuse QUERY MSGS eligibility, including guest promotion and fresh pickup preferences. */
-    private static function pickupContext(string $call, int $now): array
+    private static function pickupContext(string $call, int $now, int $port): array
     {
         $user = self::owner($call);
+        $mode = 'js8';
         if ($user > 0) {
             self::promote($call, $user, $now);
-            return [$user, self::preference($user)];
+            $mode = self::preference($user);
         }
-        return [0, 'js8'];
+        if (!class_exists('CM_FIDO_Mail_Policy')) return [$user,$mode,false,true];
+        $s = CM_FIDO_Mail_Policy::settings();
+        $allowed = static fn(string $rule): bool => CM_FIDO_Mail_Policy::allows($rule,$user,'JS8',$port,$s);
+        if (!$allowed('pickup') || (!$user && !$allowed('guest_pickup')) || !$allowed('receive')) $mode='off';
+        return [$user,$mode,$allowed('internet_rf'),$allowed('read_pickup')];
     }
 
     /** Offer only the oldest eligible waiting ID, without marking it read or claiming it. */
-    public static function heartbeatOfferId(string $call, int $now): int
+    public static function heartbeatOfferId(string $call, int $now, int $port = 0): int
     {
         if (!preg_match(self::CALL, $call)) {
             return 0;
         }
-        [$user, $mode] = self::pickupContext($call, $now);
+        [$user, $mode, $internet, $read] = self::pickupContext($call, $now, $port);
         if ($mode === 'off') {
             return 0;
         }
-        $summary = self::summary($user, $call, $mode, $now, 0);
+        $summary = self::summary($user, $call, $mode, $now, 0, $internet);
         return max(0, (int) ($summary->first_id ?? 0));
     }
 
     /** Keep recipient, pickup mode, and personal read/deleted flags inside prepared SQL. */
-    private static function summary(int $user, string $call, string $mode, int $now, int $after): ?object
+    private static function summary(int $user, string $call, string $mode, int $now, int $after, bool $internet): ?object
     {
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
@@ -385,14 +395,15 @@ final class CM_FIDO_JS8_Mail
             "SELECT MIN(mail.id) AS first_id, COUNT(*) AS total FROM %i AS mail
              WHERE mail.message_type='P' AND mail.recipient_user_id=%d AND mail.recipient_status='approved'
              AND LEFT(mail.bid_key,7)<>'JS8GRP-' AND (%d=0 OR mail.js8_port>0) AND mail.id>%d
+             AND (%d=1 OR SUBSTR(mail.bid_key,1,4)<>'ISP-')
              AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state WHERE mailbox_state.user_id=%d
                 AND mailbox_state.meta_key IN (CONCAT(%s, mail.id), CONCAT(%s, mail.id)))",
-            $table, $user, (int) ($mode === 'js8'), $after, $wpdb->usermeta, $user,
+            $table, $user, (int) ($mode === 'js8'), $after, (int)$internet, $wpdb->usermeta, $user,
             '_cm_fido_personal_deleted_', '_cm_fido_personal_read_'
         ));
     }
 
-    private static function message(int $user, string $call, string $mode, int $now, int $id): ?object
+    private static function message(int $user, string $call, string $mode, int $now, int $id, bool $internet, bool $read): ?object
     {
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
@@ -409,9 +420,11 @@ final class CM_FIDO_JS8_Mail
             "SELECT mail.raw_message,mail.from_field FROM %i AS mail
              WHERE mail.message_type='P' AND mail.recipient_user_id=%d AND mail.recipient_status='approved'
              AND LEFT(mail.bid_key,7)<>'JS8GRP-' AND (%d=0 OR mail.js8_port>0) AND mail.id=%d
+             AND (%d=1 OR SUBSTR(mail.bid_key,1,4)<>'ISP-')
              AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state WHERE mailbox_state.user_id=%d
-                AND mailbox_state.meta_key=CONCAT(%s, mail.id))",
-            $table, $user, (int) ($mode === 'js8'), $id, $wpdb->usermeta, $user, '_cm_fido_personal_deleted_'
+                AND (mailbox_state.meta_key=CONCAT(%s, mail.id)
+                     OR (%d=0 AND mailbox_state.meta_key=CONCAT(%s, mail.id))))",
+            $table, $user, (int) ($mode === 'js8'), $id, (int)$internet, $wpdb->usermeta, $user, '_cm_fido_personal_deleted_', (int)$read, '_cm_fido_personal_read_'
         ));
     }
 

@@ -22,9 +22,10 @@ final class CM_FIDO_Packet_Terminal_Session
 {
     use CM_FIDO_Terminal_Mail_Reader;
 
-    private const NODE_HELP = 'BBS FIDO SETTINGS NEWMAIL CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON JS8 STATS VERSION';
+    private const NODE_HELP = 'BBS FIDO SETTINGS MAIL NEWMAIL CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON JS8 STATS VERSION';
     private const MAIL_HELP = [
         'A - Abort pending output',
+        'MAIL - Unified Inbox and Sent Mail',
         'AREAS - List enabled bulletin areas',
         'AREA tag - Select an area; AREA - returns to personal mail',
         'B - Log off',
@@ -478,6 +479,11 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
             $profile = CM_FIDO_Packet_Users::terminal_profile((int) $id);
+            if ($profile && class_exists('CM_FIDO_Mail_Policy') && user_can((int)$id,'manage_options')
+                && !CM_FIDO_Mail_Policy::allows('admin_ssh',(int)$id)) {
+                $this->closing=true;
+                return;
+            }
             if ($profile) {
                 $this->userId = (int) $id;
                 $this->callsign = (string) $profile->callsign;
@@ -830,6 +836,9 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         try {
             $account = CM_FIDO_Packet_Terminal_Auth::authenticate($this->loginName, $line, $this->endpoint);
+            $transport = $this->bpqTerm ? 'bpq' : ($this->packet ? 'packet' : ($this->displayTransport==='ssh'?'ssh':'telnet'));
+            if ($account && class_exists('CM_FIDO_Mail_Policy') && $account['user_id'] && user_can($account['user_id'],'manage_options')
+                && !CM_FIDO_Mail_Policy::allows('admin_'.$transport,$account['user_id'])) $account=null;
         } catch (Throwable $error) {
             // A credential or WordPress authentication error stays inside the login flow.
             $account = null;
@@ -1121,6 +1130,13 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if ($command === 'SETTINGS') {
             $this->callerSettings($argument);
+            $this->prompt();
+            return;
+        }
+        if ($command === 'MAIL' && class_exists('CM_FIDO_Mailbox_UI')) {
+            $output = CM_FIDO_Mailbox_UI::terminal($this->userId,$this->packetId,$argument,$this->packet,
+                (int)($this->station['mail_access_port'] ?? 0));
+            $this->printMailResult('MAIL', $output);
             $this->prompt();
             return;
         }
@@ -5349,7 +5365,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $available = [];
         foreach (CM_FIDO_Terminal_Screens::entries($screen) as $command => $label) {
             $show = $screen === 'files' || match ($command) {
-                'NEWMAIL', 'SETTINGS' => $this->userId > 0 || $this->packetId > 0,
+                'MAIL', 'NEWMAIL', 'SETTINGS' => $this->userId > 0 || $this->packetId > 0,
                 'FILES' => $this->fileCaller() !== null,
                 'SYSOP MENU' => CM_FIDO_Packet_Terminal_Data::isSysop($this->userId),
                 'DOORS' => $this->canUseDoors(),
@@ -5448,7 +5464,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $context = $entry['context'] ?? 'node';
                 if (($context === 'doors' && !$this->canUseDoors()) || ($context === 'files' && !$this->fileCaller())) { continue; }
                 if (($word === 'DOORS' && !$this->canUseDoors()) || ($word === 'FILES' && !$this->fileCaller())
-                    || ($word === 'SYSOP' && !$caller['sysop']) || (in_array($word, ['NEWMAIL','SETTINGS'], true) && !$caller['approved'])
+                    || ($word === 'SYSOP' && !$caller['sysop']) || (in_array($word, ['MAIL','NEWMAIL','SETTINGS'], true) && !$caller['approved'])
                     || ($context === 'node' && $this->pendingCaller && !in_array($word, ['?', 'HELP', 'FIDO', 'BBS', 'INFO', 'PORTS', 'VERSION', 'STATUS', 'BYE', 'MENU'], true))) { continue; }
             }
             $entries[] = $entry;
@@ -5679,6 +5695,9 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->menu[] = ['Sysop', 'SYSOP MENU'];
         }
         $this->menu[] = ['Text commands', 'MENU OFF'];
+        if ($this->userId > 0 || $this->packetId > 0) {
+            $this->menu[] = ['Inbox and Sent Mail', 'MAIL'];
+        }
         $screen = $this->screenContext();
         if ($screen !== null && $this->hasCustomScreen($screen)) {
             $this->menu = $this->decorateScreen($screen, $this->menu);
@@ -5943,7 +5962,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function printMailResult(string $command, string $result): void
     {
-        if (!$this->ansiDisplay() || !in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP', 'WORKERS'], true)) {
+        if (!$this->ansiDisplay() || !in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP', 'WORKERS', 'MAIL'], true)) {
             $this->printLine($result);
             return;
         }

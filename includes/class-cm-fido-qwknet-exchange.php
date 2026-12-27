@@ -136,7 +136,7 @@ final class CM_FIDO_QWKNet_Exchange
                 if (!$owner) { throw new RuntimeException('Unmapped private federation recipient.'); }
                 $id = hash('sha256', 'mail:' . $message['msgid']);
                 $item = ['type' => 'mail', 'owner' => $owner, 'sender' => $message['sender'], 'recipient' => $name,
-                    'subject' => $message['subject'], 'body' => $message['body'], 'msgid' => $message['msgid']];
+                    'subject' => $message['subject'], 'body' => $message['body'], 'date'=>gmdate('Y-m-d H:i:s'), 'msgid' => $message['msgid']];
             } elseif (isset($message['vote'])) {
                 if (empty($config['exchange_votes']) || !isset($config['areas'][$message['conference']])) {
                     throw new RuntimeException('Voting conference is not permitted.');
@@ -198,6 +198,13 @@ final class CM_FIDO_QWKNet_Exchange
                 if ($claim !== 'posted' && !($claim === 'claimed' && CM_FIDO_QWK_State::finish_reply('qnetx:' . $peer, $id, 'posted'))) {
                     throw new RuntimeException('Could not persist private relay receipt.');
                 }
+            }
+            if (($state['out'][$id]['type'] ?? '') === 'mail') {
+                // Bound history separately so a full mailbox never prevents a peer acknowledgment.
+                $history = 'cm_fido_qnet_sent_'.strtolower($peer).'_'.$state['out'][$id]['owner'];
+                $sent = (array)get_option($history,[]);
+                $sent[$id] = $state['out'][$id];
+                update_option($history,array_slice($sent,-100,null,true),false);
             }
             unset($state['out'][$id]);
         }

@@ -1,5 +1,7 @@
 # Terminal User Guide
 
+See [Unified Personal Mail](Unified-Mail.md) for the MAIL command, Inbox and Sent Mail, mode selection and RF advisory.
+
 Use this guide when connected to a Anything Goes BBS station. Type commands at the prompt and press Enter. Command names are case-insensitive. In the syntax below, square brackets mark optional arguments and words such as `tag` and `n` stand for values you supply.
 
 ## Connect and sign in

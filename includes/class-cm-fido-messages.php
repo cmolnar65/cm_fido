@@ -441,6 +441,7 @@ final class CM_FIDO_Messages
     /** Queue mail for an already authenticated mailbox owner. */
     public static function queue_netmail(array $owner, array $draft, bool $crash_direct = false, ?object $reply = null)
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',(int)$owner['user_id'],'FTN')) return new WP_Error('mail_policy','Netmail sending disabled.');
         if (!CM_FIDO_Terminal_Callers::verified((int) ($owner['user_id'] ?? 0), (int) ($owner['packet_id'] ?? 0))) {
             return new WP_Error('netmail_verification', __('Verify your BBS account before sending netmail. You can still contact SYSOP.', 'anything-goes-bbs'));
         }
@@ -1397,6 +1398,11 @@ final class CM_FIDO_Messages
         return $user_id === 0 && $packet_id > 0 ? ['user_id' => 0, 'packet_id' => $packet_id] : null;
     }
 
+    public static function mailbox_predicate(bool $sent, array $owner): string
+    {
+        return self::owner_where($sent ? 'sender' : 'recipient', $owner['user_id'], $owner['packet_id']);
+    }
+
     private static function owner_where(string $column, int $user_id, int $packet_id = 0): string
     {
         global $wpdb;
@@ -1460,6 +1466,7 @@ final class CM_FIDO_Messages
 
     public static function terminal_message(array $owner, int $id): ?object
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',(int)$owner['user_id'],'FTN')) return null;
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
@@ -1469,6 +1476,7 @@ final class CM_FIDO_Messages
     /** Offline FTN inbox: use the ordinary owner predicate, never the administrator audit view. */
     public static function offline_netmail_batch(array $owner, int $after, int $limit = 32): ?array
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',(int)$owner['user_id'],'FTN')) return [];
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- owner_where prepares mailbox identifiers and IDs or returns a fixed deny predicate. Always use current read state.
@@ -1664,6 +1672,10 @@ final class CM_FIDO_Messages
     {
         $route = (string) get_query_var('cm_fido_route');
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Selects a page. The page verifies all form submissions.
+        if ($route === 'bbs-home' && isset($_GET['mailbox'])) {
+            CM_FIDO_Mailbox_UI::web();
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Navigation only.
         if ($route === 'bbs-home' && isset($_GET['caller_settings'])) {
             CM_FIDO_Caller_Settings::web();
         }
@@ -1910,6 +1922,7 @@ final class CM_FIDO_Messages
 
     private static function render_mail_scan_tiles(): void
     {
+        echo '<a class="cm-fido-bbs-card" href="'.esc_url(CM_FIDO_Mailbox_UI::url()).'"><span class="cm-fido-bbs-card-title">Personal Mail</span><span class="cm-fido-bbs-card-description">Inbox and Sent Mail across all modes</span></a>';
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_New_Mail::url()) . '">'
             . '<span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">'
             . esc_html__('New Mail', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">'
@@ -2788,6 +2801,7 @@ final class CM_FIDO_Messages
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d", $table, $id));
         }
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',get_current_user_id(),'FTN')) return null;
         $where = self::owner_where('recipient', get_current_user_id());
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND {$where}", $table, $id));

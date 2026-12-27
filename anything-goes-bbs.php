@@ -108,6 +108,9 @@ if (defined('WP_CLI') && WP_CLI) {
         'synopsis' => '<path> --link=<name> --from=<AKA> --to=<AKA> --map=<TAG:area-id> [--wire=<filename>]',
     ]);
 }
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-mail-policy.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-mailbox.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-mailbox-ui.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-new-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-caller-settings.php';
 
@@ -174,6 +177,7 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Packet_Mail_Settings::init();
     CM_FIDO_NNTP_Settings::init();
     CM_FIDO_Nodelist::init();
+    CM_FIDO_Mailbox_UI::init();
     CM_FIDO_Messages::init();
     CM_FIDO_Browser_Help::init();
     CM_FIDO_JS8_PSK_Reporter::init();

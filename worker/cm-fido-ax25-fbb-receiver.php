@@ -31,7 +31,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     private $sendText;
     private $lastTossAttempt = 0;
 
-    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '', private ?Closure $onReverseRequest = null)
+    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '', private ?Closure $onReverseRequest = null, private int $mailPort = 1)
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->bbsName = self::baseCall($this->localCall);
@@ -990,8 +990,10 @@ final class CM_FIDO_AX25_FBB_Receiver
                     ? CM_FIDO_Packet_Users::resolve_personal_recipient((string) ($proposal['to'] ?? ''))
                     : ['user_id' => 0, 'callsign' => '', 'status' => 'unmapped'];
                 $recipientUserId = (int) ($recipient['user_id'] ?? 0);
+                $origin = $type==='P' && method_exists(CM_FIDO_Packet_Bulletins::class,'mailboxPortColumn')
+                    && CM_FIDO_Packet_Bulletins::mailboxPortColumn() ? ['mail_port'=>$this->mailPort] : [];
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
-                $ok = $wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(), [
+                $ok = $wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(), $origin + [
                     'bid_key' => $bidKey,
                     'message_type' => $type,
                     'from_field' => (string) ($proposal['from'] ?? ''),

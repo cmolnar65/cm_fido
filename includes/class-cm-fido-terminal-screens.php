@@ -43,7 +43,7 @@ final class CM_FIDO_Terminal_Screens
             'NODE' => 'Return to node', '?' => 'Help'];
         $fido = ['L' => 'List messages', 'AREAS' => 'Echomail areas', 'NODE' => 'Return to node', 'NETMAIL' => 'Select NetMail'];
         $common = ['NEWMAIL' => 'New Mail', 'SETTINGS' => 'Caller Settings', 'FILES' => 'Files',
-            'QWK' => 'Offline mail (QWK/REP)', 'SYSOP MENU' => 'Sysop', 'MENU OFF' => 'Text commands'];
+            'QWK' => 'Offline mail (QWK/REP)', 'SYSOP MENU' => 'Sysop', 'MENU OFF' => 'Text commands', 'MAIL' => 'Inbox and Sent Mail'];
         return match ($screen) {
             'node' => [
                 'BBS' => 'Packet BBS', 'FIDO' => 'FidoNet mail', 'CHAT' => 'Chat', '?' => 'Node help',

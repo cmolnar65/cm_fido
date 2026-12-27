@@ -2645,7 +2645,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             if ($job['kind'] === 'mail-ack') {
                 $value = $this->mailAck ? CM_FIDO_JS8_Mail::claimAck($job['id'], $this->number, $call, $now) : '';
             } else {
-                $value = $job['mail']['expires'] >= $now ? CM_FIDO_JS8_Mail::query($job['mail'], $now) : '';
+                $value = $job['mail']['expires'] >= $now ? CM_FIDO_JS8_Mail::query($job['mail'], $now, $this->number) : '';
             }
             if ($value === '') {
                 CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'mail.skipped', $now,
@@ -2670,7 +2670,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             if ($this->mailEnabled && !empty($saved['js8_mail']) && $call === $this->localCall
                 && ($saved['station_query_callsign'] ?? '') === $call && $block === '') {
                 try {
-                    $heartbeatOfferId = CM_FIDO_JS8_Mail::heartbeatOfferId($job['call'], $now);
+                    $heartbeatOfferId = CM_FIDO_JS8_Mail::heartbeatOfferId($job['call'], $now, $this->number);
                 } catch (Throwable $error) {
                     CM_FIDO_JS8_Message_Log::write($this->number, 'TX', 'hb.offer_lookup_failed', $now,
                         ['local'=>$call, 'to'=>$job['call'], 'reason'=>'mail_lookup_failed']);
@@ -3083,7 +3083,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     private function queryResponse(array $job, int $now, array $saved): string
     {
         if (!empty($job['allcall']) && $job['command'] === 'QUERY MSGS') {
-            $offer = CM_FIDO_JS8_Mail::query(['kind'=>'list', 'from'=>$job['call']], $now);
+            $offer = CM_FIDO_JS8_Mail::query(['kind'=>'list', 'from'=>$job['call']], $now, $this->number);
             return str_starts_with($offer, $job['call'] . ' YES MSG ID ') ? $offer : '';
         }
         return self::formatQuery($job, $now, $saved, $this->localCall, $this->heard, $this->checks, $this->lastQueryReply);

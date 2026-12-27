@@ -1673,6 +1673,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 continue;
             }
 
+            if (!empty($row->mail_port) && (int)$row->mail_port !== $this->transportPort) continue;
             $currentRoute = CM_FIDO_Packet_Bulletins::resolve_outgoing_route(
                 (string) $row->message_type,
                 (string) $row->to_callsign,

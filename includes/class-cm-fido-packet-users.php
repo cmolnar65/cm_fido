@@ -319,6 +319,10 @@ final class CM_FIDO_Packet_Users
                 CM_FIDO_Packet_Bulletins::deferred_table(), $message_id, 'P', $user_id, 'approved'
             ));
         }
+        if ($row && !$include_admin_all && class_exists('CM_FIDO_Mail_Policy')) {
+            $mode=!empty($row->js8_port)?'JS8':(CM_FIDO_ISP_Mail::is_import($row)?'Internet':'Packet');
+            if (!CM_FIDO_Mail_Policy::allows('receive',$user_id,$mode,(int)(($row->js8_port??0)?:($row->mail_port??0)))) return null;
+        }
         return is_object($row) && !get_user_meta($user_id, '_cm_fido_personal_deleted_' . $message_id, true) ? $row : null;
     }
 
@@ -1168,7 +1172,7 @@ final class CM_FIDO_Packet_Users
     }
 
     /** Validate and submit personal mail from the web or an authenticated terminal. */
-    public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body, bool $js8 = false, array $files = [])
+    public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body, bool $js8 = false, array $files = [], bool $packetOnly = false, int $mailPort = 0)
     {
         if ($files && ($js8 || !str_starts_with(strtoupper(trim($recipient)), 'SMTP:'))) {
             return new WP_Error('isp_attachment_route', __('Attachments require normal SMTP Internet mail delivery.', 'anything-goes-bbs'));
@@ -1195,6 +1199,7 @@ final class CM_FIDO_Packet_Users
             return CM_FIDO_ISP_Mail::queue($user_id, trim(substr(trim($recipient), 5)), sanitize_text_field($subject), $body, $files);
         }
 
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user_id,'Packet',$mailPort)) return new WP_Error('mail_policy','Packet sending disabled.');
         $recipient = strtoupper(trim(sanitize_text_field($recipient)));
         $route = strtoupper(trim(sanitize_text_field($route)));
         $route = ltrim($route, '@');
@@ -1212,7 +1217,7 @@ final class CM_FIDO_Packet_Users
         $recipient = $rule['to'];
         $route = $rule['route'];
         $hold_line = $rule['action'] === 'HOLD' ? $rule['line'] : 0;
-        if (!$hold_line && class_exists('CM_FIDO_Winlink')) {
+        if (!$packetOnly && !$hold_line && class_exists('CM_FIDO_Winlink')) {
             $redirect = CM_FIDO_Winlink::redirectPersonal((string) $sender['callsign'], $recipient, $route, $subject, $body);
             if ($redirect !== null) {
                 return $redirect;
@@ -1242,6 +1247,7 @@ final class CM_FIDO_Packet_Users
             'from_callsign' => (string) $sender['callsign'],
             'to_callsign' => $recipient,
             'route_target' => $route,
+            'mail_port' => $mailPort,
             'mail_rule_hold_line' => $hold_line,
             'subject' => $subject,
             'message_date' => $message_date,

@@ -191,6 +191,7 @@ final class CM_FIDO_QWK_State
 
     public static function private_enabled(array $caller): bool
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('offline',(int)$caller['user_id'])) return false;
         if (!self::private_eligible($caller)) {
             return false;
         }

@@ -1235,6 +1235,7 @@ function cm_fido_axip_run(array $options): int
     $bbs_call = explode('-', strtoupper((string) $config['nodecall']), 2)[0];
     $packet_config = (array) get_option('cm_fido_packet_mail_config', []);
     $login_station = [
+        'mail_access_port' => 1,
         'node' => ($config['nodealias'] !== '' ? $config['nodealias'] . ':' : '') . $config['nodecall'],
         'bbs' => $bbs_call,
         'welcome' => (string) ($packet_config['ctext'] ?? ''),

@@ -21,7 +21,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '14';
+    private const DB_VERSION = '15';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '4';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -2067,7 +2067,12 @@ final class CM_FIDO_Packet_Bulletins
         return $wpdb->prefix . 'cm_fido_packet_message_events';
     }
 
-    /** Private outbound queue for packet Personal and bulletin messages. */
+    /** Only write origin metadata after the schema upgrade succeeds. */
+    public static function mailboxPortColumn(): bool
+    {
+        return get_option(self::DB_VERSION_OPTION) === self::DB_VERSION;
+    }
+
     public static function outgoing_table(): string
     {
         global $wpdb;
@@ -2331,6 +2336,20 @@ final class CM_FIDO_Packet_Bulletins
         }
 
         $resolution = self::resolve_outgoing_route($type, $to_call, $route, $route_lines, $configured_routes, $area_tag);
+        $mailPort=(int)($message['mail_port']??0);
+        if ($mailPort && $type==='P') {
+            $actual=0;
+            require_once dirname(__DIR__).'/worker/cm-fido-ax25-fbb-forwarder.php';
+            foreach ($configured_routes as $partner) {
+                if (empty($partner['enabled']) || $partner['callsign']!==$resolution['route_peer']) continue;
+                $script=CM_FIDO_AX25_FBB_Forwarder::connectSteps((string)($partner['connect_script']??''));
+                if ($script!==null) $actual=(int)($script['port']?:1);
+                break;
+            }
+            if (!self::mailboxPortColumn() || $actual!==$mailPort) {
+                return new WP_Error('packet_mail_port',__('No matching partner route for the selected packet port.','anything-goes-bbs'));
+            }
+        }
         $hold_line = (int) ($message['mail_rule_hold_line'] ?? 0);
         if ($type === 'P' && $hold_line > 0) {
             $resolution['state'] = 'held';
@@ -2393,7 +2412,7 @@ final class CM_FIDO_Packet_Bulletins
             $bulletin_id = (int) $wpdb->insert_id;
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
-        $inserted = $wpdb->insert($outgoing, [
+        $inserted = $wpdb->insert($outgoing, ($mailPort ? ['mail_port'=>$mailPort] : []) + [
             'bid_key' => $bid,
             'message_type' => $type,
             'from_user_id' => $from_user_id,
@@ -2978,6 +2997,7 @@ final class CM_FIDO_Packet_Bulletins
             state varchar(24) NOT NULL DEFAULT 'pending',
             received_at datetime NOT NULL,
             processed_at datetime NULL,
+            mail_port smallint unsigned NOT NULL DEFAULT 0,
             js8_port smallint unsigned NOT NULL DEFAULT 0,
             js8_ack tinyint unsigned NOT NULL DEFAULT 0,
             js8_guest_until datetime NULL,
@@ -3046,6 +3066,7 @@ final class CM_FIDO_Packet_Bulletins
             area_tag varchar(64) NOT NULL DEFAULT '',
             route_target varchar(128) NOT NULL DEFAULT '',
             authored_route varchar(128) DEFAULT NULL,
+            mail_port smallint unsigned NOT NULL DEFAULT 0,
             route_peer varchar(16) NOT NULL DEFAULT '',
             route_lines longtext NOT NULL,
             subject varchar(255) NOT NULL DEFAULT '',

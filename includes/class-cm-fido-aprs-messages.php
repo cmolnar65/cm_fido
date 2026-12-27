@@ -92,6 +92,7 @@ final class CM_FIDO_APRS_Messages
 
     public static function queue(int $owner, string $target, string $body, int $port): bool
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$owner,'APRS',$port)) return false;
         global $wpdb;
         $source = self::identity($owner);
         $target = CM_FIDO_APRS_Transmit::call($target);

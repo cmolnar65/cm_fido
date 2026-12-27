@@ -53,6 +53,7 @@ final class CM_FIDO_APRS_Message_Pages
 
     public static function render(string $view, string $peer): void
     {
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',get_current_user_id(),'APRS') && !current_user_can('manage_options')) return;
         global $wpdb;
         $owner = get_current_user_id();
         $identity = CM_FIDO_APRS_Messages::identity($owner);

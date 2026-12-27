@@ -1,5 +1,7 @@
 # Anything Goes BBS Web Sysop Guide
 
+See [Unified Personal Mail](Unified-Mail.md) for shared Inbox and Sent Mail, reply and forward permissions, emergency RF access and oversight.
+
 Use the **Anything Goes BBS** menu in the WordPress dashboard to configure the station, manage callers and mail, and review reports. The administration screens require the WordPress **manage_options** capability. Enable **Amateur Radio Packet Mail** in **General Settings** to expose the Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding screens.
 
 For service installation, storage paths, and configuration changes that require a worker restart, see the [Installation Guide](INSTALL.md). For sysop commands over a terminal connection, see the [Terminal User Guide](Terminal-User-Guide.md).

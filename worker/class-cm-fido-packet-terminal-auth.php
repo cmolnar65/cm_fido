@@ -30,6 +30,20 @@ final class CM_FIDO_Packet_Terminal_Auth
         return ++self::$attempts[$endpoint]['count'] <= 8;
     }
 
+    private static function verifyWeb(object $user,string $password): bool
+    {
+        if (class_exists('CM_FIDO_Mail_Policy')) {
+            $id=(int)$user->ID;
+            wp_cache_delete($id,'user_meta');
+            $hash=(string)get_user_meta($id,'_cm_fido_terminal_secret',true);
+            if ($hash!=='' || CM_FIDO_Mail_Policy::allows('separate_password',$id)) {
+                return $hash!=='' && strlen($password)<=72 && password_verify($password,$hash);
+            }
+        }
+        $verified=wp_authenticate((string)$user->user_login,$password);
+        return $verified instanceof WP_User && (int)$verified->ID===(int)$user->ID;
+    }
+
     /** A legacy identity without a verified local mapping gets user-level menus only. */
     public static function authenticate(string $login, string $password, string $endpoint): ?array
     {
@@ -49,8 +63,7 @@ final class CM_FIDO_Packet_Terminal_Auth
             $linked = $webUser ? CM_FIDO_Terminal_Callers::forWordPress((int) $webUser->ID) : null;
             if ($linked && user_can((int) $webUser->ID, 'read') && (!$identity || (int) $identity->id === (int) $linked->id)
                 && CM_FIDO_Terminal_Callers::active($linked)) {
-                $verified = wp_authenticate((string) $webUser->user_login, $password);
-                return $verified instanceof WP_User && (int) $verified->ID === (int) $webUser->ID
+                return self::verifyWeb($webUser,$password)
                     ? self::callerAccount($linked) : null;
             }
             if (($caller && !$webUser) || ($linked && !empty($linked->caller_state)) || ($identity && !empty($identity->caller_state))) {
@@ -87,8 +100,7 @@ final class CM_FIDO_Packet_Terminal_Auth
         }
         $accepted = $identity && CM_FIDO_BPQ_Import::verify_identity_password($identity, $password);
         if (!$accepted && $profile) {
-            $verified = wp_authenticate((string) $user->user_login, $password);
-            $accepted = $verified instanceof WP_User && (int) $verified->ID === $userId;
+            $accepted = self::verifyWeb($user,$password);
         }
         if (!$accepted) {
             return null;
