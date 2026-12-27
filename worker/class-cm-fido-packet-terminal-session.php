@@ -1206,8 +1206,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
             $this->loadDisplayPreference();
+            if ($field === 'theme') { $this->applyCallerTheme(); }
             $this->printLine('Caller settings saved.');
-            if (!$this->expert && in_array($field, ['display', 'menus', 'help'], true)) {
+            if (!$this->expert && in_array($field, ['display', 'menus', 'help', 'theme'], true)) {
                 if ($this->menuEnabled()) {
                     $this->openMenu(true);
                 } elseif ($field === 'display' && !$this->ansiDisplay() && $this->menuMode) {
@@ -1233,7 +1234,8 @@ final class CM_FIDO_Packet_Terminal_Session
         $saved = $this->callerPreferences();
         foreach ([
             'newmail' => ['subscribed', 'all'], 'reader' => ['all', 'unread'],
-            'display' => ['auto', 'ascii', 'cp437', 'utf8'], 'menus' => ['menu', 'text'],
+            'display' => ['auto', 'ascii', 'cp437', 'utf8'], 'theme' => ['default', 'classic', 'amber', 'green'],
+            'menus' => ['menu', 'text'],
             'help' => ['normal', 'expert'], 'protocol' => ['zmodem', 'ymodem'], 'quote' => ['on', 'off'],
         ] as $key => $choices) {
             $this->printLine('SETTINGS ' . strtoupper($key) . ' ' . implode('|', $choices)

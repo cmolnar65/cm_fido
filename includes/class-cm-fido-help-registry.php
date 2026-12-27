@@ -39,6 +39,7 @@ final class CM_FIDO_Help_Registry
                 'browser' => [
                     __('Sign in with an approved linked profile for Web Terminal. Use your assigned SSH key or Telnet login on the operator supplied port. Telnet credentials travel in clear text.', 'anything-goes-bbs'),
                     __('Use arrows and Enter or type a full menu number and press Enter. Left Arrow, Esc or the visible Back entry returns from a graphical submenu; Caller Settings shows Back first. Use commands for automation. In a guided form use /ABORT to cancel. In a remote connection use /DISCONNECT first.', 'anything-goes-bbs'),
+                    __('In Caller Settings choose Station default, Classic, Amber or Green for your terminal menu. SETTINGS THEME GREEN is the equivalent command. The choice is saved for your account across Web Terminal, SSH and ANSI Telnet.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
                     'HELP TOPICS' => __('List topics. Type HELP mailbox to open one.', 'anything-goes-bbs'),

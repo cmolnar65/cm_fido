@@ -35,10 +35,7 @@ trait CM_FIDO_Terminal_Guide_Session
 
     private function guideWelcome(): void
     {
-        $this->guideTheme = CM_FIDO_Terminal_Guide::settings()['theme'];
-        if ($this->guideTheme !== 'classic') {
-            $this->terminalColors['menu'] = $this->guideTheme === 'green' ? 92 : 93;
-        }
+        $this->applyCallerTheme();
         $last = 0;
         if ($this->userId) {
             $last = (int)get_user_meta($this->userId,'cm_fido_terminal_last',true);
@@ -50,6 +47,16 @@ trait CM_FIDO_Terminal_Guide_Session
         }
         if ($last) { $this->guideLast = gmdate('Y-m-d H:i',$last); }
         if (!$this->expert && ($this->userId || $this->packetId)) { $this->printLine('Last call (UTC) - '.$this->guideLast); }
+    }
+
+    private function applyCallerTheme(): void
+    {
+        $selected = $this->callerPreferences()['theme'] ?? 'default';
+        $this->guideTheme = $selected === 'default' ? CM_FIDO_Terminal_Guide::settings()['theme'] : $selected;
+        $this->terminalColors = CM_FIDO_Terminal_Colors::normalize((array) ($this->station['terminal_colors'] ?? []));
+        if ($this->guideTheme !== 'classic') {
+            $this->terminalColors['menu'] = $this->guideTheme === 'green' ? 92 : 93;
+        }
     }
 
     private function navigationTree(): array

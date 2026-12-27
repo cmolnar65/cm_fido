@@ -69,6 +69,8 @@ final class CM_FIDO_Terminal_Screens
             'settings' => [
                 'SETTINGS DISPLAY AUTO' => 'Automatic display', 'SETTINGS DISPLAY ASCII' => 'ASCII display',
                 'SETTINGS DISPLAY UTF8' => 'UTF-8 display', 'SETTINGS DISPLAY CP437' => 'ANSI display (CP437)',
+                'SETTINGS THEME DEFAULT' => 'Theme: station default', 'SETTINGS THEME CLASSIC' => 'Theme: classic',
+                'SETTINGS THEME AMBER' => 'Theme: amber', 'SETTINGS THEME GREEN' => 'Theme: green',
                 'SETTINGS MENUS TEXT' => 'Text menus', 'SETTINGS MENUS MENU' => 'Graphical menus',
                 'SETTINGS NEWMAIL SUBSCRIBED' => 'New mail: subscribed', 'SETTINGS NEWMAIL ALL' => 'New mail: all',
                 'SETTINGS READER ALL' => 'Reader: all', 'SETTINGS READER UNREAD' => 'Reader: unread',
