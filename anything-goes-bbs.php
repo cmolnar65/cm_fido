@@ -51,6 +51,7 @@ add_action('wp_loaded', [CM_FIDO_Worker_Report::class, 'recordStartup'], PHP_INT
 add_action('admin_post_cm_fido_restart_workers', [CM_FIDO_Worker_Report::class, 'restart']);
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-page-layout.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-bbs-url.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-help-registry.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-browser-help.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-settings.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-mail-settings.php';

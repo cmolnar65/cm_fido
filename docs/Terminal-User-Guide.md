@@ -24,6 +24,24 @@ SSH encrypts the connection. Telnet and BPQTermTCP send credentials in cleartext
 
 In the web terminal, press Enter to send the command line and Ctrl-Z to end a draft when the menu supports it. It uses your existing WordPress sign-in. See [Web Terminal setup](INSTALL.md#optional-web-terminal) for station configuration.
 
+## Find help
+
+On Web Terminal, SSH or ANSI Telnet, use **Help and commands → Online help topics** or enter commands directly. Expert and BBS accounts can request help without changing their saved display settings. Help examples use logical port numbers. Check `PORTS` for your station.
+
+| Where you are | What to type |
+| --- | --- |
+| Node | `HELP TOPICS` lists the manual. `HELP SEARCH @ALLCALL` finds matching articles. `HELP js8-status` opens one. |
+| Long topic | Follow the next page command, for example `HELP js8 2`. Use `HELP commands` for the bundled menu index and `HELP native` for node and packet commands. |
+| Current menu | `HELP MENU` lists choices. `GUIDE HELP` explains navigation. Use `?` or `HELP` for native commands. |
+| Personal mail | `HELP mailbox` explains guided use. `MAIL HELP` shows direct commands. Use `HELP delivery` for addresses or `HELP security` for RF access. |
+| Packet or FidoNet | `?` lists commands. Use `GUIDE AREAS` for subscriptions, `QWK HELP` for offline mail or `NODE` to return. |
+| Files or Doors | `HELP` explains the active service. Use `BACK` before looking up another topic. |
+| Chat | Use `/HELP` or `/LINKS`. Use `/B` to return. Plain text goes to the chat topic. |
+| JS8 | Use `JS8 HELP` at the node or `HELP` inside the console. Use `EXIT` before opening the manual. |
+| Staff | `HELP staff` describes delegation. Sysops can also use `HELP sysop` and context-specific `SYSOP HELP`. |
+
+Finish a draft or cancel it with `/ABORT` before requesting help. During a remote connection, commands go to the remote station. RF and BPQ callers retain the native references.
+
 ## Main menu
 
 Web Terminal, SSH and ANSI Telnet share one menu. Type a number and press Enter, or move with the arrows and press Enter. Numbers follow the choices actually available to your account. For scripts, use commands. **Type `BBS` at the node prompt or any main-menu submenu to enter packet mail directly.** The single letter `B` at the node still signs off.

@@ -2,6 +2,8 @@
 
 ## Choose the build and verify the first login
 
+Check **Help** from BBS home while signed out. Search for `GUIDE IN` and open the mailbox article. After signing in as an administrator, check the **Help** tab in **Ports & Radio**. At a fresh terminal node, try `HELP SEARCH @ALLCALL`. These checks require no transmission or new service.
+
 The version field still reads **0.5.8** on this development branch. The grouped WordPress menus, unified mailbox and shared terminal menu were added after the 0.5.8 tag. Record the commit with `git rev-parse HEAD` when building from source. Run `bash scripts/build-plugin.sh` from a clean checkout and use the commit-named ZIP in `dist/`. Use the same revision for the plugin and worker files. Keep database regressions on a disposable site.
 
 1. In **Anything Goes BBS → Station Setup**, save station identity and enabled features. The optional guided setup links to the real forms. Enable Packet Mail before looking for radio and forwarding tasks.

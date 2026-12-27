@@ -81,6 +81,8 @@ final class CM_FIDO_Mailbox_UI
         if ($result!=='') $notice=(string)get_transient('cm_mail_'.$actor.'_'.$result);
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-netmail"><a href="'.esc_url(CM_FIDO_BBS_URL::url()).'">BBS home</a><h1>Personal Mail</h1>';
+        echo '<p><a href="'.esc_url(CM_FIDO_BBS_URL::url('help/mailbox/')).'">Mailbox help</a> / '
+            .'<a href="'.esc_url(CM_FIDO_BBS_URL::url('help/security/')).'">Permissions and RF access</a></p>';
         if ($review) echo '<strong>Read-only review of user #'.esc_html($guest ?: ($packet?'caller '.$packet:(string)$owner)).'</strong>';
         if ((CM_FIDO_Mail_Policy::settings()['until']??0)>time()) echo '<p><strong>Emergency operations active</strong></p>';
         echo '<nav>';

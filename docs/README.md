@@ -1,6 +1,8 @@
 # Anything Goes BBS documentation
 
-These guides follow `cmolnar65/cm_fido` on `develop` through [bff841f](https://github.com/cmolnar65/cm_fido/commit/bff841f80fabf87dfadb83b17c3090d55f9dd0ec). The [0.5.8 tag](https://github.com/cmolnar65/cm_fido/tree/0.5.8) predates the unified mailbox and revised administration and terminal menus. Check the installed build revision when comparing screens.
+These guides follow `cmolnar65/cm_fido` on `develop`. The [0.5.8 tag](https://github.com/cmolnar65/cm_fido/tree/0.5.8) predates the unified mailbox and revised administration and terminal menus. Check the installed build revision when comparing screens.
+
+For help inside the BBS, open **Help** on the home page or type `HELP TOPICS` at the interactive terminal node. The [terminal help reference](Terminal-User-Guide.md#find-help) lists the commands for each prompt.
 
 ## Callers
 

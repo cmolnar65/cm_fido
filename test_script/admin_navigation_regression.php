@@ -59,10 +59,15 @@ foreach ([true,false] as $enabled) {
             'history'=>['K1ABC-15'=>['transferred_at'=>time()-90]],'partners'=>['K2XYZ'=>['state'=>'unmapped']]];
     });
     foreach ($hubs as $plugin_page) {
+        set_current_screen($plugin_page);
+        CM_FIDO_Admin_Navigation::assets();
+        $tab=get_current_screen()->get_help_tab('cm-fido-section');
+        nav_assert(str_contains($tab['content']??'','Search all help'),'Contextual help tab '.$plugin_page);
         ob_start();
         CM_FIDO_Admin_Navigation::navigation();
         do_action(get_plugin_page_hook($plugin_page,$parent));
         $html=ob_get_clean();
+        nav_assert(str_contains($html,'Help for ') && str_contains($html,'Search all help'),'Inline help '.$plugin_page);
         nav_assert(str_contains($html,'<h1>') && str_contains($html,'bbs-find') && !$wpdb->last_error,'Render '.$plugin_page);
         if ($plugin_page==='cm-fido-admin-dashboard') {
             nav_assert(str_contains($html,'1472 files in total') && str_contains($html,'Blocked sends · 3')

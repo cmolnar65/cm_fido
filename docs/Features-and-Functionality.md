@@ -1,5 +1,9 @@
 # Features and Functionality
 
+## Online help
+
+BBS home links to a searchable manual under `help/` on the configured BBS URL. The public articles are available before sign-in. Web Terminal, SSH and ANSI Telnet use the same topics through `HELP TOPICS` and `HELP SEARCH words`. The command index follows the bundled menus. Each WordPress admin section links to relevant topics and sysop guidance.
+
 ## Where to start on develop
 
 | Task | Entry point | What to expect |
@@ -153,8 +157,7 @@ See the [Installation Guide](INSTALL.md) for service requirements and configurat
 - `QUERY MSGS` and `QUERY MSG <id>` pickup with JS8-origin-only defaults, an all-eligible opt-in, and a per-user off setting.
 - Durable duplicate suppression and optional post-storage ACK. Long or incompatible messages from other sources direct the caller to the site's Personal Mail.
 
-The browser user manual is available under `help/` on the configured BBS URL.
-It covers browser workflows and terminal commands and is available before sign-in.
+The JS8 map links to the browser manual. Search for `RIG.GET_HEALTH` to interpret JS8Modem status on the selected port.
 
 The JS8 Received Map and terminal show who heard this station and read-only
 direct or one-relay reachability evidence. An opt-in site-wide PSK Reporter

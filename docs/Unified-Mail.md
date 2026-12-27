@@ -53,6 +53,8 @@ Terminal actions use vertical bars between fields. A blank mode keeps the origin
 
 QWK/REP and POP3S/SMTP are access methods. They do not create duplicate inboxes. Packet and FidoNet read state uses the existing reader flags. Other unified flags belong to the account. Moving a pending message to trash does not cancel delivery. Unlinked terminal callers have no WordPress trash or user preferences.
 
+Open **Mailbox help** or **Permissions and RF access** above the folder links. At the interactive node use `HELP mailbox` for the guided workflow or `MAIL HELP` for direct commands. Direct replies and forwards submit immediately.
+
 ## Sysop configuration
 
 Use **Anything Goes BBS → Users & Security → Authentication & permissions**. Load a scope before saving overrides. Start with `default`, then a mode such as `mode:JS8`, a WordPress ID such as `user:42`, or `user:42:JS8`. A setting of Inherit leaves the broader decision in place. A `port:7` denial takes priority. User-specific permission overrides a port grant. Use the exact displayed mode names.

@@ -114,6 +114,8 @@ final class CM_FIDO_Terminal_Guide
             'Getting around'=>'GUIDE HELP|approved','Node commands'=>'?',
             'Packet mail commands'=>'packet:?|approved','FidoNet commands'=>'fido:?|approved',
             'Station information'=>'INFO','Text prompts this call'=>'MENU OFF|approved',
+            'Online help topics'=>'HELP TOPICS','Personal mail guide'=>'HELP mailbox',
+            'Display and BBS flags'=>'HELP display','Operations guide'=>'HELP sysop|sysop',
         ],'any');
         $ops = [
             'Worker status'=>'SYSOP WORKERS','Callers and oversight'=>'@callers',

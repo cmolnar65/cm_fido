@@ -1,5 +1,7 @@
 # WordPress administration map
 
+Open the **Help** tab at the top of a BBS admin screen or expand **Help for** the current section below the navigation bar. Select an article or **Search all help**. Use **Find a setting or former menu item** to locate a configuration screen by its previous name.
+
 ## Common tasks after upgrading
 
 | I need to… | Open under Anything Goes BBS |

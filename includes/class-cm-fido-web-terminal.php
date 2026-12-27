@@ -157,6 +157,7 @@ final class CM_FIDO_Web_Terminal
         ?>
         <main class="cm-fido-web-terminal">
             <h1><?php esc_html_e('Packet Terminal', 'anything-goes-bbs'); ?></h1>
+            <a target="_blank" rel="noopener" href="<?php echo esc_url(CM_FIDO_BBS_URL::url('help/terminal/')); ?>"><?php esc_html_e('Terminal help (new tab)', 'anything-goes-bbs'); ?></a>
             <?php if ($available): ?>
                 <section data-web-terminal data-endpoint="<?php echo esc_url(admin_url('admin-ajax.php', 'https')); ?>"
                     data-socket="<?php echo esc_attr($socket); ?>"

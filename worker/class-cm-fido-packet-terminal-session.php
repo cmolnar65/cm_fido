@@ -16,51 +16,13 @@ require_once __DIR__ . '/class-cm-fido-terminal-upload.php';
 require_once __DIR__ . '/class-cm-fido-terminal-zmodem-upload.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-telnet-login-screen.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-screens.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-native-help.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-colors.php';
 
 /** Terminal state for one Port 2 connection. */
 final class CM_FIDO_Packet_Terminal_Session
 {
     use CM_FIDO_Terminal_Mail_Reader;
-
-    private const NODE_HELP = 'BBS FIDO SETTINGS MAIL NEWMAIL CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON JS8 STATS VERSION';
-    private const MAIL_HELP = [
-        'A - Abort pending output',
-        'MAIL - Unified Inbox and Sent Mail',
-        'AREAS - List enabled bulletin areas',
-        'AREA tag - Select an area; AREA - returns to personal mail',
-        'B - Log off',
-        'CMSPASS - Winlink credential settings location',
-        'HOMEBBS - View your home BBS',
-        'WP name or callsign - Search White Pages',
-        'SWP n - Compose personal mail to a White Pages result',
-        'INFO - Show station information',
-        'I call - Search the white pages by callsign, with optional wildcards (pending)',
-        'I@ bbs / IZ zip / IH route - Search by BBS, postcode, or hierarchical route (pending)',
-        'K n / KM - Delete personal mail by number or delete your read personal mail',
-        'L [n or n-n] / LR - List the current area or personal inbox; LR sorts oldest first',
-        'LL n - List one message',
-        'LP / LM - List personal mail; LB lists the selected bulletin area',
-        'ANSI area lists: number, * unread, sender, UTC date/time, subject when space permits',
-        'LN LY LH LK LF L$ LD - Filter by message status (pending)',
-        'N [name] / NAME [name] - View or set your packet profile name',
-        'NODE - Return to the node prompt',
-        'OP n - Set the number of lines per page (pending)',
-        'PASS - Set your BBS password (pending)',
-        'POLLRMS - RMS status; sysop CLI polls support sanitized notice diagnostics',
-        'QWK DOWNLOAD [ZMODEM|YMODEM] - Download offline mail; QWK UPLOAD [YMODEM|ZMODEM] - Upload REP; QWK HELP lists all commands',
-        'Q [location] / QTH [location] / ZIP [postal code] - View or set packet profile details',
-        'R n - Read in the current area or inbox; RP n always reads personal mail',
-        'READ name - Read a file (pending)',
-        'S - Compose in the current area or inbox',
-        'SP [call[@route]] - Send personal mail; SB [@route] posts to the current area',
-        'SP SMTP:address - Authorized Internet text mail. Use web Personal Mail or POP3S/SMTP for attachments.',
-        'SR n [@route] - Reply in the current area or inbox; SRP n replies to personal mail',
-        'REPLY n [@route] - Reply privately to the sender of a bulletin in the current area',
-        'End a draft with /EX or Ctrl-Z. /ABORT cancels it.',
-        'X - Toggle expert mode for this session (no automatic menus)',
-        'YAPP - Download a file using YAPP (pending)',
-    ];
 
     private const NODE_PENDING = [
         'MHL', 'MHV', 'MHUV', 'MHLV', 'AXMHEARD', 'STREAMS',
@@ -1119,6 +1081,14 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->menu = $this->displayLines = [];
             $this->areaMenuTitle = '';
             $this->areaCounts = false;
+            if ((($command === 'HELP' && $argument !== '' && strcasecmp($argument, 'MENU') !== 0)
+                || ($command === 'MAIL' && strcasecmp($argument, 'HELP') === 0))
+                && $this->interactiveGuide() && class_exists('CM_FIDO_Help_Registry')) {
+                $topic = $command === 'MAIL' ? 'mailbox commands' : $argument;
+                $this->printMailResult('MAIL', CM_FIDO_Help_Registry::terminal($topic, $this->treeCaller()['sysop']));
+                $this->prompt();
+                return;
+            }
             if ($command === 'SYSOP' && in_array(strtoupper($argument), ['MENU', 'HELP'], true)) {
                 $this->sysopMenu(strcasecmp($argument, 'MENU') === 0);
                 $this->prompt();
@@ -1499,7 +1469,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printScreenHelp(): void
     {
         if ($this->interactiveGuide()) {
-            $this->printLine('MAIN or MENU ROOT - Main menu. BACK - Up one menu. BBS - Packet mail. GUIDE HELP - Quick guide.');
+            $this->printLine('MAIN or MENU ROOT - Main menu. BACK - Up one menu. BBS - Packet mail. GUIDE HELP - Quick guide. HELP TOPICS - Manual. HELP SEARCH words - Find a topic.');
         }
         if ($this->treeRoot() !== '') {
             $this->printLine('Custom menus: MENU redraws; MENU ROOT returns to the assigned root; BACK goes up; HELP MENU lists entry help; MENU OFF restores direct commands.');
@@ -2044,7 +2014,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 if (!$this->menuEnabled() && $this->hasCustomScreen('node')) {
                     $this->showNodeScreen();
                 } else {
-                    $this->printLine(self::NODE_HELP . ($this->fileCaller() ? ' FILES' : '') . ($this->canUseDoors() ? ' DOORS' : ''));
+                    $this->printLine(CM_FIDO_Native_Help::NODE_HELP . ($this->fileCaller() ? ' FILES' : '') . ($this->canUseDoors() ? ' DOORS' : ''));
                 }
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printLine('SYSOP - Show node maintenance commands');
@@ -3058,7 +3028,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case '?':
             case 'HELP':
                 $this->printScreenHelp();
-                $this->printLine(implode("\n", self::MAIL_HELP));
+                $this->printLine(implode("\n", CM_FIDO_Native_Help::MAIL_HELP));
                 if ($this->fileCaller()) {
                     $this->printLine('FILES - Browse the caller file catalog');
                 }
@@ -3894,12 +3864,14 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printMonitorLine('Local station queries (no RF): ' . CM_FIDO_JS8_Queries::station() . ' BULLS? | INFO? | QUERY MSGS', $port);
+                    $this->printMonitorLine('Check BBS AUTO, @ALLCALL and per-requester cooldown on this port. EXIT then HELP js8-status for details.', $port);
                     $this->printMonitorLine('HB | HB STATUS | RIG STATUS | VERSION | FREE (sysop)', $port);
                     $this->printMonitorLine('TXQUEUE [ID] | TXQUEUE CANCEL ID - Pending work on this port (sysop).', $port);
                     $this->printMonitorLine('TXQUEUE HOLD | TXQUEUE RESUME - Pause new BBS TX. Expiry continues.', $port);
                     $this->printMonitorLine('RX STATUS | RX BUFFERS - Protection and recent partial frames without text.', $port);
                     $this->printMonitorLine('RIG STATUS and HB STATUS show hold reasons; eligible JS8Modem interruption holds may recover after the configured delay.', $port);
                     if ((CM_FIDO_JS8_Received::receivePorts()[$port]['driver'] ?? '') === 'js8modem') {
+                        $this->printMonitorLine('RIG STATUS uses RIG.GET_HEALTH when supported. Check sample age and failure streak before relying on PTT.', $port);
                         $this->printMonitorLine('FREQ [Hz] | BAND [40m] | OFFSET [500-2500 Hz] | SPEED [NORMAL/FAST/SLOW]', $port);
                         $this->printMonitorLine('JS8Modem SPEED selects BBS TX only; all A/B/E RX modes remain enabled. SPEED or RIG STATUS shows both.', $port);
                         $this->printMonitorLine('TX speed defaults to Normal on worker start and survives modem reconnects.', $port);

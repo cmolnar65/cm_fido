@@ -191,7 +191,11 @@ final class CM_FIDO_Admin_Navigation
 
     public static function assets(): void
     {
-        if (!self::section()) return;
+        $key = self::section();
+        if (!$key) return;
+        if (function_exists('get_current_screen') && ($screen = get_current_screen())) {
+            $screen->add_help_tab(['id'=>'cm-fido-section', 'title'=>self::SECTIONS[$key], 'content'=>self::help($key)]);
+        }
         wp_enqueue_style('cm-fido-admin-nav', CM_FIDO_URL.'assets/admin-navigation.css', [], CM_FIDO_VERSION);
         wp_enqueue_script('cm-fido-admin-nav', CM_FIDO_URL.'assets/admin-navigation.js', [], CM_FIDO_VERSION, true);
     }
@@ -239,6 +243,18 @@ final class CM_FIDO_Admin_Navigation
         return $html;
     }
 
+    private static function help(string $key): string
+    {
+        $section = CM_FIDO_Help_Registry::sections()[$key];
+        $html = '<p>'.esc_html(array_shift($section)).'</p>';
+        $topics = CM_FIDO_Help_Registry::topics(true);
+        foreach ($section as $slug) {
+            $html .= '<p>'.self::link(CM_FIDO_BBS_URL::url('help/'.$slug.'/'), $topics[$slug]['title'])
+                .' &mdash; '.esc_html($topics[$slug]['summary']).'</p>';
+        }
+        return $html.self::link(CM_FIDO_BBS_URL::url('help/'), 'Search all help');
+    }
+
     public static function navigation(): void
     {
         global $plugin_page;
@@ -261,6 +277,7 @@ final class CM_FIDO_Admin_Navigation
             echo '<section><h2>'.esc_html($label).'</h2><ul>'.self::items([$id]).'</ul></section>';
         }
         echo '</details>';
+        echo '<details><summary>Help for '.esc_html(self::SECTIONS[$key]).'</summary>'.self::help($key).'</details>';
         if ($plugin_page !== self::slug($key)) {
             echo '<p>'.self::link(self::url($key),self::SECTIONS[$key]).' / '.esc_html(self::$pages[$plugin_page]).'</p>';
             echo '<details><summary>Related tasks</summary><ul>'.self::items([$key]).'</ul></details>';

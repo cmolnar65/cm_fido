@@ -377,6 +377,12 @@ sudo jq -r --arg since "$(date -u -d '8 hours ago' +%Y-%m-%dT%H:%M:%S)" '
 
 For live monitoring, pipe `sudo tail -n 0 -F /var/lib/cm-fido/handshakes.jsonl` into the same `jq` filter. Remove the filename at the end and add `--unbuffered`. A completed outbound pair is **Transport delivered** in **Recent hatches**. This records acknowledgment by the peer's mailer. Check with the upstream sysop for its import and publication result. A blank result for an idle link can simply mean the upstream has offered no files. FileFix service replies and rescan deliveries are queued for the requesting node; issuing FileFix commands to an upstream from a dedicated sysop panel is not implemented.
 
+## Online help
+
+Open **Help** from BBS home. Search for a command or phrase such as `GUIDE SENT`, `NET/ROM` or `@ALLCALL`. Follow related topics to move between caller instructions and service details. The menu command index describes the bundled menus. Assigned custom menus can differ. Use `HELP MENU` in the caller session to check the actual choices.
+
+The public manual contains general guidance. WordPress administrators see the sysop article and maintenance commands. Terminal sessions check the linked caller independently. An observer, editor or coordinator designation alone does not grant sysop access. Avoid serving cached administrator pages to anonymous visitors.
+
 ## Shared terminal navigation
 
 Go to **Anything Goes BBS → Station Setup → Terminal screen editor → Terminal main menu, station news and staff**. Web Terminal, SSH and ANSI Telnet use [the same action list](Terminal-User-Guide.md#main-menu). Each client still negotiates its own encoding and dimensions. Existing door restrictions and binary file transfer capabilities apply.

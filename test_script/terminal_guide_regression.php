@@ -70,6 +70,10 @@ foreach (['web','ssh','telnet'] as $transport) {
     guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),"$transport MAIN from packet");
     guide_check(str_contains(typed($x,'SYSOP MENU'),'Forwarding and mail'),"$transport sysop dashboard");
     guide_check(str_contains(typed($x,'BACK'),'Personal mail'),"$transport BACK");
+    foreach (['HELP TOPICS'=>'HELP SEARCH', 'HELP SEARCH @ALLCALL'=>'js8-status', 'HELP mailbox'=>'GUIDE IN',
+        'MAIL HELP'=>'MAIL MODES', 'HELP sysop'=>'GUIDE USER', 'HELP js8-status'=>'RIG.GET_HEALTH'] as $request=>$match) {
+        guide_check(str_contains(typed($x,$request),$match),"$transport $request");
+    }
 }
 $x=new $class($station,false,'',false,false,'',$id,'web');
 $reader = ['kind'=>'bulletin','area'=>'TEST','rows'=>[],'unread'=>false,'index'=>0,'message'=>null,'notice'=>''];
@@ -104,6 +108,8 @@ guide_check(!str_contains(typed($x,'F'),'Port number') && get_current_user_id()=
 typed($x,'/ABORT');
 $limit = static function ($caps) { unset($caps['manage_options']); return $caps; };
 add_filter('user_has_cap',$limit);
+guide_check(str_contains(typed($x,'HELP sysop'),'Unknown topic'),'Help rechecks sysop access');
+guide_check(str_contains(typed($x,'HELP SEARCH OUTREVIEW'),'No matches'),'Caller search hides sysop commands');
 guide_check(str_contains(typed($x,'GUIDE REVIEW'),'Access denied.'),'Typed review denied after sysop permission removal');
 $delegate = static fn()=>['staff'=>[$id=>'observer']];
 add_filter('pre_option_cm_fido_terminal_guide',$delegate,20);
