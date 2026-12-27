@@ -50,10 +50,26 @@ trait CM_FIDO_Terminal_Guide_Session
         if ($last) { $this->guideLast = gmdate('Y-m-d H:i',$last); }
         if (!$this->expert && ($this->userId || $this->packetId)) {
             $this->printLine('Last call (UTC) - '.$this->guideLast);
-            if (!$this->pendingCaller) {
-                $notice=CM_FIDO_Caller_Notices::line($this->userId,$this->packetId,'terminal',true);
-                if ($notice!=='') $this->printLine($notice);
-            }
+        }
+    }
+
+    private function guideLoginNotices(string $mail,string $tour): void
+    {
+        $lines=array_values(array_filter([...explode("\n",$mail),$tour]));
+        if (!$lines) return;
+        if (!$this->screenArtworkActive || ($screen=$this->screenContext())===null) {
+            foreach ($lines as $line) $this->printLine($line);
+            return;
+        }
+        $layout=$this->screenSettings($screen)['layout'];
+        $afterMenu=$layout['row']+$layout['lines'];
+        $rows=array_values(array_filter(range(1,min($this->rows,28)),static fn(int $row): bool =>
+            $row!==$layout['prompt_row'] && ($row>$afterMenu || $row<$layout['row'])));
+        // Use the space below the menu first and leave the prompt row available.
+        $rows=array_slice($rows,-count($lines));
+        if (!$rows) return;
+        foreach (array_slice($lines,-count($rows)) as $i=>$line) {
+            $this->output.=sprintf("\x1b[%d;1H\x1b[2K",$rows[$i]).$this->encodeDisplay($this->displayLabel($line,$this->columns-1));
         }
     }
 

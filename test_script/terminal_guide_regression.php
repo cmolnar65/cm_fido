@@ -50,6 +50,14 @@ $prop = static fn($name)=>new ReflectionProperty($class,$name);
 foreach (['web','ssh','telnet'] as $transport) {
     $x=new $class($station,$transport==='telnet','',false,false,'',$transport==='web'?$id:0,$transport);
     if ($transport==='ssh') { $x->receive("$id 80 25\n"); }
+    if ($transport!=='telnet') {
+        guide_check(str_contains($x->output,'Unread Inbox:') && str_contains($x->output,'Mail notices: FTN'),
+            "$transport displays the mailbox summary and mode notice at login");
+        if (str_contains($x->output,"\x1b[2J")) {
+            guide_check(strrpos($x->output,'Mail notices: FTN')>strrpos($x->output,"\x1b[2J"),
+                "$transport displays mode notices after the ANSI menu redraw");
+        }
+    }
     if ($transport==='telnet') {
         // Inject the authenticated identity without storing or changing any WordPress password.
         $prop('loginStage')->setValue($x,'');

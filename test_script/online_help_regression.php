@@ -51,7 +51,8 @@ foreach ([false, true] as $staff) {
             }
             help_check($registered, "Registered WordPress route for $path");
             if (str_starts_with($path, '?')) {
-                help_check(in_array($path,['?caller_files=1','?mailbox=in','?mailbox=sent','?offline_mail=1'],true), "Known home action $path");
+                help_check(in_array($path,['?caller_files=1','?mailbox=in','?mailbox=sent','?mailbox=address-book',
+                    '?mailbox=drafts','?offline_mail=1'],true), "Known home action $path");
             }
         }
         foreach ($entry['related'] as $target) {

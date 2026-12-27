@@ -423,9 +423,11 @@ final class CM_FIDO_Packet_Terminal_Session
         if (!$this->expert && !$this->fido && !$this->mail && (($this->menuMode && $this->treeRoot() !== '') || $this->hasCustomScreen('node') || $this->bundledScreenFits('node'))) {
             $this->showNodeScreen();
         }
-        if ($this->interactiveGuide() && !$this->expert && $this->guideFirstCall
-            && CM_FIDO_First_Login::terminalInvitation($this->userId,$this->packetId)) {
-            $this->printLine('New caller? GUIDE TOUR covers display, navigation, mail and station services.');
+        if ($this->interactiveGuide() && ($this->userId || $this->packetId)) {
+            $mail=$this->pendingCaller?'':CM_FIDO_Caller_Notices::line($this->userId,$this->packetId,'terminal',true);
+            $tour=$this->guideFirstCall && CM_FIDO_First_Login::terminalInvitation($this->userId,$this->packetId)
+                ? 'New caller? GUIDE TOUR covers display, navigation, mail and station services.' : '';
+            $this->guideLoginNotices($mail,$tour);
         }
         $this->prompt();
     }
