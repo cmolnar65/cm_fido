@@ -2,7 +2,7 @@
 
 See [Unified Personal Mail](Unified-Mail.md) for the MAIL command, Inbox and Sent Mail, mode selection and RF advisory.
 
-Use this guide when connected to a Anything Goes BBS station. Type commands at the prompt and press Enter. Command names are case-insensitive. In the syntax below, square brackets mark optional arguments and words such as `tag` and `n` stand for values you supply.
+Use this guide when connected to an Anything Goes BBS station. Type commands at the prompt and press Enter. Command names are case-insensitive. In the syntax below, square brackets mark optional arguments and words such as `tag` and `n` stand for values you supply.
 
 ## Connect and sign in
 
@@ -18,6 +18,36 @@ SSH encrypts the connection. Telnet and BPQTermTCP send credentials in cleartext
 
 In the web terminal, press Enter to send the command line and Ctrl-Z to end a draft when the menu supports it. It uses your existing WordPress sign-in. See [Web Terminal setup](INSTALL.md#optional-web-terminal) for station configuration.
 
+## Main menu
+
+Web Terminal, SSH and ANSI Telnet share one menu. Type a number and press Enter, or move with the arrows and press Enter. Numbers follow the choices actually available to your account. For scripts, use commands. **Type `BBS` at the node prompt or any main-menu submenu to enter packet mail directly.** The single letter `B` at the node still signs off.
+
+| Choice | What you can do |
+| --- | --- |
+| Personal mail | Read Inbox and Sent, search either folder, compose, reply, forward or restore deleted messages. |
+| Public messages | Scan all or subscribed areas, choose packet bulletins or FidoNet echomail, and set the reader filter. |
+| Station news | Read the current sysop announcement with `GUIDE NEWS`. |
+| Files and offline mail | Browse, find new files, search the catalog or open QWK/REP. |
+| Radio and network | List ports, heard stations, links, nodes and routes. Choose an enabled JS8 console port. |
+| People and chat | See connected users, open Chat or read station information. |
+| Doors | Open the available games. Games depend on station and client support. |
+| My settings | Check account details and group preferences for display, reading, scans and transfers. |
+| Packet BBS and FidoNet | Enter the original `BBS` or `FIDO` command environment. |
+| Help and commands | Read the quick guide or native command references. |
+| Station operations | Open available staff tools. |
+| Log off | Close this session with `BYE`. |
+
+Use `BACK` or Esc in a built-in submenu, `MAIN` or `MENU ROOT` to return home, and `HELP MENU` to see current choices. Use `NODE` from a mail area. Finish or cancel a draft, exit a game or chat, or disconnect a remote link before navigating. In a native graphical message list, `FIND text` moves to the next matching sender or subject among loaded rows and wraps around. Page down to load more.
+
+### Guided personal mail
+
+1. Choose Personal mail and Inbox, or enter `GUIDE IN`. Use `GUIDE SENT` for outgoing mail. Search either folder with `GUIDE SEARCH` or `GUIDE FINDOUT`. Each row includes the delivery mode, peer, subject and date. An asterisk identifies unread mail.
+2. Enter a row number. Use `N` and `P` within the page, Enter to list again, and Enter at the list to leave. Use the arrow keys to scroll long ANSI results. Type `TRASH` on the open message or `RESTORE` from its deleted folder.
+3. Choose `R` on received mail, `F` to forward, or `GUIDE WRITE` to start fresh. Press Enter to keep the original port and mode when allowed. A forward requires a destination. To originate Packet, JS8 or APRS mail, enter a port first. The station checks permissions again on send.
+4. Type the message, then `/EX` on its own line. Check the destination and mode before typing `SEND` in uppercase. Use `/ABORT` to discard. A failed delivery never switches modes automatically. Drafts are local to this session.
+
+Amateur radio transmissions are public and may be monitored. You are responsible for what you transmit. The reminder does not block a message based on personal content.
+
 ## Terminal display
 
 After signing in over Telnet, SSH, or the web terminal, use `DISPLAY` to see the active mode and the available choices.
@@ -30,7 +60,7 @@ After signing in over Telnet, SSH, or the web terminal, use `DISPLAY` to see the
 
 The BBS saves the choice per signed-in account and connection type. The graphical menus use an 80×25 fallback and adapt to the reported terminal size. On SSH, request an interactive PTY if your client does not allocate one by default.
 
-In Normal help mode, detected ANSI terminals open the Node, Packet BBS, and FidoNet menus automatically. Selecting another graphical display mode redraws the current menu in the compatible encoding. DISPLAY TEXT shows native commands for the current context. An explicit MENU OFF remains in effect when the display mode changes. Each menu shows its location at the top. The menus stay active as you move between screens. Choose **Text commands** (or enter `MENU OFF`) to switch to command-only mode for the rest of that connection. Enter `MENU` to switch back. Use `/B` in Chat to return to the Node menu. Choose **Logout** at the bottom of the Node menu to end the session.
+In Normal help mode, detected ANSI terminals open the Main Menu at the node and the matching native menus in Packet BBS and FidoNet. Selecting another graphical display mode redraws the current menu in the compatible encoding. DISPLAY TEXT shows native commands for the current context. An explicit MENU OFF remains in effect when the display mode changes. Each menu shows its location at the top. The menus stay active as you move between screens. Choose **Text commands** (or enter `MENU OFF`) to switch to command-only mode for the rest of that connection. Enter `MENU` to switch back. Use `/B` in Chat to return to the Node menu. Choose **Log off** at the bottom of the Main Menu to end the session.
 
 FidoNet opens in **NetMail**. Type the complete menu number (including 10, 11 and higher) and press Enter, or move the highlight with Up and Down and press Enter. Menus with only nine or fewer entries also accept an immediate single-digit shortcut. In **Bulletin areas** and **Echomail areas**, use Up, Down, Page Up, and Page Down, then press Enter to select an area. Area lists show one name with Unread and Total counts when space permits. Narrow screens show an unread marker. Longer area lists provide a **Next page of areas** choice. Use `L` to list messages in the selected area. Typed commands such as `AREA tag` and `R n` still work. In the web terminal, leave the command field empty to use the navigation keys and press Enter after typing a menu number.
 
@@ -251,6 +281,8 @@ The draft body accepts UTF-8 and is limited to 16,000 bytes. If delivery status 
 
 ## Sysop commands
 
+Enter `SYSOP MENU` for Station operations on the shared menu. See [staff permissions, caller review and rollback](Web-Sysop-Guide.md#shared-terminal-navigation). Use `SYSOP HELP` in the relevant command environment for native maintenance syntax.
+
 Use an approved linked WordPress packet profile with the `manage_options` capability for terminal sysop access. In ANSI mode, choose **Sysop** from the Node, Packet BBS, or FidoNet menu, or enter `SYSOP MENU`. Enter `SYSOP HELP` in those contexts for the corresponding command list.
 
 | Menu | Command | What it does |
@@ -350,7 +382,7 @@ Saving creates a review item. Release it separately from the NTS workspace.
 
 ## Caller Settings
 
-Open **Caller Settings** from the authenticated terminal menu or enter `SETTINGS` to see account access and the current preferences. Use commands such as `SETTINGS NEWMAIL all`, `SETTINGS READER unread`, `SETTINGS DISPLAY cp437`, `SETTINGS MENUS text`, `SETTINGS HELP expert`, `SETTINGS PROTOCOL ymodem`, or `SETTINGS QUOTE off`. The quote preference applies to terminal bulletin replies. Expert help suppresses menus that would otherwise appear automatically at login, after commands, or when changing Node/BBS/FidoNet contexts. Explicit MENU, HELP or ?, area lists, readers, and other requested screens remain available; the display encoding is unchanged. Use SETTINGS HELP normal to restore automatic menus, or X to toggle for this session at the Packet BBS prompt. A saved Caller Settings help preference overrides the legacy Packet user Expert flag. For an immediate session display or navigation override, use the existing display and menu commands.
+Open **Caller Settings** from the authenticated terminal menu or enter `SETTINGS` to see account access and the current preferences. Use commands such as `SETTINGS NEWMAIL all`, `SETTINGS READER unread`, `SETTINGS DISPLAY cp437`, `SETTINGS MENUS text`, `SETTINGS HELP expert`, `SETTINGS PROTOCOL ymodem`, or `SETTINGS QUOTE off`. The quote preference applies to terminal bulletin replies. Expert help suppresses menus that would otherwise appear automatically at login, after commands, or when changing Node/BBS/FidoNet contexts. Explicit MENU, HELP or ?, area lists, readers, and other requested screens remain available; the display encoding is unchanged. Use SETTINGS HELP normal to restore automatic menus, or X to toggle for this session at the Packet BBS prompt. On Web Terminal, SSH and Telnet, Expert on the Packet user record takes precedence over saved Normal help. An expert starts at a text prompt and can still request a menu with `MENU` or `MAIN`. For an immediate session display or navigation override, use the existing display and menu commands.
 
 Use `SETTINGS PROFILE NAME`, `QTH`, `ZIP`, or `HOMEBBS` followed by a value to edit the supported profile fields. Use the Packet profile on the web to request a callsign. The **Caller Settings** tile at the bottom of the web BBS home’s right column shows the same account preferences for linked callers. Account approval and Packet posting grants are managed by the sysop.
 

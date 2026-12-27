@@ -9,6 +9,7 @@ if (!defined('ABSPATH')) {
 }
 
 require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
+require_once __DIR__ . '/trait-cm-fido-terminal-guide.php';
 require_once __DIR__ . '/class-cm-fido-terminal-door.php';
 require_once __DIR__ . '/class-cm-fido-terminal-download.php';
 require_once __DIR__ . '/class-cm-fido-terminal-upload.php';
@@ -114,6 +115,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $bulletinArea = '';
     private array $whitePagesResults = [];
     private ?array $draft = null;
+    use CM_FIDO_Terminal_Guide_Session;
+
     private bool $expert = false;
     private int $userId = 0;
     private int $packetId = 0;
@@ -201,6 +204,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $doorInputCr = false;
     private int $nextDoorAccessCheck = 0;
     private array $menu = [];
+    private string $activeTreeTitle = '';
     private array $treePath = [];
     private array $treeEntries = [];
     private bool $treeVisible = false;
@@ -382,6 +386,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 'CALLER_NAME' => $first ?: ($call ?: ($username ?: 'Guest'))];
         }
         return $this->screenIdentity + [
+            'LAST_CALL' => $this->guideLast, 'SESSION_TIME' => gmdate('H:i').' UTC',
+            'ACCESS_LEVEL' => $this->pendingCaller ? 'Pending' : ($this->userId || $this->packetId ? 'Caller' : 'Guest'),
             'CALLER_NAME' => 'Guest', 'FIRST_NAME' => '', 'CALLSIGN' => '', 'USERNAME' => '',
             'BBS_NAME' => (string) (($general['bbs_name'] ?? '') ?: $this->station['bbs']),
             'NODE_CALL' => (string) end($node), 'NODE_ALIAS' => count($node) === 2 ? $node[0] : '',
@@ -431,6 +437,13 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $this->loadDisplayPreference();
         $this->recordPort2Heard();
+        if ($this->interactiveGuide()) {
+            $this->guideWelcome();
+            if ($this->expert) {
+                $this->prompt();
+                return;
+            }
+        }
         if ($this->ansiDisplay()) {
             $this->displayHeading($this->screenText('{BBS_NAME}'));
         }
@@ -993,6 +1006,20 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
+        if ($command === 'BACK' && $this->builtInGuide && $argument === '' && ($this->mail || $this->fido)
+            && !$this->guideForm && !$this->filesMenu && !$this->doorsMenu) {
+            $this->dispatch('NODE');
+            return;
+        }
+        if ($this->reader !== null && $command === 'FIND' && $this->reader['message'] === null && !$this->guideForm) {
+            $this->findReaderHeader($argument);
+            return;
+        }
+        if ($this->guideForm || ($this->interactiveGuide()
+            && (($command === 'GUIDE' && !$this->filesMenu && !$this->doorsMenu) || ($command === 'MENU' && strtoupper($argument) === 'ROOT')
+                || ($command === 'MAIN' && $argument === '') || ($command === 'SYSOP' && strtoupper($argument) === 'MENU')))) {
+            if ($this->guideInput($line, $command, $argument)) { return; }
+        }
         if (!$this->mail && !$this->fido && !$this->filesMenu && !$this->doorsMenu && !$this->treeAction
             && $this->customMenuInput($command, $argument)) {
             return;
@@ -1471,6 +1498,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function printScreenHelp(): void
     {
+        if ($this->interactiveGuide()) {
+            $this->printLine('MAIN or MENU ROOT - Main menu. BACK - Up one menu. BBS - Packet mail. GUIDE HELP - Quick guide.');
+        }
         if ($this->treeRoot() !== '') {
             $this->printLine('Custom menus: MENU redraws; MENU ROOT returns to the assigned root; BACK goes up; HELP MENU lists entry help; MENU OFF restores direct commands.');
         }
@@ -3051,6 +3081,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case 'X':
                 $this->expert = !$this->expert;
+                if ($this->interactiveGuide() && !$this->expert) {
+                    $this->menuMode = ($this->callerPreferences()['menus'] ?? 'menu') === 'menu';
+                }
                 $this->printLine($this->expert ? 'Expert mode on.' : 'Expert mode off.');
                 if ($this->automaticMenuEnabled()) {
                     $this->openMenu(true);
@@ -4543,6 +4576,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->readerEscapeAt = 0.0;
             if ($this->reader !== null && $this->menuEnabled()) {
                 $this->readerKey('ESC');
+            } elseif ($this->treeVisible && $this->builtInGuide && $this->line === '') {
+                $this->selectCustomEntry(0);
             }
         }
         if ($this->winlinkGateway !== null) {
@@ -4718,7 +4753,18 @@ final class CM_FIDO_Packet_Terminal_Session
         if (isset($preferences['menus'])) {
             $this->menuMode = $preferences['menus'] === 'menu';
         }
-        if (isset($preferences['help'])) {
+        if ($this->recordExpert === null) {
+            $this->recordExpert = $this->expert;
+            if ($this->interactiveGuide() && $this->terminalCaller && $this->userId && class_exists('CM_FIDO_Packet_Users')) {
+                $this->recordExpert = !empty(CM_FIDO_Packet_Users::terminal_profile($this->userId)->expert);
+            }
+        }
+        if ($this->interactiveGuide()) {
+            $previousExpert = $this->expert;
+            $this->expert = $this->recordExpert || ($preferences['help'] ?? 'normal') === 'expert';
+            if ($this->expert) { $this->menuMode = false; }
+            elseif ($previousExpert && !isset($preferences['menus'])) { $this->menuMode = true; }
+        } elseif (isset($preferences['help'])) {
             $this->expert = $preferences['help'] === 'expert';
         }
         if ($this->displayTransport === '') {
@@ -4930,7 +4976,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $reading = $shortcuts && $this->reader !== null && $this->menuEnabled();
         if ($byte === "\x1b") {
-            $this->readerEscapeAt = $reading && $this->line === '' ? microtime(true) + 0.18 : 0.0;
+            $this->readerEscapeAt = ($reading || ($shortcuts && $this->treeVisible && $this->builtInGuide)) && $this->line === '' ? microtime(true) + 0.18 : 0.0;
             $this->afterCr = false;
             $this->displayEscape = $byte;
             return true;
@@ -4949,6 +4995,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->displayEscape = '';
             if ($this->displayTransport === 'ssh' && preg_match('/^\x1b\[8;([0-9]{1,5});([0-9]{1,5})t$/D', $sequence, $size)) {
                 $this->resizeDisplay((int) $size[2], (int) $size[1]);
+            } elseif ($shortcuts && $this->treeVisible && $this->builtInGuide && $this->line === '' && $sequence === "\x1b[27~") {
+                $this->selectCustomEntry(0);
             } elseif ($reading && $this->line === '' && $this->displayTransport === 'web' && $sequence === "\x1b[28~") {
                 $this->readerKey('REFRESH');
             } elseif ($reading && $this->line === '' && preg_match('/^\x1b(?:\[|O)([ABCD]|[56]~|27~)$/D', $sequence, $key)) {
@@ -5342,6 +5390,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function screenContext(): ?string
     {
         if ($this->treeVisible && $this->treePath && !$this->mail && !$this->fido && !$this->filesMenu && !$this->doorsMenu) {
+            if ($this->builtInGuide) { return 'node'; }
             return 'tree-' . end($this->treePath);
         }
         if ($this->areaMenuTitle !== '') {
@@ -5434,13 +5483,13 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function treeRoot(): string
     {
-        $config = CM_FIDO_Menu_Trees::saved();
+        $config = $this->navigationTree();
         return $config['enabled'] ? CM_FIDO_Menu_Trees::root($config, $this->treeCaller()) : '';
     }
 
     private function currentTreeEntries(): ?array
     {
-        $config = CM_FIDO_Menu_Trees::saved();
+        $config = $this->navigationTree();
         if (!$config['enabled']) { $this->treePath = []; return null; }
         $caller = $this->treeCaller();
         $root = CM_FIDO_Menu_Trees::root($config, $caller);
@@ -5455,6 +5504,7 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             if (!$valid) { $this->treePath = array_slice($this->treePath, 0, $i); break; }
         }
+        $this->activeTreeTitle = $config['menus'][end($this->treePath)]['title'] ?? 'Custom menu';
         $entries = [];
         foreach ($config['menus'][end($this->treePath)]['entries'] ?? [] as $entry) {
             if (!CM_FIDO_Menu_Trees::allowed($entry['access'], $caller)) { continue; }
@@ -5483,7 +5533,9 @@ final class CM_FIDO_Packet_Terminal_Session
         foreach ($entries as $n => $entry) {
             $this->menu[] = [$this->screenText($entry['label']), 'TREE ' . ($n + 1), $entry['key']];
         }
-        $this->menu[] = ['Back / return to root', 'TREE 0'];
+        if (!$this->builtInGuide || count($this->treePath) > 1) {
+            $this->menu[] = ['Back / return to root', 'TREE 0'];
+        }
         if ($this->menuEnabled()) { $this->drawMenu($clear); }
         else {
             $this->printLine($this->screenText($this->menuLocation()));
@@ -5560,6 +5612,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('Menu mode off. Enter MENU to turn it back on.'); $this->prompt(); return true;
         }
         if ($command === 'HELP' && strtoupper($argument) === 'MENU') {
+            $this->menu = [];
             $this->leaveScreenArtwork();
             foreach ($this->currentTreeEntries() ?? [] as $i => $entry) {
                 $this->printLine(($i + 1) . ' ' . $entry['label'] . ' - ' . ($entry['help'] ?: $entry['target']));
@@ -5624,6 +5677,13 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $screen = $this->screenContext();
         $title = $settings['custom'] ? $this->screenText($settings['title']) : ($screen === 'files' ? 'Files' : $this->menuLocation());
+        if ($this->treeVisible && $this->builtInGuide && !empty($settings['bundled'])) {
+            $art = str_replace(['Location','{QTH:21}','DISPLAY TEXT: native text  |  MENU: redraw'],
+                ['Last call (UTC)','{LAST_CALL:21}','BACK  |  MAIN  |  HELP MENU  |  BBS  |  MENU OFF'], $art);
+            if ($this->guideTheme !== 'classic') {
+                $art = str_replace(["\x1b[1;34m","\x1b[1;36m","\x1b[1;33m"], $this->terminalColor('menu'), $art);
+            }
+        }
         $art = CM_FIDO_Terminal_Screens::substitute($art, ['SCREEN_TITLE' => $title] + $this->screenValues());
         $art = $this->effectiveDisplay() === 'CP437' ? $art : self::convertDisplayText($art, 'CP437', 'UTF-8');
         if ($this->telnet) {
@@ -5759,7 +5819,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function menuLocation(): string
     {
         if ($this->treeVisible && $this->treePath && !$this->mail && !$this->fido && !$this->filesMenu && !$this->doorsMenu) {
-            return CM_FIDO_Menu_Trees::saved()['menus'][end($this->treePath)]['title'] ?? 'Custom menu';
+            return $this->activeTreeTitle;
         }
         if ($this->areaMenuTitle !== '') {
             return $this->areaMenuTitle;
@@ -6009,7 +6069,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine(implode("\n", array_slice($this->displayLines, $this->displayOffset, $pageSize)));
         $this->printLine(sprintf('Lines %d-%d of %d. Up/Down to page.',
             $this->displayOffset + 1, min(count($this->displayLines), $this->displayOffset + $pageSize), count($this->displayLines)));
-        if ($this->menuEnabled()) {
+        if (!$this->guideForm && $this->menuEnabled()) {
             $this->printLine('Press Enter to return to the menu.');
         }
         if ($prompt) {
@@ -6071,6 +6131,10 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function prompt(): void
     {
+        if ($this->guideForm) {
+            $this->output .= $this->encodeDisplay($this->guideForm['prompt'].'> ');
+            return;
+        }
         if ($this->js8Console !== null) {
             if ($this->ansiDisplay()) {
                 $this->drawJs8Console();

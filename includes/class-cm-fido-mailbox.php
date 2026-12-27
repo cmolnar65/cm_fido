@@ -291,6 +291,37 @@ final class CM_FIDO_Mailbox
             $body=trim($body."\n".$r['body']);
             if (in_array($mode,['JS8','APRS'],true)) $body=preg_replace('/[\r\n]+/',' ',$body);
         }
+        return $this->deliver($key,$action,$mode,$to,$port,$subject,$body);
+    }
+
+    public function composeModes(int $port): array
+    {
+        if ($this->review || $this->radio || $port < 0) { return []; }
+        $verified = CM_FIDO_Terminal_Callers::verified($this->user,$this->caller);
+        $modes = [];
+        foreach (CM_FIDO_Mail_Policy::MODES as $mode) {
+            if (!$this->user && !in_array($mode,['Local','FTN'],true)) { continue; }
+            if ($mode === 'Local' ? !$this->caller : !$verified) { continue; }
+            if (in_array($mode,['Packet','JS8','APRS'],true) !== ($port>0)) { continue; }
+            if ($this->allowed('send',$mode,$port)) { $modes[] = $mode; }
+        }
+        return $modes;
+    }
+
+    public function compose(string $mode,string $to,int $port,string $subject,string $body): string
+    {
+        $this->settings = CM_FIDO_Mail_Policy::settings();
+        if (!in_array($mode,$this->composeModes($port),true)) {
+            throw new RuntimeException('Delivery not authorized. Check mode and port.');
+        }
+        if (trim($to)==='' || trim($subject)==='' || strlen($subject)>128 || preg_match('/[[:cntrl:]]/',$to.$subject)) {
+            throw new RuntimeException('Check destination and subject.');
+        }
+        return $this->deliver('','compose',$mode,trim($to),$port,trim($subject),trim($body));
+    }
+
+    private function deliver(string $key,string $action,string $mode,string $to,int $port,string $subject,string $body): string
+    {
         if ($body==='' || strlen($body)>65536 || str_contains($body,"\0")) throw new RuntimeException('Check message length.');
         $user=$this->user;
         switch ($mode) {

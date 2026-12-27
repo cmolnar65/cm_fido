@@ -113,6 +113,9 @@ final class CM_FIDO_Menu_Trees
         echo '<form method="post" data-menu-tree><input type="hidden" name="screen" value="_trees">';
         wp_nonce_field('cm_fido_terminal_screens');
         echo '<textarea hidden name="tree_json">' . esc_textarea(wp_json_encode(self::saved())) . '</textarea>';
+        if (class_exists('CM_FIDO_Terminal_Guide')) {
+            echo '<textarea hidden data-guide-template>'.esc_textarea(wp_json_encode(CM_FIDO_Terminal_Guide::tree())).'</textarea>';
+        }
         echo '<div data-tree-editor></div><p><button class="button button-primary" type="submit">Save menu trees</button> <button class="button" type="submit" name="reset" value="1" formnovalidate>Restore built-in navigation</button></p></form></details>';
     }
 }

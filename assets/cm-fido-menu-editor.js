@@ -24,7 +24,8 @@
     document.querySelectorAll('[data-menu-tree]').forEach(form => {
         const json = form.querySelector('[name=tree_json]');
         const editor = form.querySelector('[data-tree-editor]');
-        const config = JSON.parse(json.value);
+        const template = form.querySelector('[data-guide-template]');
+        let config = JSON.parse(json.value);
         let dragged = null;
         const sync = () => { json.value = JSON.stringify(config); };
         const render = () => {
@@ -33,6 +34,49 @@
             enabled.addEventListener('change', () => { config.enabled = enabled.checked; sync(); });
             const label = make('label'); label.append(enabled, ' Enable custom menus');
             editor.append(label);
+            if (template) {
+                editor.append(button('Load shared main menu', () => {
+                    if (!window.confirm('Replace the working copy with the shared menu? Save to apply. Staff shortcuts in this copy are sysop-only.')) return;
+                    config = JSON.parse(template.value);
+                    sync();
+                    render();
+                }));
+            }
+            const sample = {role:'approved', transport:'web', caller:''};
+            const preview = make('pre', '', {'aria-live':'polite'});
+            editor.append(make('h3','Simulate navigation before saving'),
+                field('Profile',sample.role,v=>sample.role=v,access.slice(1)),
+                field('Connection',sample.transport,v=>sample.transport=v,['web','ssh','telnet','rf']),
+                field('Caller ID',sample.caller,v=>sample.caller=v),
+                button('Preview caller', () => {
+                    const allows = a => a==='any' || a===sample.role ||
+                        (a==='approved' && ['verified','sysop'].includes(sample.role)) ||
+                        (a==='verified' && sample.role==='sysop');
+                    const rule = config.rules.find(r=>(!r.caller || r.caller===sample.caller.trim()) &&
+                        (r.transport==='any' || r.transport===sample.transport) && allows(r.access));
+                    const lines = ['Preview only. Native permissions and service availability still apply.'];
+                    const seen = new Set();
+                    function visit(id, parents) {
+                        if (parents.includes(id)) { lines.push('Circular link to '+id); return; }
+                        if (seen.has(id)) return;
+                        seen.add(id);
+                        if (!Object.hasOwn(config.menus,id)) { lines.push('Missing menu '+id); return; }
+                        const menu = config.menus[id];
+                        lines.push(menu.title);
+                        const children = [];
+                        const keys = new Set();
+                        for (const entry of menu.entries.filter(e=>allows(e.access))) {
+                            if (entry.key && keys.has(entry.key)) lines.push('Duplicate shortcut '+entry.key);
+                            if (entry.key) keys.add(entry.key);
+                            lines.push('  '+entry.label+' -> '+entry.target);
+                            if (entry.type==='menu') children.push(entry.target);
+                        }
+                        children.forEach(child=>visit(child,[...parents,id]));
+                    }
+                    if (config.enabled && rule) visit(rule.root,[]);
+                    else lines.push('Built-in navigation');
+                    preview.textContent = lines.join('\n');
+                }),preview);
             const ids = Object.keys(config.menus);
             const move = (from, index, to, before) => {
                 if (!config.menus[from] || !config.menus[to] || !config.menus[from].entries[index]) return;

@@ -9,6 +9,12 @@ Current handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_058.md`
 
 This handoff records the current code and test state. Older operational observations and test results later in this document are historical unless the current sections say otherwise.
 
+## Post-release terminal checkpoint on develop
+
+- Shared Web Terminal, SSH and ANSI Telnet navigation uses `CM_FIDO_Terminal_Guide::tree()` with the existing validated menu model. The terminal session dispatches native commands and keeps guide form state per caller. Expert on the packet record takes priority at interactive login. See the [caller guide](../Terminal-User-Guide.md#main-menu) and [sysop configuration](../Web-Sysop-Guide.md#shared-terminal-navigation).
+- Keep the node command `BBS` available without navigating any menu. RF and BPQ have no guided landing tree. The supervised AX/IP FBB receiver must emit just its protocol greeting for `BBS`. VARA inbound uses packet login and the existing terminal path. No change to authentication, forwarding ownership, the radio protocol or recovery journals.
+- Run `scripts/check-plugin.sh` against disposable WordPress, plus `php test_script/rf_fbb_schedule_probe.php` for simulated VARA and physical-port scheduling. The new terminal fixture uses temporary tables, simulated authenticated Telnet state and the real session dispatcher. Do not infer live RF, production client or overnight results from these fixtures.
+
 ## Development checkpoint — December 27, 2026
 
 ### Release 0.5.8

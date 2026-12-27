@@ -210,6 +210,11 @@ final class CM_FIDO_Terminal_Screens
         check_admin_referer('cm_fido_terminal_screens');
         $post = wp_unslash($_POST);
         $screen = self::field($post, 'screen');
+        if ($screen === '_guide') {
+            CM_FIDO_Terminal_Guide::save($post);
+            wp_safe_redirect(add_query_arg(['page'=>self::PAGE,'saved'=>'1'],admin_url('admin.php')),303);
+            exit;
+        }
         if ($screen === CM_FIDO_Menu_Trees::KEY) {
             $saved = (array) get_option(self::OPTION, []);
             if (self::field($post, 'reset') === '1') {
@@ -510,6 +515,7 @@ final class CM_FIDO_Terminal_Screens
             echo '<p role="status">' . esc_html__('Screen settings saved.', 'anything-goes-bbs') . '</p>';
         }
         echo '<p><a href="' . esc_url(admin_url('admin.php?page=cm-fido-terminal-settings')) . '">' . esc_html__('Login artwork: Terminal Settings', 'anything-goes-bbs') . '</a></p>';
+        if (class_exists("CM_FIDO_Terminal_Guide")) { CM_FIDO_Terminal_Guide::admin(); }
         echo '<form method="post"><input type="hidden" name="screen" value="_global">';
         wp_nonce_field('cm_fido_terminal_screens');
         echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false) . '> '

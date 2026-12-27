@@ -371,6 +371,29 @@ sudo jq -r --arg since "$(date -u -d '8 hours ago' +%Y-%m-%dT%H:%M:%S)" '
 
 For live monitoring, pipe `sudo tail -n 0 -F /var/lib/cm-fido/handshakes.jsonl` into the same `jq` filter. Remove the filename at the end and add `--unbuffered`. A completed outbound pair is **Transport delivered** in **Recent hatches**. This records acknowledgment by the peer's mailer. Check with the upstream sysop for its import and publication result. A blank result for an idle link can simply mean the upstream has offered no files. FileFix service replies and rescan deliveries are queued for the requesting node; issuing FileFix commands to an upstream from a dedicated sysop panel is not implemented.
 
+## Shared terminal navigation
+
+Go to **Anything Goes BBS → Station Setup → Terminal screen editor → Terminal main menu, station news and staff**. Web Terminal, SSH and ANSI Telnet use [the same action list](Terminal-User-Guide.md#main-menu). Each client still negotiates its own encoding and dimensions. Existing door restrictions and binary file transfer capabilities apply.
+
+- The shared main menu defaults on. Enabled custom trees and existing custom Node screens take precedence. To return to classic navigation, clear the shared main menu checkbox and save. Reconnect to verify the login presentation.
+- Select classic, amber or green menu colors. Artwork can use `{LAST_CALL}`, `{SESSION_TIME}` and `{ACCESS_LEVEL}` in addition to existing placeholders. Use `{LAST_CALL:21}` to reserve 21 columns. Time is UTC. Last call is recorded at interactive login.
+- Save one station announcement up to 4096 bytes. A terminal editor can replace it with one line using `GUIDE PUBLISH` and explicit `PUBLISH` confirmation. The announcement is separate from packet bulletins and never enters the forwarding queue.
+- To customize, use **Load shared main menu** in the tree editor. This replaces the working copy after confirmation. Adjust labels, order, context, rules or help. Use **Preview caller** with the role, optional caller ID and connection. Preview runs no commands. Save after checking link targets and shortcuts. A saved copy has static staff shortcuts restricted to sysops. Custom trees can still separate transports if explicitly configured.
+- **Restore built-in navigation** removes saved tree overrides. Inspect any customized Node screen before troubleshooting a missing main menu. Keep `BBS` and `B` in their traditional roles and use command names in scripts.
+
+### Staff and oversight
+
+Staff assignments use one WordPress ID and profile per line, for example `42 observer`. An approved caller must have WordPress read access. Remove the line to revoke delegated access. The worker checks the assignment when an action is requested and before publication.
+
+| Profile | Access |
+| --- | --- |
+| observer | Read AX/IP heartbeat age, spool count and pending claims via `GUIDE HEALTH`. |
+| editor | Replace the current station announcement. |
+| coordinator | Both observer and editor functions. |
+| Sysop | Requires a linked packet profile and WordPress administrator capability. Includes workers, packet flags, forwarding queues, radio diagnostics, maintenance, and mailbox oversight. |
+
+The sysop can enter `GUIDE USER` to inspect packet flags or `GUIDE FLAGS` to propose a change using the native EU syntax. Verify the callsign and flags before typing `APPLY`. Use `GUIDE REVIEW` or `GUIDE OUTREVIEW` for read-only inbox or sent traffic. Enter a numeric WordPress ID, `packet:ID` for an unlinked caller, or `guest:CALL` for retained guest traffic. Reviews audit the actor and record, preserve read state and disallow reply, forward and delete. Use the existing worker and recovery pages for intervention. A spool file count alone does not establish a fault.
+
 ## Custom Node and Files screens
 
 Open **Anything Goes BBS → Station Setup → Terminal screen editor**. The screen registry now includes Node, Files, Packet BBS, Personal Mail, Bulletins, FidoNet, NetMail, EchoMail, bulletin/echo/file area selectors, Doors, Chat, New Mail, Caller Settings, Offline Mail, and Node/Packet/FidoNet Sysop screens. Login artwork remains in **Terminal Settings → ANSI login screen**. Original bundled 80×25 ANSI artwork is supplied for every menu and the optional Telnet login, without requiring an upload. The global checkbox disables both bundled and uploaded ANSI artwork (including login); the per-screen checkbox selects the artwork or original layout. Existing explicitly disabled settings are honored. Each card saves and resets independently. Existing Node and Files settings survive upgrades. The optional native text checkbox retains existing native menu overrides; leave it off for artwork-only changes.
@@ -381,7 +404,7 @@ The saved-layout preview shows sample entries and classic ANSI colors; save befo
 
 Use placeholders in artwork, titles and configured labels: `{BBS_NAME}`, `{CALLER_NAME}`, `{FIRST_NAME}`, `{CALLSIGN}`, `{USERNAME}`, `{NODE_CALL}`, `{NODE_ALIAS}`, `{BBS_CALL}`, `{SYSOP_NAME}`, `{QTH}`, `{FIDONET_ADDRESS}`, `{VERSION}`. Menu artwork also supports `{SCREEN_TITLE}` for the current menu location. BBS name and station details come from configured settings; BBS_CALL is the existing terminal protocol callsign, not the BBS name. The greeting prefers the recorded first name, then approved callsign, account username, or Guest. For artwork reserve cells with a width, e.g. `{BBS_NAME:30}` or `{CALLER_NAME:20}`; the value is padded/truncated and sanitized before insertion. Plain tokens have no fixed padding. The login screen has no authenticated identity until successful sign-in. Reconnect or redraw after saving.
 
-Callers can enter DISPLAY ANSI (alias for DISPLAY CP437) to select ANSI graphics; SSH, browser and XTERM/VT220 Telnet sessions use UTF-8, while compatible ANSI-BBS Telnet sessions retain CP437. Display changes redraw the current menu in Normal help mode; DISPLAY TEXT restores the native command list and MENU OFF is respected. In the Packet Users card, Expert (menus on request) suppresses automatic menu displays; explicit MENU, HELP and requested readers/lists remain available. A saved Caller Settings help preference overrides the legacy flag. Bundled and uploaded artwork require compatible non-RF ANSI (Telnet, SSH or browser terminal) with graphical menu mode and at least 80×25 cells. Smaller terminals use built-in ANSI; RF, ASCII (DISPLAY TEXT is an alias for DISPLAY ASCII) and MENU OFF retain native text. When split monitoring is active the built-in layout protects the monitor pane. Test both modes and check permissions before using a new artwork set.
+Callers can enter DISPLAY ANSI (alias for DISPLAY CP437) to select ANSI graphics; SSH, browser and XTERM/VT220 Telnet sessions use UTF-8, while compatible ANSI-BBS Telnet sessions retain CP437. Display changes redraw the current menu in Normal help mode; DISPLAY TEXT restores the native command list and MENU OFF is respected. In the Packet Users card, Expert (menus on request) suppresses automatic menu displays; explicit MENU, HELP and requested readers/lists remain available. Expert on the Packet user record takes priority over saved Normal help for Web Terminal, SSH and Telnet. Bundled and uploaded artwork require compatible non-RF ANSI (Telnet, SSH or browser terminal) with graphical menu mode and at least 80×25 cells. Smaller terminals use built-in ANSI; RF, ASCII (DISPLAY TEXT is an alias for DISPLAY ASCII) and MENU OFF retain native text. When split monitoring is active the built-in layout protects the monitor pane. Test both modes and check permissions before using a new artwork set.
 
 ### Custom menu trees and caller profiles
 

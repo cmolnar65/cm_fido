@@ -55,7 +55,7 @@ try {
         usleep(10000);
     }
     bootstrap_check($failures === [] && count($sent) === 1 && $sent[0][0] === $peer
-        && str_contains($sent[0][1], '[BPQ-0.1.1.0-B2F]'), 'fresh child loads WordPress fixture and emits actual receiver greeting');
+        && $sent[0][1] === "[BPQ-0.1.1.0-B2F]\rde KO4YAW>\r\n", 'fresh child loads WordPress fixture and emits actual receiver greeting');
     bootstrap_check($parent->readyForCleanup() === [$id] && $parent->outstanding() === [$id], 'child reports durable ID without deleting parent spool');
     $info = json_decode((string) file_get_contents($root . '/startup.json'), true);
     bootstrap_check(is_array($info) && (int) ($info['pid'] ?? 0) > 0 && (int) $info['pid'] !== getmypid()

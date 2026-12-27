@@ -179,6 +179,26 @@ trait CM_FIDO_Terminal_Mail_Reader
         return true;
     }
 
+    /** Search just the authorized rows already in the list. Never fetch or mark a body. */
+    private function findReaderHeader(string $term): void
+    {
+        $state = &$this->reader;
+        $count = count($state['rows']);
+        if ($term !== '') {
+            for ($offset = 1; $offset <= $count; ++$offset) {
+                $index = ($state['index'] + $offset) % $count;
+                $row = $state['rows'][$index];
+                if (stripos($row->from_field.' '.$row->subject,$term) !== false) {
+                    $state['index'] = $index;
+                    $this->drawReader();
+                    return;
+                }
+            }
+        }
+        $state['notice'] = $term === '' ? 'FIND sender or subject' : 'No match in loaded headers. Page down to load more.';
+        $this->drawReader();
+    }
+
     private function readerKey(string $key): void
     {
         if ($this->terminalCaller && !$this->refreshCallerAccess()) {
@@ -349,7 +369,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             }
             $empty = $state['unread'] ? 'No unread messages. Press U to show all.' : 'No messages in this mailbox.';
             $this->terminalColoredLine($state['rows'] === [] ? 'information' : 'navigation',
-                $this->displayLabel($state['rows'] === [] ? ($state['notice'] ?: $empty) : 'Arrows/Pg  Enter Read  Esc Menu'));
+                $this->displayLabel($state['notice'] ?: ($state['rows'] === [] ? $empty : 'Arrows/Pg  Enter Read  Esc Menu  FIND text')));
             $state['notice'] = '';
             $toggle = $state['unread'] ? 'U Switch to All' : 'U Switch to Unread';
             $this->terminalColoredLine('navigation', $this->readerCanFilter()

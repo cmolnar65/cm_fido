@@ -6,6 +6,10 @@ Additional Wildcat BBS material is available in the [RetroArchive Wildcat collec
 
 Anything Goes BBS baseline is [`develop` at `75f9741`](https://github.com/cmolnar65/cm_fido/commit/75f9741dc56bb438c269892c6825b0061a244878). The comparison covers the documented feature set, including optional services that a sysop can enable.
 
+## Develop update for terminal navigation
+
+The [shared Main Menu](Terminal-User-Guide.md#main-menu) now follows the classic task-oriented layout with personal mail, public areas, station news, files, chat, doors and settings. Sysops can preview caller menus, delegate narrow duties and review mail. The station announcement is a single current notice. A historical newsletter library, conference-wide configuration, caller questionnaires and live paging are separate gaps. The comparison below describes the earlier baseline.
+
 ## Main menu and caller services
 
 | Wildcat workflow | Anything Goes BBS today | Gap |

@@ -1,0 +1,135 @@
+<?php
+declare(strict_types=1);
+if (PHP_SAPI !== 'cli' || !getenv('CM_FIDO_TEST_WP_ROOT')) { exit(2); }
+chdir(dirname(__DIR__));
+$_SERVER['SERVER_NAME']='localhost';
+$_SERVER['HTTP_HOST']='localhost';
+$_SERVER['REQUEST_METHOD']='GET';
+$_SERVER['REQUEST_URI']='/cm-fido/?mailbox=in';
+require getenv('CM_FIDO_TEST_WP_ROOT').'/wp-load.php';
+global $wpdb;
+$id=(int)get_users(['role'=>'administrator','fields'=>'ID','number'=>1])[0];
+wp_set_current_user(0);
+function guide_check(bool $ok,string $description): void {
+    if (!$ok) { throw new RuntimeException('FAIL: '.$description); }
+    echo "PASS: $description\n";
+}
+function typed($session,string $line): string {
+    $session->output = '';
+    $session->receive($line."\r");
+    return $session->output;
+}
+add_filter('pre_option_cm_fido_terminal_news',static fn()=>'Fixture news');
+add_filter('pre_option_cm_fido_terminal_guide',static fn()=>['staff'=>[]]);
+add_filter('pre_option_cm_fido_caller_settings_wp_'.$id,static fn()=>['help'=>'normal','menus'=>'menu']);
+add_filter('update_user_metadata',static fn($check,$user,$key)=>$key==='cm_fido_terminal_last'?true:$check,10,3);
+CM_FIDO_Terminal_Screens::reload([]);
+foreach (['',...CM_FIDO_Terminal_Guide::PROFILES] as $role) {
+    $tree = CM_FIDO_Terminal_Guide::tree($role);
+    guide_check(CM_FIDO_Menu_Trees::validate($tree)!==null,'Navigation validation '.$role);
+    guide_check(CM_FIDO_Menu_Trees::root($tree,['transport'=>'rf'])==='','No RF menu '.$role);
+}
+
+$table=$wpdb->prefix.'cm_fido_netmail';
+$ddl=$wpdb->get_row("SHOW CREATE TABLE $table",ARRAY_N);
+if ($wpdb->query('CREATE TEMPORARY TABLE '.substr($ddl[1],13))===false) exit(2);
+$wpdb->insert($table,['id'=>32,'recipient_user_id'=>$id,'subject'=>'UNIFIED TOPIC','body'=>'UNIFIED TEXT','from_name'=>'Net user','origin_address'=>'1:2/3','received_at'=>gmdate('Y-m-d H:i:s'),'dedupe_key'=>hash('sha256','fixture'),'packet_sha256'=>hash('sha256','packet')]);
+
+foreach (['users','callsigns'] as $n) {
+    $t=$wpdb->prefix.'cm_fido_packet_'.$n;
+    $schema=$wpdb->get_row("SHOW CREATE TABLE $t",ARRAY_N);
+    if ($wpdb->query('CREATE TEMPORARY TABLE '.substr($schema[1],13))===false) exit(2);
+}
+$wpdb->insert($wpdb->prefix.'cm_fido_packet_users',['user_id'=>$id,'callsign'=>'K1ABC','approval_status'=>'approved','updated_at'=>gmdate('Y-m-d H:i:s')]);
+$wpdb->insert($t,['user_id'=>$id,'callsign'=>'K1ABC','callsign_key'=>'K1ABC','claim_status'=>'active','created_at'=>gmdate('Y-m-d H:i:s')]);
+require_once 'worker/class-cm-fido-packet-terminal-data.php'; require_once 'worker/class-cm-fido-packet-terminal-auth.php';
+require 'worker/class-cm-fido-packet-terminal-session.php';
+$station=['node'=>'TEST','callsign'=>'TEST','welcome'=>'','alias'=>'TEST','nodecall'=>'TEST','bbs'=>'TEST'];
+$class=CM_FIDO_Packet_Terminal_Session::class;
+$prop = static fn($name)=>new ReflectionProperty($class,$name);
+foreach (['web','ssh','telnet'] as $transport) {
+    $x=new $class($station,$transport==='telnet','',false,false,'',$transport==='web'?$id:0,$transport);
+    if ($transport==='ssh') { $x->receive("$id 80 25\n"); }
+    if ($transport==='telnet') {
+        // Inject the authenticated identity without storing or changing any WordPress password.
+        $prop('loginStage')->setValue($x,'');
+        $prop('userId')->setValue($x,$id);
+        $prop('display')->setValue($x,'CP437');
+        $x->receive("DISPLAY ANSI\rMENU\r");
+    }
+    $labels=array_column($prop('menu')->getValue($x),0);
+    guide_check(in_array('Personal mail',$labels,true) && in_array('Station operations',$labels,true),"$transport shows caller and sysop menus");
+    $expected ??= $labels;
+    guide_check($expected===$labels,"$transport identical actions");
+    guide_check(str_contains(typed($x,'1'),'Inbox'),"$transport personal mail menu");
+    $x->output = '';
+    $x->receive("\x1b[27~");
+    guide_check(str_contains($x->output,'Personal mail'),"$transport escape returns to main");
+    typed($x,'1');
+    guide_check(str_contains(typed($x,'BBS'),'Connected to BBS') && $prop('mail')->getValue($x),"$transport direct BBS from submenu");
+    guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),"$transport MAIN from packet");
+    guide_check(str_contains(typed($x,'SYSOP MENU'),'Forwarding and mail'),"$transport sysop dashboard");
+    guide_check(str_contains(typed($x,'BACK'),'Personal mail'),"$transport BACK");
+}
+$x=new $class($station,false,'',false,false,'',$id,'web');
+$reader = ['kind'=>'bulletin','area'=>'TEST','rows'=>[],'unread'=>false,'index'=>0,'message'=>null,'notice'=>''];
+foreach (['Traffic','Field day'] as $index=>$subject) {
+    $reader['rows'][] = (object)['id'=>$index+1,'subject'=>$subject,'from_field'=>'K1ABC','sent_at'=>'','unread'=>true];
+}
+$prop('reader')->setValue($x,$reader);
+typed($x,'FIND field');
+guide_check($prop('reader')->getValue($x)['index']===1,'Find selects a loaded subject without opening mail');
+typed($x,'MAIN');
+guide_check($prop('reader')->getValue($x)===null,'MAIN releases reader input');
+guide_check(str_contains(typed($x,'3'),'Fixture news'),'News reachable by menu');
+typed($x,'1');
+guide_check(str_contains(typed($x,'1'),'UNIFIED TOPIC'),'Inbox lists fixture by menu');
+guide_check(str_contains(typed($x,'1'),'UNIFIED TEXT'),'Reader opens by number');
+typed($x,'R');
+guide_check(str_contains(typed($x,''),'[FTN]'),'Reply keeps original transport');
+typed($x,'/ABORT');
+typed($x,'GUIDE WRITE');
+foreach (['','FTN','Person@1:2/3','Subject'] as $line) { typed($x,$line); }
+$queries = $wpdb->num_queries;
+typed($x,'First line');
+typed($x,'BBS');
+guide_check($wpdb->num_queries === $queries,'Draft body entry avoids mailbox queries');
+$out = typed($x,'/EX');
+guide_check(str_contains($out,'type SEND') && !$prop('mail')->getValue($x),'Draft keeps command text and requires explicit confirmation');
+guide_check(str_contains(typed($x,'no'),'Cancelled.'),'Cancel without queueing');
+typed($x,'GUIDE REVIEW');
+typed($x,(string)$id);
+guide_check(str_contains(typed($x,'1'),'review only'),'Oversight is read only');
+guide_check(!str_contains(typed($x,'F'),'Port number') && get_current_user_id()===0,'No reviewer forward or actor leak');
+typed($x,'/ABORT');
+$limit = static function ($caps) { unset($caps['manage_options']); return $caps; };
+add_filter('user_has_cap',$limit);
+guide_check(str_contains(typed($x,'GUIDE REVIEW'),'Access denied.'),'Typed review denied after sysop permission removal');
+$delegate = static fn()=>['staff'=>[$id=>'observer']];
+add_filter('pre_option_cm_fido_terminal_guide',$delegate,20);
+guide_check(!str_contains(typed($x,'GUIDE HEALTH'),'Access denied.'),'Observer sees health');
+guide_check(str_contains(typed($x,'GUIDE PUBLISH'),'Access denied.'),'Observer cannot publish');
+guide_check(str_contains(typed($x,'GUIDE FLAGS'),'Access denied.'),'Observer cannot edit flags');
+remove_filter('pre_option_cm_fido_terminal_guide',$delegate,20);
+remove_filter('user_has_cap',$limit);
+guide_check(!CM_FIDO_Terminal_Guide::grants('coordinator','review') && !CM_FIDO_Terminal_Guide::grants('observer','publish'),'Staff boundaries');
+$wpdb->update($wpdb->prefix.'cm_fido_packet_users',['expert'=>1],['user_id'=>$id]);
+$x=new $class($station,false,'',false,false,'',$id,'web');
+guide_check(!str_contains($x->output,'Personal mail') && !str_contains($x->output,"\x1b"),'Expert prompt only');
+guide_check(str_contains(typed($x,'BBS'),'Connected to BBS') && !str_contains($x->output,'Bulletin areas'),'Expert BBS directly without menu');
+guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),'Expert explicitly requests menus');
+foreach ([[true,false],[false,true]] as [$packet,$bpq]) {
+    $x=new $class($station,false,'',$packet,$bpq,'',0,'telnet');
+    $prop('loginStage')->setValue($x,'');
+    $prop('userId')->setValue($x,$id);
+    $out=typed($x,'BBS');
+    guide_check(str_contains($out,'Connected to BBS') && str_contains($out,'de TEST>') && !str_contains($out,'Main Menu'),'Scripted BBS enters packet mail without guided output');
+}
+
+wp_set_current_user($id);
+require_once ABSPATH.'wp-admin/includes/template.php';
+ob_start();
+CM_FIDO_Terminal_Guide::admin();
+CM_FIDO_Menu_Trees::admin();
+$html = ob_get_clean();
+guide_check(str_contains($html,'Built-in navigation preview') && str_contains($html,'data-guide-template'),'Admin preview and editable template render');

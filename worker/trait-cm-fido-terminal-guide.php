@@ -1,0 +1,351 @@
+<?php
+declare(strict_types=1);
+
+/** Per-connection menus and line forms. Never intercept packet, BPQ or forwarding traffic. */
+trait CM_FIDO_Terminal_Guide_Session
+{
+    private ?bool $recordExpert = null;
+    private bool $builtInGuide = false;
+    private string $guideTheme = 'classic';
+    private string $guideLast = 'First call';
+    private array $guideForm = [];
+    private array $guideTree = [];
+
+    private function interactiveGuide(): bool
+    {
+        return !$this->packet && !$this->bpqTerm && in_array($this->displayTransport,['web','telnet','ssh'],true)
+            && class_exists('CM_FIDO_Terminal_Guide');
+    }
+
+    private function guideWelcome(): void
+    {
+        $this->guideTheme = CM_FIDO_Terminal_Guide::settings()['theme'];
+        if ($this->guideTheme !== 'classic') {
+            $this->terminalColors['menu'] = $this->guideTheme === 'green' ? 92 : 93;
+        }
+        $last = 0;
+        if ($this->userId) {
+            $last = (int)get_user_meta($this->userId,'cm_fido_terminal_last',true);
+            update_user_meta($this->userId,'cm_fido_terminal_last',time());
+        } elseif ($this->packetId) {
+            $key = 'cm_fido_terminal_last_packet_'.$this->packetId;
+            $last = (int)get_option($key,0);
+            update_option($key,time(),false);
+        }
+        if ($last) { $this->guideLast = gmdate('Y-m-d H:i',$last); }
+        if (!$this->expert && ($this->userId || $this->packetId)) { $this->printLine('Last call (UTC) - '.$this->guideLast); }
+    }
+
+    private function navigationTree(): array
+    {
+        $custom = CM_FIDO_Menu_Trees::saved();
+        $this->builtInGuide = false;
+        if ($custom['enabled'] || !$this->interactiveGuide() || !empty(CM_FIDO_Terminal_Screens::saved()['node']['custom'])) { return $custom; }
+        $settings = CM_FIDO_Terminal_Guide::settings();
+        if (!$settings['enabled']) { return $custom; }
+        $this->builtInGuide = true;
+        $profile = $settings['staff'][$this->userId] ?? '';
+        return $this->guideTree[$profile] ??= CM_FIDO_Terminal_Guide::tree($profile);
+    }
+
+    private function guideAsk(string $step, string $prompt): void
+    {
+        $this->guideForm['step'] = $step;
+        $this->guideForm['prompt'] = $prompt;
+    }
+
+    private function guideInput(string $line, string $command, string $argument): bool
+    {
+        if (!$this->guideForm && $command !== 'GUIDE') {
+            if ($this->treeRoot() === '') { return false; }
+            if ($command === 'SYSOP' && (!$this->builtInGuide || !$this->treeCaller()['sysop'])) { return false; }
+            if ($this->filesMenu || $this->doorsMenu) { $this->dispatch('BACK'); }
+            if ($this->fido || $this->mail) { $this->dispatch('NODE'); }
+            if ($this->fido || $this->mail || $this->closing) { return true; }
+            $this->reader = null;
+            $this->treePath = $command === 'SYSOP' ? ['home','ops'] : [];
+            $this->menuMode = true;
+            $this->showCustomMenu(true);
+            $this->prompt();
+            return true;
+        }
+        $this->leaveScreenArtwork();
+        $this->treeVisible = false;
+        $this->menu = $this->displayLines = [];
+        $this->reader = null;
+        $this->areaMenuTitle = '';
+        $this->areaCounts = false;
+        $text = trim($line);
+        $step = $this->guideForm['step'] ?? '';
+        $action = $this->guideForm['action'] ?? strtolower($argument);
+        $next = '';
+        // A body line is local draft data. Defer mailbox and policy queries until SEND.
+        if ($step === 'body' && !in_array(strtoupper($text),['/ABORT','/EX'],true)) {
+            if (strlen($this->guideForm['body']) + strlen($line) + 1 > 65536) {
+                $this->printLine('Line not added. Message limit reached. Finish with /EX or cancel with /ABORT.');
+            } else {
+                $this->guideForm['body'] .= $line."\n";
+            }
+            $this->prompt();
+            return true;
+        }
+        $previous = get_current_user_id();
+        try {
+            if ($this->pendingCaller || (!$this->userId && !$this->packetId)) { throw new RuntimeException('Sign in with an approved account.'); }
+            if ($step !== '' && (strtoupper($text) === '/ABORT' || ($step !== 'body' && strtoupper($text) === 'BACK'))) {
+                $this->guideForm = [];
+                $this->printLine('Closed without sending.');
+            } else {
+                wp_set_current_user($this->userId);
+                $this->guideForm['action'] = $action;
+                $next = $this->guideStep($action,$step,$text);
+            }
+        } catch (RuntimeException $error) {
+            $this->printLine($error->getMessage());
+            if ($step === 'confirm' && isset($this->guideForm['body'])) {
+                $this->printLine('Draft retained. Use /ABORT to discard or correct the destination.');
+                $this->guideAsk('retry','Destination or /ABORT');
+            } else {
+                $this->guideForm = [];
+            }
+        } finally {
+            wp_set_current_user($previous);
+        }
+        if ($next !== '') {
+            $this->guideForm = [];
+            if ($action === 'file') {
+                $this->dispatch('FILES');
+                if (!$this->filesMenu) { return true; }
+            }
+            $this->dispatch($next);
+        } else {
+            $this->prompt();
+        }
+        return true;
+    }
+
+    private function guideStep(string $action, string $step, string $text): string
+    {
+        $form = &$this->guideForm;
+        if (in_array($action,['health','publish','review','outreview','user','flags'],true)) {
+            if ($this->userId) { wp_cache_delete($this->userId,'user_meta'); }
+            $profile = CM_FIDO_Terminal_Guide::settings()['staff'][$this->userId] ?? '';
+            if (!CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)
+                && !($this->userId && user_can($this->userId,'read') && CM_FIDO_Terminal_Guide::grants($profile,$action))) {
+                throw new RuntimeException('Access denied.');
+            }
+        }
+        $info = [
+            'help'=>"Select a number or use arrows and Enter. BACK goes up, MAIN returns home.\nBBS enters packet mail. NODE returns from mail. B or BYE logs off at the node.\nHELP MENU lists actions. MENU OFF hides menus. MENU restores them.\nUse /ABORT in a form. MAIL HELP lists direct commands.",
+            'profile'=>'SETTINGS PROFILE NAME|QTH|ZIP|HOMEBBS [new value]. Use SETTINGS HELP for current preferences.',
+            'radio'=>"PORTS lists available ports. CONNECT port callsign opens a link.\nMON port watches traffic. MON OFF stops it. /DISCONNECT leaves a remote link.\n".CM_FIDO_Mail_Policy::WARNING,
+            'areas'=>"BBS or FIDO, then AREAS and AREA tag. In FIDO use SUBSCRIBE or UNSUBSCRIBE in the selected area.\nL lists messages. R number reads. U switches unread in the graphical list.\nFIND text searches loaded headers. NEWMAIL scans your areas. NODE returns.",
+            'news'=>$action==='news' ? (CM_FIDO_Terminal_Guide::news() ?: 'No station news posted.') : '',
+        ];
+        if (isset($info[$action])) {
+            $form = [];
+            $this->printMailResult('MAIL',$info[$action]);
+            return '';
+        }
+        if ($action === 'health') {
+            wp_cache_delete('cm_fido_packet_forwarding_status','options');
+            $snapshot = get_option('cm_fido_packet_forwarding_status',[]);
+            $health = $snapshot['axip'] ?? [];
+            $age = time() - (int)($snapshot['published_at'] ?? 0);
+            $this->printLine(!$health || $age>45 ? 'No recent AX/IP heartbeat.' :
+                sprintf('AX/IP snapshot %ds ago. Inbound files %s. Pending claims %s.', $age,
+                    $health['spool']['files'] ?? '?',$health['pending']['claim'] ?? '?'));
+            $form = [];
+            return '';
+        }
+        if ($action === 'publish') {
+            if (!$step) {
+                $this->printLine(CM_FIDO_Terminal_Guide::news() ?: 'No station news posted.');
+                $this->guideAsk('news','Replacement announcement or /ABORT');
+            } elseif ($step === 'news' && $text !== '') {
+                $form['news'] = sanitize_text_field($text);
+                $this->guideAsk('approve','Type PUBLISH to replace current news');
+            } else {
+                if ($step === 'approve' && $text === 'PUBLISH') {
+                    update_option(CM_FIDO_Terminal_Guide::NEWS,$form['news'],false);
+                    CM_FIDO_Mail_Policy::audit('station-news',$this->userId,'',true);
+                    $this->printLine('Station news saved.');
+                } else { $this->printLine('Unchanged.'); }
+                $form = [];
+            }
+            return '';
+        }
+        if (in_array($action,['file','js8','user','flags'],true)) {
+            if (!$step) {
+                if ($action === 'js8') {
+                    $ports = array_keys(CM_FIDO_JS8_Received::receivePorts());
+                    if (!$ports) { throw new RuntimeException('No enabled JS8 ports.'); }
+                    $this->printLine('Enabled JS8 ports - '.implode(', ',$ports));
+                }
+                $this->guideAsk('input',match($action) {
+                    'file'=>'File search words','js8'=>'JS8 port',
+                    'flags'=>'Call and flags, e.g. K1ABC +EXPERT, or /ABORT',default=>'Packet callsign or /ABORT',
+                });
+            } elseif ($action === 'file' && $text !== '') {
+                return 'SEARCH '.$text;
+            } elseif ($action === 'js8' && preg_match('/^[1-9][0-9]{0,4}$/D',$text)) {
+                return 'JS8 CONSOLE '.$text;
+            } elseif ($action === 'user' && preg_match('/^[A-Z0-9\/-]{1,16}$/iD',$text)) {
+                $this->printLine((string)CM_FIDO_Packet_Terminal_Data::sysop($this->userId,'EU',$text));
+                $form = [];
+            } elseif ($action === 'flags' && $step === 'input' && preg_match('/^[A-Z0-9\/-]{1,16}( [+-][A-Z]+)+$/iD',$text)) {
+                $form['edit'] = strtoupper($text);
+                $this->guideAsk('confirm','Apply '.$form['edit'].'? Type APPLY');
+            } elseif ($action === 'flags' && $step === 'confirm' && $text === 'APPLY') {
+                $this->printLine((string)CM_FIDO_Packet_Terminal_Data::sysop($this->userId,'EU',$form['edit']));
+                CM_FIDO_Mail_Policy::audit('terminal-flags',$this->userId,$form['edit'],true);
+                $form = [];
+            } else { throw new RuntimeException('Invalid input or cancelled.'); }
+            return '';
+        }
+        $this->guideMail($action,$step,$text);
+        return '';
+    }
+
+    private function guideMail(string $action, string $step, string $text): void
+    {
+        $form = &$this->guideForm;
+        $review = in_array($action,['review','outreview'],true);
+        $sent = in_array($action,['sent','outreview','findout','outtrash'],true);
+        $trash = in_array($action,['trash','outtrash'],true);
+        if (!$step) {
+            $form += ['page'=>1,'search'=>'','owner'=>$this->userId,'packet'=>$this->packetId,'guest'=>''];
+            if ($review) {
+                $this->guideAsk('owner','Read-only review - WP ID, packet:ID or guest:CALL');
+                return;
+            }
+            if (in_array($action,['search','findout'],true)) {
+                $this->guideAsk('search','Search words');
+                return;
+            }
+            if ($action === 'write') {
+                $form['operation'] = 'compose';
+                $step = 'start';
+            } elseif (!in_array($action,['in','sent','trash','outtrash'],true)) {
+                throw new RuntimeException('Use GUIDE HELP.');
+            }
+        }
+        if ($step === 'owner') {
+            if (!preg_match('/^(?:([1-9][0-9]*)|packet:([1-9][0-9]*)|guest:([A-Z0-9\/-]{1,16}))$/iD',$text,$m)) {
+                throw new RuntimeException('Invalid mailbox.');
+            }
+            $form['owner'] = (int)$m[1];
+            $form['packet'] = (int)($m[2] ?? 0);
+            $form['guest'] = strtoupper($m[3] ?? '');
+        }
+        $box = new CM_FIDO_Mailbox($form['owner'],$form['packet'],$review?$this->userId:0,$form['guest']);
+        if ($review && $step === 'owner') {
+            CM_FIDO_Mail_Policy::audit('review-list',$form['owner'],$text,true);
+        }
+        if ($step === 'search') { $form['search'] = $text; }
+        $key = strtoupper($text);
+        if ($step === 'list' || $step === 'read') {
+            if ($step === 'read' && !$review && !$trash && in_array($key,['R','F'],true)) {
+                $form['operation'] = $key === 'R' ? 'reply' : 'forward';
+                $step = 'start';
+            } elseif ($step === 'read' && !$review && $key === ($trash?'RESTORE':'TRASH')) {
+                $box->trash($form['key'],$trash);
+                $this->printLine('Mailbox updated.');
+            } elseif ($step === 'list' && ctype_digit($text) && isset($form['keys'][(int)$text-1])) {
+                $form['index'] = (int)$text-1;
+                $step = 'open';
+            } elseif ($step === 'read' && in_array($key,['N','P'],true) && isset($form['keys'][$form['index']+($key==='N'?1:-1)])) {
+                $form['index'] += $key==='N'?1:-1;
+                $step = 'open';
+            } elseif ($step === 'list' && $key==='N' && $form['more']) {
+                ++$form['page'];
+            } elseif ($step === 'list' && $key==='P' && $form['page']>1) {
+                --$form['page'];
+            } elseif ($step === 'list' && $key==='') {
+                $form = [];
+                return;
+            }
+        }
+        if ($step === 'open') {
+            $form['key'] = $form['keys'][$form['index']];
+            $row = $box->open($form['key'],true,$trash);
+            $this->guideAsk('read','N/P list neighbors, Enter list'.($review?' (review only)':($trash?', RESTORE':($sent?', F forward':', R reply, F forward').', TRASH')));
+            $this->printMailResult('MAIL',CM_FIDO_Mailbox_UI::summary($row)
+                .(!empty($row['scan'])?' Attachment scan: '.$row['scan']:'')."\n".$row['body']);
+            return;
+        }
+        if (!$review && !$trash && in_array($step,['start','port','mode','to','subject','body','confirm','retry'],true)) {
+            $this->guideWrite($box,$step,$text);
+            return;
+        }
+        $rows = $box->listing($sent,$form['page'],'',$form['search'],false,$trash);
+        $form['more'] = count($rows)>CM_FIDO_Mailbox::PAGE;
+        $rows = array_slice($rows,0,CM_FIDO_Mailbox::PAGE);
+        $form['keys'] = array_column($rows,'key');
+        $lines = [($review?'Read-only review / ':'').($trash?'Deleted / ':'').($sent?'Sent':'Inbox').' - page '.$form['page']];
+        foreach ($rows as $i=>$row) { $lines[] = ($i+1).'  '.CM_FIDO_Mailbox_UI::summary($row); }
+        if (!$rows) { $lines[] = 'No matching messages.'; }
+        $this->guideAsk('list','Number to read'.($form['more']?', N next':'').($form['page']>1?', P previous':'').', Enter to return');
+        $this->printMailResult('MAIL',implode("\n",$lines));
+    }
+
+    private function guideWrite(CM_FIDO_Mailbox $box, string $step, string $text): void
+    {
+        $form = &$this->guideForm;
+        $op = $form['operation'];
+        switch ($step) {
+            case 'start':
+                $this->printLine(CM_FIDO_Mail_Policy::WARNING);
+                $this->printLine('Use /ABORT to cancel. Packet, JS8 and APRS use numbered ports.');
+                $this->guideAsk('port','Port number or Enter for original / non-radio');
+                break;
+            case 'port':
+                if ($text!=='' && !preg_match('/^[1-9][0-9]{0,4}$/D',$text)) { throw new RuntimeException('Invalid port.'); }
+                $form['port'] = (int)$text;
+                $row = $op==='compose' ? null : $box->open($form['key']);
+                $form['origin'] = $row['mode'] ?? '';
+                $form['modes'] = $row ? $box->modes($row,$op,$form['port'] ?: (int)$row['port']) : $box->composeModes($form['port']);
+                if (!$form['modes']) { throw new RuntimeException('No permitted modes for this port.'); }
+                $this->guideAsk('mode',implode('/',$form['modes']).($row?' ['.$row['mode'].']':''));
+                break;
+            case 'mode':
+                $mode = $text ?: $form['origin'];
+                $form['mode'] = array_combine(array_map('strtolower',$form['modes']),$form['modes'])[strtolower($mode)] ?? '';
+                if (!$form['mode']) { $this->printLine('Select a listed mode.'); return; }
+                $default = $op==='reply' && $form['origin']===$form['mode'] ? CM_FIDO_Mailbox::destination($box->open($form['key'])) : '';
+                $form['default'] = $default;
+                $this->guideAsk('to','Destination'.($default!==''?' ['.self::cleanOutput($default).']':''));
+                break;
+            case 'to':
+                $form['to'] = $text ?: $form['default'];
+                if ($form['to']==='') { return; }
+                if ($op==='compose') { $this->guideAsk('subject','Subject'); break; }
+                // Continue to the body with the original subject.
+            case 'subject':
+                if ($step==='subject') {
+                    if ($text==='' || strlen($text)>128) { $this->printLine('Use 1 to 128 bytes.'); return; }
+                    $form['subject'] = $text;
+                }
+                $form['body'] = '';
+                $this->guideAsk('body','Text, /EX to finish or /ABORT');
+                break;
+            case 'body':
+            case 'retry':
+                if ($step === 'retry') {
+                    if ($text === '') { break; }
+                    $form['to'] = $text;
+                }
+                $port = $form['port'] ? ' port '.$form['port'] : '';
+                $this->guideAsk('confirm',self::cleanOutput($op.' via '.$form['mode'].$port.' to '.$form['to']).' - type SEND');
+                break;
+            case 'confirm':
+                if ($text !== 'SEND') { $this->printLine('Cancelled.'); }
+                else {
+                    $this->printLine($op==='compose'
+                        ? $box->compose($form['mode'],$form['to'],$form['port'],$form['subject'],$form['body'])
+                        : $box->send($form['key'],$op,$form['mode'],$form['to'],$form['port'],$form['body']));
+                }
+                $form = [];
+        }
+    }
+}

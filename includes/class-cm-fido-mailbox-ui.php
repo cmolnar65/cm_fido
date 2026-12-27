@@ -153,7 +153,7 @@ final class CM_FIDO_Mailbox_UI
         exit;
     }
 
-    private static function summary(array $r): string
+    public static function summary(array $r): string
     {
         $port=$r['port']?' #'.$r['port']:'';
         if ($r['mode']==='Packet' && $r['port']) {
