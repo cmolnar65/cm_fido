@@ -1,5 +1,16 @@
 # AX/IP persistence and isolation stages
 
+## Operator decision guide
+
+| Observation | Next check |
+| --- | --- |
+| Pending frames rise | Open **Maintenance & Recovery → AX/IP inbound spool**. Check peer, frame class and age. New frames can arrive while a preview is open. Inspect the preview again before starting a batch. |
+| Peer has an unresolved claim or send intent | Use **Maintenance & Recovery → FBB recovery**. Match peer, session and BID with **Reports & Logs → Forwarding activity**. Preserve retained evidence while the outcome is uncertain. |
+| Peer reports missing NODES | Check the outbound partner row on Packet Routes and the startup pacing flag. See [per-partner timing](AXIP-Rollback.md#independent-broadcast-timing). A local send does not confirm reception. |
+| Scripted partner receives the wrong prompt | Check the destination application, enabled partner, MAP, BBS flag and connect script. A direct mailbox SID can precede a scripted `BBS`. Preserve the original session log before changing the script. |
+
+The [FBB protocol](FBB-IPC-Protocol.md) describes who owns each frame and acknowledgment. A growing spool alone cannot establish that its contents are disposable.
+
 These stages apply to Port 1 AX/IP and its direct and NET/ROM forwarding paths.
 DNS lookups were separated earlier; native child-process verification remains
 part of the normal regression checks.
@@ -91,7 +102,7 @@ write leaves the action blocked or uncertain.
 
 ### 3k. Recovery reconciliation and sysop review — implemented
 
-**Anything Goes BBS → FBB Recovery** is available to WordPress administrators. It displays
+**Anything Goes BBS → Maintenance & Recovery → FBB recovery** is available to WordPress administrators. It displays
 retained frame claims, checkpoints, send intents, and receiving BIDs without
 displaying private checkpoint payloads. The page validates nonce and
 `manage_options` authorization. Resolution uses an optimistic record version
@@ -177,7 +188,7 @@ guarantee sockets will still be free after process replacement. An active
 Chat link or login can keep the worker draining. Disabling Port 1 waits for
 idle and exits. A stopped worker cannot start itself.
 
-Use **Anything Goes BBS → FBB Recovery** to check the heartbeat, configuration state,
+Use **Anything Goes BBS → Maintenance & Recovery → FBB recovery** to check the heartbeat, configuration state,
 disk usage, DNS state, receiver activity, recovery totals and transfer times.
 A heartbeat older than 45 seconds is stale. The loop peak includes the normal
 socket wait. An error counter or stale endpoint warrants checking the worker
@@ -320,12 +331,12 @@ not authorize discarding network data.
 
 ### Reviewing a historical queue
 
-Use **Anything Goes BBS → Packet Bulletin Quarantine → AX/IP inbound spool** with administrator access. The page reads the
+Use **Anything Goes BBS → Maintenance & Recovery → AX/IP inbound spool** with administrator access. The page reads the
 default directory `/var/lib/cm-fido-packet/ax25-inbound`. It shows frame age,
 MAP and wire calls, classification, recovery holds and the number of proposal
 BIDs with matching storage. A stored BID does not certify a whole frame.
 The worker still reconciles certified claims and interrupted stored BIDs at
-startup. Use **Anything Goes BBS → FBB Recovery** for unresolved delivery decisions.
+startup. Use **Anything Goes BBS → Maintenance & Recovery → FBB recovery** for unresolved delivery decisions.
 
 For a read-only inventory run the following as the worker account from the
 plugin directory. Adjust both paths for a custom installation. Standard
@@ -346,7 +357,7 @@ optional maintenance CLI need the same account and a private local spool
 with reliable directory locking. The worker now takes an exclusive lock for
 its lifetime. A second worker or an offline writer cannot take over.
 
-1. Open **Anything Goes BBS → Packet Bulletin Quarantine → AX/IP inbound spool → Background spool maintenance**. Choose
+1. Open **Anything Goes BBS → Maintenance & Recovery → AX/IP inbound spool → Background spool maintenance**. Choose
    archive, restore or message recovery. Optional filters take exact values
    from the inventory, including the full MAP with SSID, classification,
    status, reason and session ID. Age counts whole days. The date uses UTC.
@@ -407,7 +418,7 @@ delivery from an unrelated test database.
 
 Stop the AX/IP worker before manual archive or restore. Make a backup of the spool
 and database first. For an individual frame, use **Archive** or **Restore**.
-For bulk maintenance in **Anything Goes BBS → Packet Bulletin Quarantine → AX/IP inbound spool**, use **Pending** to
+For bulk maintenance in **Anything Goes BBS → Maintenance & Recovery → AX/IP inbound spool**, use **Pending** to
 archive or **Archive** to restore. Enable JavaScript and follow these steps.
 
 1. Choose **All matching files across all pages** or check eligible rows on

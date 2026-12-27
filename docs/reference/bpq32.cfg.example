@@ -1,6 +1,13 @@
 ; Development-only sanitized reference excerpt based on the supplied bpq32.cfg.
 ; This is not a complete or ready-to-run BPQ configuration and is not shipped.
 
+; Compare Port 1 with Anything Goes BBS > Ports & Radio > AX/IP & NET/ROM.
+; Configure MAP peers and NODES broadcast eligibility separately for each partner.
+; The repeated MINQUAL values below are preserved from the source excerpt.
+; Select one intended minimum quality in the WordPress port settings.
+; Caller BBS flags belong in Users & Security > Caller directory.
+; They do not replace an enabled forwarding partner or authorize a new route.
+
 NODECALL=N0CALL
 LOCATOR=XXnnXX
 NODEALIAS=EXAMPLE

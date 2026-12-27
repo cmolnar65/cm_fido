@@ -1,5 +1,11 @@
 # Plugin Check for Anything Goes BBS
 
+## Scope of a result
+
+Record the source revision, package filename, WordPress and PHP versions, checker version and selected checks with each report. The 0.5.8 tag and later development builds can share a version string. An earlier clean report does not cover the unified mailbox, administration pages or terminal guide introduced afterward.
+
+For those changes, review WordPress capability and nonce checks on settings saves, escaping in the navigation preview, reviewer identity restoration and the packaging of both terminal traits. Use the [handoff](Anything_Goes_BBS_Development_Handoff_058.md) for the application baseline. No automatic check is attached to documentation changes.
+
 Run on request against the unpacked output of `bash scripts/build-plugin.sh` in disposable WordPress. Keep Plugin Check separate from routine lint and regressions. Use a fresh plugin directory so obsolete files cannot affect results. With WordPress CLI in the test installation and Plugin Check installed and activated, run
 
 ```sh

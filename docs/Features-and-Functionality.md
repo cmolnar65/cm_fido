@@ -1,5 +1,18 @@
 # Features and Functionality
 
+## Where to start on develop
+
+| Task | Entry point | What to expect |
+| --- | --- | --- |
+| Read or answer personal messages | [BBS home → Personal Mail](Unified-Mail.md) or `GUIDE IN` | Inbox and Sent across eight sources with delivery mode, queue state, search and trash. Replies and forwards retain the original mode unless a permitted change is selected. |
+| Follow public traffic | New Mail or `NEWMAIL` | Packet bulletins and FidoNet echomail with subscribed and all-area scans. |
+| Use the terminal | [Main Menu](Terminal-User-Guide.md#main-menu) | Web Terminal, SSH and ANSI Telnet share navigation. BBS and Expert records start at a prompt. `BBS` remains a direct command. |
+| Run the station | [WordPress administration](WordPress-Administration.md) or `SYSOP MENU` | Eight WordPress sections, terminal operations, scoped staff duties and audited read-only mailbox review. |
+| Check forwarding | Reports & Logs → Forwarding activity | Peer and time filters for FBB. Distinguish queue acceptance, completed delivery and unresolved recovery evidence. |
+| Investigate JS8 | Ports & Radio → JS8 diagnostics | Port-specific AUTO, @ALLCALL and JS8Modem rig health. The port number comes from station configuration. |
+
+These instructions describe `develop` through `bff841f`. The 0.5.8 release tag predates the navigation and mailbox changes.
+
 Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet networking, and FidoNet mail to WordPress. Sysops can enable the services they need, including a packet-only setup. Radio and network services use host-side workers.
 
 ## WordPress BBS and user accounts
@@ -63,7 +76,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 - Bulletin forwarding by area or by an explicit matching distribution across areas, with independent delivery status per feed and routing-history loop prevention.
 - Originating `R:` lines on locally posted bulletins and preserved routing traces on relays. B1 sends the trace and body, with the author callsign in the proposal. Private bulletin replies can recover the sender’s route from the originating `R:` line. B2 carries its message envelope.
 - Shared FBB/MBL BID duplicate detection: preflight ledger lookup, atomic reservation of new BIDs, quiet confirmed collisions, and structured diagnostics for genuine reservation failures. Quarantine and import review, and terminal import and export of BPQ-format bulletin archives.
-- PHP 8.0-compatible FBB crash recovery: InnoDB checkpoints, durable staged-frame claims, write-ahead send intents, active per-peer ownership locks, duplicate-BID reconciliation, and authorized sysop review under **Anything Goes BBS → FBB Recovery**. Local link queue acceptance is not reported as remote message acceptance.
+- PHP 8.0-compatible FBB crash recovery: InnoDB checkpoints, durable staged-frame claims, write-ahead send intents, active per-peer ownership locks, duplicate-BID reconciliation, and authorized sysop review under **Anything Goes BBS → Maintenance & Recovery → FBB recovery**. Local link queue acceptance is not reported as remote message acceptance.
 - BPQ Mail For beacons and beacon-triggered reverse pickup on configured ports.
 - Packet White Pages lookup, learning from received updates, per-partner publication, and onward forwarding of directed updates.
 - Private NTS radiogram origination, operator review, relay, local delivery and disposition, service-message tracking, and deadline alerts.
@@ -81,7 +94,7 @@ With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Rec
 
 ## Caller file areas and FidoNet file echoes
 
-- Shared catalog with area browsing, filename and description search, and publication-date filters. Each area has separate listing, download, and upload settings. Verified callers can submit uploads on the web or send one file by YMODEM or ZMODEM over binary Telnet. Sysops can inspect, edit descriptions, approve, or reject submissions in **File Settings**.
+- Shared catalog with area browsing, filename and description search, and publication-date filters. Each area has separate listing, download, and upload settings. Verified callers can submit uploads on the web or send one file by YMODEM or ZMODEM over binary Telnet. Sysops can inspect, edit descriptions, approve, or reject submissions in **Content & Services → File areas**.
 - Private file storage outside the web root. Published files download through the web or directly over binary Telnet with YMODEM or ZMODEM. Terminal single-file and batches of up to 20 selected files use YMODEM or ZMODEM; each batch file's acknowledgment creates a receipt independently of QWK read state. SSH and browser terminal callers can browse the catalog. Archive metadata listings show names and sizes without extracting files. ZIP, TAR and ARJ have PHP paths; optional libarchive-tools adds TAR.XZ, extended TAR, 7z, RAR and LHA/LZH. Corrupt archives, unavailable decoders and resource limits fail closed. A per-caller previous-visit scan uses publication timestamps, preserves a fixed paged result window, and shares visit history between linked terminal and web accounts.
 - Opt-in inbound BinkP file echoes per authenticated link. TIC and payload receipts persist across sessions, either object can arrive first, and pairing checks peer, area, size when present, and CRC-32 before sysop review. File-echo outcomes appear separately from mail toss results.
 - Optional per-link creation of unmapped areas from the TIC's tag. The new area records its upstream and starts with caller access disabled. Sysops can map an existing local area to a network tag.
@@ -163,7 +176,7 @@ For direct `MSG` requests, the BBS starts an ACK observation window when transmi
 
 In the JS8 Console, use `MSG TO:XX9XXX MEET AT NOON` or `MSG TO: XX9XXX MEET AT NOON`. Use the selected JS8 Mail port and a verified operator matching the station. Prefix the command with a remote callsign to request storage over RF.
 
-In **Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pickup**. The suffix selects the checkbox automatically. Clear the checkbox to remove the suffix and return to Packet delivery. Leave Home BBS blank. An approved profile with Permit Email is required. The subject stays in the inbox. Only the body is used for RF pickup. Replace XX9XXX with the recipient’s callsign.
+In **Packet Station → Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pickup**. The suffix selects the checkbox automatically. Clear the checkbox to remove the suffix and return to Packet delivery. Leave Home BBS blank. An approved profile with Permit Email is required. The subject stays in the inbox. Only the body is used for RF pickup. Replace XX9XXX with the recipient’s callsign.
 
 Enter one line of up to 160 JS8 characters. The BBS stores it in uppercase and confirms the message ID. Storage never transmits, queues Packet forwarding or falls back to Packet. An enabled JS8 Mail and RF Pickup port is required. Web deposits use the lowest numbered eligible port for guest limits, expiry and logging. Guest mail can be picked up before verification. Verified mail remains in Personal Mail even with pickup off. JS8-only and All allow pickup. Eligible unread IDs can appear in heartbeat replies and `QUERY MSGS`. Use `QUERY MSG ID` with the number to retrieve. Neither advertising nor RF retrieval marks mail read.
 
@@ -201,7 +214,7 @@ Numbered Console requests show submission, observed start and completion, elapse
 
 Under **Send Query** or **Send Message**, choose a port. **Send Direct** uses that station without a relay. **Send via Relay** requires one unblocked callsign in **Preferred relay**. **Automatic Route** lets the worker choose again at send time. A preview never queues traffic or changes frequency. Port, peer, band and account permissions still apply.
 
-**Personal Mail → Compose** defaults to **Normal delivery**. Keep that selection for local **Store for JS8 Pickup** or `@JS8`. For public RF delivery, clear pickup and Home BBS. Enter the recipient in **To callsign**. Direct, automatic and relay modes send `MSG`. **Deposit at Remote JS8 Mailbox** sends `MSG TO:` directly to the separate mailbox station for that recipient. Only the single-line body goes on air, up to 160 characters including caller identification. RF delivery requires an approved profile with Permit Email. A failed RF request never switches to Packet or SMTP.
+**Packet Station → Personal Mail → Compose** defaults to **Normal delivery**. Keep that selection for local **Store for JS8 Pickup** or `@JS8`. For public RF delivery, clear pickup and Home BBS. Enter the recipient in **To callsign**. Direct, automatic and relay modes send `MSG`. **Deposit at Remote JS8 Mailbox** sends `MSG TO:` directly to the separate mailbox station for that recipient. Only the single-line body goes on air, up to 160 characters including caller identification. RF delivery requires an approved profile with Permit Email. A failed RF request never switches to Packet or SMTP.
 
 Open **JS8 Outbox** on the map or in Personal Mail and refresh to check progress. You can cancel pending requests before submission. Use the same account and port for `TRACK ID` or `CANCEL ID` in the Console. The outbox shows the selected path, status and any linked Personal Mail reply. Automatic requests may be waiting for a route. Check this outbox for automatic sends even if **Latest Transmission** still shows an earlier direct request.
 
@@ -227,7 +240,7 @@ Sysops can preview directed JS8 replies in their own console, including on liste
 
 ### JS8 Packet Bulletin queries
 
-Under **Anything Goes BBS → JS8 Bulletin Areas**, select the existing Packet Bulletin areas to expose over RF. All areas default off. The worker answers only directed, complete requests on a transmit-enabled JS8Call port. From a remote station or the JS8 Console, use `CALLSIGN BULL AREAS?` to discover the area tags available over JS8, `CALLSIGN BULL?` for the latest across enabled areas, `CALLSIGN BULL AREA?` for one area, `CALLSIGN BULL ID?` to read an article, or `CALLSIGN BULL [AREA] BEFORE ID?` to list older entries. Replace CALLSIGN with the BBS callsign and omit the brackets. Lists return up to three entries newest first. Use the last listed ID as the cursor when MORE appears on a bulletin list. The area-tag list uses MORE to indicate truncation. Every reply, including the receiving callsign, fits within 160 characters. Long articles return a preview from the first two nonblank body lines and a short `/b/ID` link. IDs are global bulletin IDs, separate from Personal Mail IDs and Packet area message numbers. The short link works for existing bulletins in enabled Packet Bulletin areas and preserves the normal WordPress sign-in requirement. RF access and web access are checked separately.
+Under **Anything Goes BBS → Content & Services → Bulletins & microblog**, select the existing Packet Bulletin areas to expose over RF. All areas default off. The worker answers only directed, complete requests on a transmit-enabled JS8Call port. From a remote station or the JS8 Console, use `CALLSIGN BULL AREAS?` to discover the area tags available over JS8, `CALLSIGN BULL?` for the latest across enabled areas, `CALLSIGN BULL AREA?` for one area, `CALLSIGN BULL ID?` to read an article, or `CALLSIGN BULL [AREA] BEFORE ID?` to list older entries. Replace CALLSIGN with the BBS callsign and omit the brackets. Lists return up to three entries newest first. Use the last listed ID as the cursor when MORE appears on a bulletin list. The area-tag list uses MORE to indicate truncation. Every reply, including the receiving callsign, fits within 160 characters. Long articles return a preview from the first two nonblank body lines and a short `/b/ID` link. IDs are global bulletin IDs, separate from Personal Mail IDs and Packet area message numbers. The short link works for existing bulletins in enabled Packet Bulletin areas and preserves the normal WordPress sign-in requirement. RF access and web access are checked separately.
 
 **Packet Report** records directed JS8 requests for specific eligible bulletin IDs by area and shows the report date and lifetime counts of eligible `WX?` requests. **Worker Status** shows running package builds, selected-worker restart controls, and the status of both systemd path watchers.
 

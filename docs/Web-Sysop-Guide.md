@@ -1,5 +1,11 @@
 # Anything Goes BBS Web Sysop Guide
 
+## Choose the right control
+
+The WordPress dashboard manages the station. The public-facing BBS home provides caller services. **Personal Mail** on the BBS home aggregates incoming and sent mail. **Packet Station → Personal Mail** includes packet composition and JS8 pickup options. For audited oversight, use **Anything Goes BBS → Users & Security → Mailbox review**.
+
+For a new installation, start with [installation](INSTALL.md) and [guided setup](WordPress-Administration.md#starting-a-station). For a running station, check [worker status](#start-of-shift), [terminal roles](#shared-terminal-navigation) and [mail permissions](Unified-Mail.md). Saving a terminal staff profile does not grant WordPress administration rights.
+
 See the [WordPress administration map](WordPress-Administration.md) for guided setup, task search and the previous menu names.
 
 See [Unified Personal Mail](Unified-Mail.md) for shared Inbox and Sent Mail, reply and forward permissions, emergency RF access and oversight.
@@ -22,7 +28,7 @@ For service installation, storage paths, and configuration changes that require 
 
 1. Open **Worker Status** and check the services you expect to run. Compare the PID, last process start, and automatic restart count with an earlier check if you suspect a restart loop.
 2. Open **Packet Report** or **FidoNet Report** and check the activity coverage and report date. Inspect the counters for the peer or area you’re investigating.
-3. Follow up in **Packet BBS Forwarding**, **Packet Bulletin Quarantine**, or **Echomail Areas** when the report points to a particular peer, spool record, or area.
+3. Follow up in **Mail & Forwarding → Forwarding partners**, **Maintenance & Recovery → Bulletin quarantine**, or **Echomail Areas** when the report points to a particular peer, spool record, or area.
 
 ### Worker Status
 
@@ -52,19 +58,19 @@ Under **System identity**, **BBS URL Slug** sets the first path segment for publ
 - Set the BBS name, sysop identity, optional BBS home page, and primary and alternate FTN addresses. For a packet-only station, follow the [packet-only setup](INSTALL.md#packet-only-installation).
 - Under the FidoNet settings, configure the BinkP listener, receive directory, files per session, and remote peers. Remote BinkP, packet, and AreaFix credentials serve separate functions. Use the generated protocol values to check the advertised identity.
 - Save **Outbound routes** for netmail next hops. Add **Recipient mappings** when a name in an inbound FTN To field must resolve to a specific WordPress user. Explicit mappings take precedence over automatic name matching.
-- Automatic external catalog downloads are optional on new 0.5.3 installations. In **Mail & Forwarding → Nodelist**, enable the desired daily or weekly schedule or manually update the list. In **Echomail Areas → AreaFix requests**, use **Automatically refresh BACKBONE.NA weekly** and **Save BACKBONE.NA schedule** to change the independent catalog schedule; **Refresh BACKBONE.NA now** works whether or not automatic refresh is enabled. Disabling either schedule retains its local cache.
-- **Packet Mail → Report to Packet Nodes** and **Report to BPQ Chat Map** are opt-in for new installations. Existing settings and implicit upgrade defaults remain unchanged. Restart the AX/IP worker using the normal authorized procedure to apply reporting changes.
+- Automatic external catalog downloads are optional on new installations. In **Mail & Forwarding → Nodelist**, enable the desired daily or weekly schedule or manually update the list. In **Mail & Forwarding → Echomail areas → AreaFix requests**, use **Automatically refresh BACKBONE.NA weekly** and **Save BACKBONE.NA schedule** to change the independent catalog schedule; **Refresh BACKBONE.NA now** works whether or not automatic refresh is enabled. Disabling either schedule retains its local cache.
+- **Station Setup → Packet identity → Report to Packet Nodes** and **Report to BPQ Chat Map** are opt-in for new installations. Existing settings and implicit upgrade defaults remain unchanged. Restart the AX/IP worker using the normal authorized procedure to apply reporting changes.
 - Use the **FidoNet nodelist** panel for list status. **Poll a nodelist node → Poll node now** starts an actual BinkP attempt. Check the FidoNet Report and the BinkP session log for the outcome.
 
 ### Packet Mail
 
-Use **Packet Mail** for the station’s node and BBS identity, greetings, and mail defaults. Mail exchange is configured on **Packet BBS Forwarding**.
+Use **Station Setup → Packet identity** for the node and BBS identity and greetings. Use **Mail & Forwarding → Packet delivery** for mail defaults. Mail exchange is configured on **Mail & Forwarding → Forwarding partners**.
 
 ### Packet Ports
 
 Open **Anything Goes BBS → Ports & Radio** to configure the Port 1 AX/IP listeners and MAPs, the Port 2 terminal listeners, and the KISS, BPQtoAGW, or VARA HF radio ports. Each card saves its own settings. For radio ports, choose the modem driver and set **Listen only** per logical port. See the [restart table](INSTALL.md#5-restart-services-after-configuration-changes) for which worker loads each saved port.
 
-**Packet Station → Routes** lists connected peers first, followed by other peers in descending order of last heard time. Peers without a valid receive time appear last. A stale worker snapshot falls back to configured order. **Packet Ports → Port 1** displays enabled MAPs first. **Packet BBS Forwarding** groups enabled cards above disabled cards across both WordPress and imported partners. Display order does not change routing priority.
+**Packet Station → Routes** lists connected peers first, followed by other peers in descending order of last heard time. Peers without a valid receive time appear last. A stale worker snapshot falls back to configured order. **Ports & Radio → AX/IP & NET/ROM** displays enabled MAPs first. **Mail & Forwarding → Forwarding partners** groups enabled cards above disabled cards across both WordPress and imported partners. Display order does not change routing priority.
 
 Expand **Outbound NODES** on **Packet Station → Routes** for each partner’s remaining fragments, estimated finish and failure counters. At the five-second default, 85 fragments take about seven minutes on an uncongested AX/IP port. **Route expiry risk** flags a duration approaching the local route lifetime. Check retries, load and [Port 1 settings](AXIP-Rollback.md#independent-broadcast-timing) before raising quality or lifetime thresholds. Confirm reception with the remote sysop.
 
@@ -153,7 +159,7 @@ On the **Packet Station**, the bulletin reader offers **Reply** for a public fol
 
 For a large backlog, open **Anything Goes BBS → Maintenance & Recovery → AX/IP inbound spool → Background spool maintenance**. Back up the spool and database. Queue a preview, inspect the counts and protected sessions, then approve the matching files. **When idle** lets the updated AX/IP worker archive or restore in small batches. The page can be closed. Message recovery and the older manual controls require a stopped worker. See the [maintenance and rollback guide](AXIP-Persistence-and-Isolation.md#background-spool-maintenance).
 
-Open **Packet Bulletin Quarantine** (page slug cm-fido-packet-quarantine) to review the source, BID, reason, and received message. Personal Mail and NTS traffic use separate private storage. Expand **View message** to see routing and control details. The AX/IP spool section shows staged records and allows diagnostic decoding. Use **Debug and temporary files** with the worker stopped to remove expired temporary files and handled debug records. Pending frames use reversible archive and restore. Recovery references in the Packet Report identify frame IDs used by saved FBB sessions.
+Open **Maintenance & Recovery → Bulletin quarantine** (page slug cm-fido-packet-quarantine) to review the source, BID, reason, and received message. Personal Mail and NTS traffic use separate private storage. Expand **View message** to see routing and control details. The AX/IP spool section shows staged records and allows diagnostic decoding. Use **Debug and temporary files** with the worker stopped to remove expired temporary files and handled debug records. Pending frames use reversible archive and restore. Recovery references in the Packet Report identify frame IDs used by saved FBB sessions.
 
 ### NTS Traffic and legacy bulletin pages
 
@@ -199,11 +205,11 @@ When a BinkP poll shows activity but no new mail, check the handshake log for co
 
 | Screen or card | Sysop workflow |
 | --- | --- |
-| **Packet Ports → JS8 (JS8Call TCP)** | Configure the modem endpoint, Listen only, activity retention, heartbeat and station-query controls. See [JS8 port settings and verification](#js8-port-settings-and-verification). |
+| **Ports & Radio → Radio ports → JS8 (JS8Call TCP)** | Configure the modem endpoint, Listen only, activity retention, heartbeat and station-query controls. See [JS8 port settings and verification](#js8-port-settings-and-verification). |
 | **APRS** | Configure selected ports, weather and station beacons, APRS messaging, APRS-IS options, associated sender position gating and per-port RF downlink paths. Check the APRS page for received data and the relevant worker status for transport. See [APRS setup](INSTALL.md#aprs). |
-| **Packet Mail → NNTP reader** | Choose which Packet and FidoNet areas the reader exposes and set NNTP read-only independently of web posting. See [NNTP setup](INSTALL.md#nntp-reader-for-packet-and-fidonet). |
+| **Mail & Forwarding → NNTP** | Choose which Packet and FidoNet areas the reader exposes and set NNTP read-only independently of web posting. See [NNTP setup](INSTALL.md#nntp-reader-for-packet-and-fidonet). |
 | **POP3S / SMTP submission** | Configure this optional mail-client listener on the host. Check cm-fido-mail.service in Worker Status. See [Packet Personal Mail over POP3S and SMTP](INSTALL.md#packet-personal-mail-over-pop3s-and-smtp-submission). |
-| **Packet Mail → ISP Mail** | Configure the upstream provider and permitted accounts. Check cm-fido-isp.timer for schedule and the service log for actual provider transfers. See [Upstream ISP email gateway](INSTALL.md#upstream-isp-email-gateway). |
+| **Mail & Forwarding → Internet email** | Configure the upstream provider and permitted accounts. Check cm-fido-isp.timer for schedule and the service log for actual provider transfers. See [Upstream ISP email gateway](INSTALL.md#upstream-isp-email-gateway). |
 | **Winlink** | Use the station and per-user controls for RMS polling and the CMS gateway. Manual polling reports sanitized proposal errors and fixed server-notice categories, with optional receive-only CLI indicators and ordered allowlisted labels; account status shows the general result. See the [Winlink User and Sysop Guide](Winlink-User-and-Sysop-Guide.md). |
 
 For the APRS-IS gateway, associated position gating is optional and defaults off. Set the RF downlink path for each enabled downlink port (blank means direct). Positions are eligible only after a message is accepted for RF, using recent APRS-IS history and the same port; unchanged station positions are suppressed for 30 minutes. These settings do not extend the existing local-recipient eligibility rules. See [APRS-IS gateway setup](INSTALL.md#aprs-is-gateway).
@@ -293,11 +299,11 @@ wp --user=admin cm-fido tic-stage /tmp/SAMPLE.TIC --link=fixture --from=1:104/12
 wp --user=admin cm-fido tic-stage /tmp/TEST.BIN --link=fixture --from=1:104/126 --to=1:104/125 --map=TESTFILES:1
 ```
 
-The order of the two commands can be reversed. **File Settings → File echo receipts** shows waiting, rejected, duplicate, conflict, expired, and paired objects. A valid match appears under **Pending uploads** and becomes available to callers only after sysop approval. `Replaces` is recorded for review and does not replace anything automatically. On subsequent intake, unmatched receipts expire after seven days and old receipt records age out after fourteen days. The inbox holds up to 250 receipts and 100 MiB of payloads. This local fixture command makes no BinkP connection.
+The order of the two commands can be reversed. **Maintenance & Recovery → File recovery** shows waiting, rejected, duplicate, conflict, expired, and paired objects. A valid match appears under **Pending uploads** and becomes available to callers only after sysop approval. `Replaces` is recorded for review and does not replace anything automatically. On subsequent intake, unmatched receipts expire after seven days and old receipt records age out after fourteen days. The inbox holds up to 250 receipts and 100 MiB of payloads. This local fixture command makes no BinkP connection.
 
 ### Inbound BinkP file feeds
 
-File-echo intake defaults to off. In **File Settings → BinkP file echoes — inbound feeds and downstream distribution**, expand a saved remote node and enable intake only for an agreed feed. The remote node must be enabled and use a BinkP session password. Map each allowed file echo to a local file area with one `TAG area-id` line, for example `TESTFILES 1`. Set a separate TIC password when the feed requires one. Leave the password blank to keep the stored password, or use **Clear saved TIC password**. The TIC From must match that link's configured AKA. When To is supplied, it must match a local AKA on that link. The link's domain is used for addresses that omit a domain.
+File-echo intake defaults to off. In **Content & Services → File areas → BinkP file echoes — inbound feeds and downstream distribution**, expand a saved remote node and enable intake only for an agreed feed. The remote node must be enabled and use a BinkP session password. Map each allowed file echo to a local file area with one `TAG area-id` line, for example `TESTFILES 1`. Set a separate TIC password when the feed requires one. Leave the password blank to keep the stored password, or use **Clear saved TIC password**. The TIC From must match that link's configured AKA. When To is supplied, it must match a local AKA on that link. The link's domain is used for addresses that omit a domain.
 
 On enabled links, ordinary payload files and `.TIC` files enter the private inbox. `.PKT` and weekday-suffixed bundles keep their mail meaning. Generic `.ZIP` files also keep their mail meaning unless their wire names start with a prefix explicitly reserved on the link, such as `EF-`. Agree that prefix with the peer before using it. A prefixed ZIP can arrive before its TIC. A ZIP without an agreed prefix travels through the echomail bundle path.
 
@@ -309,11 +315,11 @@ The WordPress and BinkP accounts both need access to the configured private stor
 
 Under the upstream link in **BinkP file echoes — inbound feeds and downstream distribution**, enable **Automatically create local areas for unmapped file echoes** if that link may introduce new file echoes. After the TIC and its payload match and pass validation, Anything Goes BBS creates an area named for the TIC's `Area` tag and records that tag and the upstream link on the area card. Caller listing, download, and upload access start disabled. The file goes to **Pending uploads** for approval. Later files on the same link and tag use the same area. Turning off auto-create still allows that link to feed areas that it previously created. Disabling inbound intake for the link stops those imports.
 
-To connect an existing local area to a file echo, use its area ID in the upstream's **File echo mappings**, such as `TESTFILES 1`. Its area card then displays the file echo tag and upstream. Explicit mappings override automatically assigned destinations. The same tag on a different upstream can be mapped to the same local area explicitly. The association controls inbound delivery and makes that upstream and tag selectable for a manual hatch. Open **File Settings** after upgrading to install the area-association columns before enabling auto-create.
+To connect an existing local area to a file echo, use its area ID in the upstream's **File echo mappings**, such as `TESTFILES 1`. Its area card then displays the file echo tag and upstream. Explicit mappings override automatically assigned destinations. The same tag on a different upstream can be mapped to the same local area explicitly. The association controls inbound delivery and makes that upstream and tag selectable for a manual hatch. Open **Content & Services → File areas** after upgrading to install the area-association columns before enabling auto-create.
 
 ### Manually hatch an approved file
 
-Open **File Settings** as sysop after upgrading so WordPress can create the outbound queue. Under **Manual file hatch**, enter the approved local file ID (shown to sysops in the caller file catalog) and select an upstream file echo for that file's area. The upstream must be enabled, use a BinkP session password, and have an enabled file-echo mapping. The TIC uses the primary local AKA as Origin and From, the selected upstream as To, and the configured TIC password if present.
+Open **Content & Services → File areas** as sysop after upgrading so WordPress can create the outbound queue. Under **Manual file hatch**, enter the approved local file ID (shown to sysops in the caller file catalog) and select an upstream file echo for that file's area. The upstream must be enabled, use a BinkP session password, and have an enabled file-echo mapping. The TIC uses the primary local AKA as Origin and From, the selected upstream as To, and the configured TIC password if present.
 
 Use **Queue hatch for BinkP** to stage the delivery for the next authenticated session with that upstream, whether it connects to you or you make an ordinary FidoNet poll. Queueing does not initiate a connection. Files up to 10 MiB are supported. An optional 8.3 wire name can match the receiving system's ZIP naming convention. For example, if the upstream reserves the prefix `EF-` for file-echo ZIPs, enter a name such as `EF-1.ZIP`. The generated TIC carries the payload's exact wire name, size and CRC, and includes the original catalog name as `Lfile` when needed.
 
@@ -321,7 +327,7 @@ Use **Queue hatch for BinkP** to stage the delivery for the next authenticated s
 
 ### Downstream file distribution and FileFix
 
-Open **File Settings** after the authorized update to complete file schema 5. Expand the enabled password-authenticated remote node under **BinkP file echoes — inbound feeds and downstream distribution**. Enter one remote TAG and existing local area ID per line in **Downstream permitted mappings**, e.g. `TESTFILES 1`. This grants outbound permission independently of inbound mappings or auto-create. Mappings start subscribed; remove a mapping to revoke it. **Reset all permitted downstream mappings to subscribed** resets remote unsubscriptions. A peer can only change subscriptions inside those permitted mappings. Configure the agreed outbound TIC password and ZIP wire-name conventions. No downstream routes are added to existing links automatically.
+Open **Content & Services → File areas** after the authorized update to complete file schema 5. Expand the enabled password-authenticated remote node under **BinkP file echoes — inbound feeds and downstream distribution**. Enter one remote TAG and existing local area ID per line in **Downstream permitted mappings**, e.g. `TESTFILES 1`. This grants outbound permission independently of inbound mappings or auto-create. Mappings start subscribed; remove a mapping to revoke it. **Reset all permitted downstream mappings to subscribed** resets remote unsubscriptions. A peer can only change subscriptions inside those permitted mappings. Configure the agreed outbound TIC password and ZIP wire-name conventions. No downstream routes are added to existing links automatically.
 
 Normal received files remain pending review. Approval automatically queues a delivery for each currently subscribed mapped downlink; rejection does not distribute it. Select **Transit only** on an area to turn off all three caller access flags and allow verified matched TICs without ordinary moderation. Existing published files in that area are hidden while those access flags are off; newly received transit files never acquire public publication status. The local bytes and TIC metadata are retained privately for retries and rescans. Replaces requests still wait for explicit review.
 
@@ -398,7 +404,7 @@ The sysop can enter `GUIDE USER` to inspect packet flags or `GUIDE FLAGS` to pro
 
 ## Custom Node and Files screens
 
-Open **Anything Goes BBS → Station Setup → Terminal screen editor**. The screen registry now includes Node, Files, Packet BBS, Personal Mail, Bulletins, FidoNet, NetMail, EchoMail, bulletin/echo/file area selectors, Doors, Chat, New Mail, Caller Settings, Offline Mail, and Node/Packet/FidoNet Sysop screens. Login artwork remains in **Terminal Settings → ANSI login screen**. Original bundled 80×25 ANSI artwork is supplied for every menu and the optional Telnet login, without requiring an upload. The global checkbox disables both bundled and uploaded ANSI artwork (including login); the per-screen checkbox selects the artwork or original layout. Existing explicitly disabled settings are honored. Each card saves and resets independently. Existing Node and Files settings survive upgrades. The optional native text checkbox retains existing native menu overrides; leave it off for artwork-only changes.
+Open **Anything Goes BBS → Station Setup → Terminal screen editor**. The screen registry now includes Node, Files, Packet BBS, Personal Mail, Bulletins, FidoNet, NetMail, EchoMail, bulletin/echo/file area selectors, Doors, Chat, New Mail, Caller Settings, Offline Mail, and Node/Packet/FidoNet Sysop screens. Login artwork remains in **Station Setup → Terminal preferences → ANSI login screen**. Original bundled 80×25 ANSI artwork is supplied for every menu and the optional Telnet login, without requiring an upload. The global checkbox disables both bundled and uploaded ANSI artwork (including login); the per-screen checkbox selects the artwork or original layout. Existing explicitly disabled settings are honored. Each card saves and resets independently. Existing Node and Files settings survive upgrades. The optional native text checkbox retains existing native menu overrides; leave it off for artwork-only changes.
 
 The bundled screens have a station/caller header, framed live entries, and a station sidebar on standard menus; dynamic lists use the full width. To replace one, upload an 80×25 CP437 .ANS file up to 32 KiB, leaving space for the live menu rectangle, navigation row and prompt. Use the per-screen coordinates. Labels, order, permitted letter shortcuts and visibility can be changed for predefined actions; return and text-mode controls cannot be hidden. Dynamic lists (areas, Doors, New Mail) keep their authorized live entries, counts and pagination. Packet BBS/FidoNet are parent templates; a saved Personal Mail/Bulletins/NetMail/EchoMail screen overrides the parent, including an explicit disabled screen. Chat uses artwork as an entry header and then streams normally. Active games, editors, readers, radio monitors and file transfers retain their own display.
 
@@ -410,7 +416,7 @@ Callers can enter DISPLAY ANSI (alias for DISPLAY CP437) to select ANSI graphics
 
 ### Custom menu trees and caller profiles
 
-In **Terminal Screens → Custom menu trees and caller profiles**, the editor starts with the existing Node actions. Custom trees are off by default. Add named menus with stable IDs, then add entries with a label, type (native command, submenu link or door), target, optional unique letter shortcut, access and help. A command target is a single existing BBS command; select Node, Packet, FidoNet, Files or Doors as its native context (for example `BBS`, `FIDO`, `FILES`, `JS8 CONSOLE 7`); select Packet for QWK or FidoNet for NetMail commands. The context must open successfully before the action runs; no command is forwarded into an authentication prompt or draft. Specialized contexts retain their native menus and commands. A door target is its registered door ID shown on the Door Settings card (not an executable path). Drag entry handles onto another entry or the destination menu’s drop area to reorder and move actions or submenu links, or use the Up/Down and Move to end buttons. Circular links, missing targets and duplicate shortcuts are rejected.
+In **Station Setup → Terminal screen editor → Custom menu trees and caller profiles**, the editor starts with the existing Node actions. Custom trees are off by default. Add named menus with stable IDs, then add entries with a label, type (native command, submenu link or door), target, optional unique letter shortcut, access and help. A command target is a single existing BBS command; select Node, Packet, FidoNet, Files or Doors as its native context (for example `BBS`, `FIDO`, `FILES`, `JS8 CONSOLE 7`); select Packet for QWK or FidoNet for NetMail commands. The context must open successfully before the action runs; no command is forwarded into an authentication prompt or draft. Specialized contexts retain their native menus and commands. A door target is its registered door ID shown on the Door Settings card (not an executable path). Drag entry handles onto another entry or the destination menu’s drop area to reorder and move actions or submenu links, or use the Up/Down and Move to end buttons. Circular links, missing targets and duplicate shortcuts are rejected.
 
 Assign a root menu using ordered profile rules. Caller ID is blank for all or `wp:123` / `packet:123` for a specific WordPress or packet identity. Select access (any, guest, pending, approved, verified, sysop) and transport (any, Telnet, SSH, web, RF). Put more specific rules before broad rules. First match wins; unmatched callers retain existing menus. Entry visibility does not replace the native dispatcher’s permission checks. Save, reconnect, and check both graphical and text modes as each affected caller. `MENU ROOT`, `BACK`, `HELP MENU`, `MENU OFF` and `MENU` are available at the custom Node menus. Restore built-in navigation disables/removes the tree configuration; existing screen settings remain.
 
@@ -422,7 +428,7 @@ After saving a tree, its menus appear as additional Terminal Screens cards. Open
 
 With JS8Call, `MON <port>`, the JS8 Console, and station activity on the web Received Map show decoded over-the-air text, including mail and pickup requests. Mailbox TX request notices identify the request type.
 
-Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide](INSTALL.md#optional-js8call-radio-port) covers the modem API, systemd unit, first decode and transmit test. JS8Call manages the rig. Anything Goes BBS displays API connection state and the last decode independently.
+Add a **JS8 (JS8Call TCP)** card under **Ports & Radio → Radio ports**. The [installation guide](INSTALL.md#optional-js8call-radio-port) covers the modem API, systemd unit, first decode and transmit test. JS8Call manages the rig. Anything Goes BBS displays API connection state and the last decode independently.
 
 | Port setting | Default and behavior |
 | --- | --- |
@@ -469,7 +475,7 @@ Open the JS8 Console on the port you want to inspect. The following commands req
 | `RX STATUS` | Show connection, PTT, last decode, directed receive protection, eligible reply peer and active assembly count. |
 | `RX BUFFERS` | Show incomplete assemblies by callsign, dial, speed code and offset, with byte count, age and idle seconds. Entries idle over 60 seconds drop from the display. No message text is shown. |
 
-In **Packet Ports → JS8 routing and delivery → Forwarding Queue**, refresh to see each port and use **Hold queue**, **Resume queue** or **Cancel**. The list combines caller requests, incoming relays, mail ACKs, pickup, automatic replies, blog traffic and due heartbeats. If worker status is unavailable, local replies and RX diagnostics are missing. A blank list in that state cannot establish that the port is idle.
+In **Ports & Radio → Radio ports → JS8 routing and delivery → Forwarding Queue**, refresh to see each port and use **Hold queue**, **Resume queue** or **Cancel**. The list combines caller requests, incoming relays, mail ACKs, pickup, automatic replies, blog traffic and due heartbeats. If worker status is unavailable, local replies and RX diagnostics are missing. A blank list in that state cannot establish that the port is idle.
 
 Queue hold cannot recall a submission or stop a transmission in progress. `HALT` stops the modem and can discard work. `RIG RESUME` and `BLOG RESUME` release their separate holds. Check `RIG STATUS` for ownership and `HB STATUS` for future heartbeat deadlines. A queue entry or modem response alone does not confirm RF delivery.
 
@@ -477,13 +483,13 @@ Multiple callers can queue work. Each JS8Call port accepts up to 16 waiting inte
 
 ### JS8 routing and delivery
 
-Open **Packet Ports → JS8 routing and delivery**. Review **JS8 Relay Stations** for blocked stations on each port. **Routing Table** displays current reciprocal links on automatic ports. Use **Show Routes** on the Received Map to check eligible paths. **Forwarding Queue** lists pending caller requests and incoming work from the worker snapshot. **Delivery History** lists retained outcomes. These views omit message bodies. Sysops can pause and resume the queue or cancel pending numbered requests. Edit permissions on the individual port. Inbound records require read access to the worker’s private `relay.json`.
+Open **Ports & Radio → Radio ports → JS8 routing and delivery**. Review **JS8 Relay Stations** for blocked stations on each port. **Routing Table** displays current reciprocal links on automatic ports. Use **Show Routes** on the Received Map to check eligible paths. **Forwarding Queue** lists pending caller requests and incoming work from the worker snapshot. **Delivery History** lists retained outcomes. These views omit message bodies. Sysops can pause and resume the queue or cancel pending numbered requests. Edit permissions on the individual port. Inbound records require read access to the worker’s private `relay.json`.
 
 The private JS8 transmission log records `transaction_id` (the outbox number), `trace_id` and `route` at modem submission. A submitted request or observed ACK alone cannot establish storage or reading.
 
 ### JS8 cross-callsign transmissions
 
-Under **Packet Ports → JS8Call → JS8 cross-callsign transmissions**, enable origination on the desired transmit port. It defaults off. Once enabled, every signed-in, approved user with a verified callsign can send through the terminal and web. Leave the **User blacklist** blank to allow all eligible users.
+Under **Ports & Radio → Radio ports → JS8Call → JS8 cross-callsign transmissions**, enable origination on the desired transmit port. It defaults off. Once enabled, every signed-in, approved user with a verified callsign can send through the terminal and web. Leave the **User blacklist** blank to allow all eligible users.
 
 To deny access, enter **one WordPress user ID or callsign per line** and save the port. For example, `42` blocks a placeholder account and `XX9XXX` blocks a placeholder callsign, including portable variants. Either match is sufficient. Remove the line and save to restore eligibility. The blacklist applies only to cross-callsign origination. It does not grant or revoke normal station, mailbox or radio-control rights.
 
@@ -491,7 +497,7 @@ Directed text, `MSG`, `MSG TO:`, station queries and `QUERY MSGS` are supported.
 
 ### JS8 relay permissions and limits
 
-Open **Packet Ports**, expand the JS8Call card, then open **JS8 relay permissions and limits**. Save each port separately. An empty relay blacklist allows all stations for enabled roles and traffic. Normal direct traffic needs neither role.
+Open **Ports & Radio → Radio ports**, expand the JS8Call card, then open **JS8 relay permissions and limits**. Save each port separately. An empty relay blacklist allows all stations for enabled roles and traffic. Normal direct traffic needs neither role.
 
 **Saving a JS8Call card.** Save port applies valid edits even if another setting fails. A warning lists the problems and the card reopens with the saved values. Invalid numbers and lists retain their previous values or use defaults on a new port. Both blacklists can be empty. Clearing a blacklist removes its blocks. A malformed list cannot enable new access. A new port still needs a valid, unique port number and modem endpoint.
 
@@ -538,7 +544,7 @@ Use `RIG STATUS` to check the switches. Compare `ROUTE XX9XXX 40M` with `TRACK I
 
 ### Automatic Response Ownership
 
-In **Packet Ports**, open the saved JS8Call TCP card. This setting covers BBS acknowledgments after storage, `QUERY MSGS` and `QUERY MSG <id>` replies, heartbeat `MSG ID` offers, standard station queries and microblog `POST?` replies.
+In **Ports & Radio → Radio ports**, open the saved JS8Call TCP card. This setting covers BBS acknowledgments after storage, `QUERY MSGS` and `QUERY MSG <id>` replies, heartbeat `MSG ID` offers, standard station queries and microblog `POST?` replies.
 
 | Mode | When the BBS may answer |
 |---|---|
@@ -579,7 +585,7 @@ handle `MSG`, `MSG TO:`, `QUERY MSGS`, and `QUERY MSG <id>`. **ACK Stored JS8
 Mail** enables a separate acknowledgment after durable storage. Both controls
 default off. **Listen only** permits storage and suppresses BBS ACKs and RF
 retrieval replies. The worker checks the modem callsign against the configured
-station identity before accepting mail. Follow the [radio setup](INSTALL.md#upgrade-to-051-for-js8-personal-mail)
+station identity before accepting mail. Follow the [radio setup](INSTALL.md#upgrading-older-js8-personal-mail-installations)
 so the BBS owns storage and replies on that endpoint.
 
 Verified recipients receive messages in Packet Personal Messages. Pending and
@@ -647,7 +653,7 @@ After updating the plugin, ensure both `cm-fido-telnet.service` and `cm-fido-js8
 
 In the JS8 Console, use `MSG TO:XX9XXX MEET AT NOON` or `MSG TO: XX9XXX MEET AT NOON`. Use the selected JS8 Mail port and a verified operator matching the station. Prefix the command with a remote callsign to request storage over RF.
 
-In **Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pickup**. The suffix selects the checkbox automatically. Clear the checkbox to remove the suffix and return to Packet delivery. Leave Home BBS blank. An approved profile with Permit Email is required. The subject stays in the inbox. Only the body is used for RF pickup. Replace XX9XXX with the recipient’s callsign.
+In **Packet Station → Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pickup**. The suffix selects the checkbox automatically. Clear the checkbox to remove the suffix and return to Packet delivery. Leave Home BBS blank. An approved profile with Permit Email is required. The subject stays in the inbox. Only the body is used for RF pickup. Replace XX9XXX with the recipient’s callsign.
 
 Enter one line of up to 160 JS8 characters. The BBS stores it in uppercase and confirms the message ID. Storage never transmits, queues Packet forwarding or falls back to Packet. An enabled JS8 Mail and RF Pickup port is required. Web deposits use the lowest numbered eligible port for guest limits, expiry and logging. Guest mail can be picked up before verification. Verified mail remains in Personal Mail even with pickup off. JS8-only and All allow pickup. Eligible unread IDs can appear in heartbeat replies and `QUERY MSGS`. Use `QUERY MSG ID` with the number to retrieve. Neither advertising nor RF retrieval marks mail read.
 
@@ -697,11 +703,11 @@ For group traffic, enter `@MYGROUP HELLO EVERYONE`, `@MYGROUP SNR?`, or `@MYGROU
 
 ### JS8 group mail
 
-In **Personal Mail → JS8 group mail**, choose **Subscribe** or **Unsubscribe**. In the JS8 Console, `GROUPMAIL` lists eligible groups. Use `GROUPMAIL @CLUB ON` or `GROUPMAIL @CLUB OFF`. At the Node use `JS8 GROUPMAIL @CLUB ON`. Replace `@CLUB` with an approved group. This preference follows your verified account and callsign across eligible ports. It does not change the modem or send a transmission.
+In **Packet Station → Personal Mail → JS8 group mail**, choose **Subscribe** or **Unsubscribe**. In the JS8 Console, `GROUPMAIL` lists eligible groups. Use `GROUPMAIL @CLUB ON` or `GROUPMAIL @CLUB OFF`. At the Node use `JS8 GROUPMAIL @CLUB ON`. Replace `@CLUB` with an approved group. This preference follows your verified account and callsign across eligible ports. It does not change the modem or send a transmission.
 
 A complete `@CLUB MSG MEETING AT NOON` from an allowed sender creates an unread Personal Mail copy for each eligible subscriber except the sender. The subject identifies the group. No guest delivery, Packet forwarding, BBS ACK, heartbeat offer or RF retrieval occurs for these copies, even with pickup set to All. The modem has separate native controls. Group chat, `MSG TO:`, missing frames and relay history are excluded. The BBS suppresses repeated copies of the same normalized body from the same sender to the same group and account across ports for 24 hours. RF callsigns are claims and can be impersonated.
 
-**Sysop setup.** Open **Packet Ports → JS8Call**, enable **JS8 Mail and RF Pickup** and **JS8 group mail**, then save a rule for each group. Example with placeholders for the group, remote sender and local account on a KO4YAW installation:
+**Sysop setup.** Open **Ports & Radio → Radio ports → JS8Call**, enable **JS8 Mail and RF Pickup** and **JS8 group mail**, then save a rule for each group. Example with placeholders for the group, remote sender and local account on a KO4YAW installation:
 
 ```text
 @CLUB XX9XXX 42:KO4YAW
@@ -725,7 +731,7 @@ Sysops can enter `HB` inside the JS8 Console or `JS8 HB 7` at the Node to reques
 
 Under **Send Query** or **Send Message**, choose a port. **Send Direct** uses that station without a relay. **Send via Relay** requires one unblocked callsign in **Preferred relay**. **Automatic Route** lets the worker choose again at send time. A preview never queues traffic or changes frequency. Port, peer, band and account permissions still apply.
 
-**Personal Mail → Compose** defaults to **Normal delivery**. Keep that selection for local **Store for JS8 Pickup** or `@JS8`. For public RF delivery, clear pickup and Home BBS. Enter the recipient in **To callsign**. Direct, automatic and relay modes send `MSG`. **Deposit at Remote JS8 Mailbox** sends `MSG TO:` directly to the separate mailbox station for that recipient. Only the single-line body goes on air, up to 160 characters including caller identification. RF delivery requires an approved profile with Permit Email. A failed RF request never switches to Packet or SMTP.
+**Packet Station → Personal Mail → Compose** defaults to **Normal delivery**. Keep that selection for local **Store for JS8 Pickup** or `@JS8`. For public RF delivery, clear pickup and Home BBS. Enter the recipient in **To callsign**. Direct, automatic and relay modes send `MSG`. **Deposit at Remote JS8 Mailbox** sends `MSG TO:` directly to the separate mailbox station for that recipient. Only the single-line body goes on air, up to 160 characters including caller identification. RF delivery requires an approved profile with Permit Email. A failed RF request never switches to Packet or SMTP.
 
 Open **JS8 Outbox** on the map or in Personal Mail and refresh to check progress. You can cancel pending requests before submission. Use the same account and port for `TRACK ID` or `CANCEL ID` in the Console. The outbox shows the selected path, status and any linked Personal Mail reply. Automatic requests may be waiting for a route. Check this outbox for automatic sends even if **Latest Transmission** still shows an earlier direct request.
 
@@ -739,7 +745,7 @@ On a saved JS8Call port card, use **Save Weather File** to enter the shared APRS
 
 ### Worker status and selected restarts
 
-**Worker Status → Services** shows the start time and current systemd state of the workers managed by the update watcher, the installed build, the build recorded by the current worker invocation, and the last watcher run. A process started before startup reporting was installed or from an unpackaged checkout may show Unknown. Release and development ZIPs carry a package identifier to distinguish builds even when they share a version number.
+**Dashboard → Worker status → Services** shows the start time and current systemd state of the workers managed by the update watcher, the installed build, the build recorded by the current worker invocation, and the last watcher run. A process started before startup reporting was installed or from an unpackaged checkout may show Unknown. Release and development ZIPs carry a package identifier to distinguish builds even when they share a version number.
 
 After installing the updated plugin, install the host-side controls once from the current source checkout:
 
@@ -826,7 +832,7 @@ The worker defers scheduled/manual heartbeats, unrelated automatic replies, call
 
 ### JS8 microblog publishing and reception
 
-Under **Anything Goes BBS → Content & Services → Bulletins & microblog → Microblog Posts**, enable microblog storage and local publishing and save. The BBS creates the ordinary Packet Bulletin area `MICROBLOG` (display name Microblog Posts) if it does not already exist. Existing rows, numbering, display name and radio-read settings are preserved; a disabled area is not silently re-enabled. On each desired JS8Call TCP **Packet Ports** card, check **Receive microblog posts into MICROBLOG** and set the group (default `@BLOG`). Both switches default off; both must be enabled. No subscription is added automatically. Listen only works; settings are reread by the worker.
+Under **Anything Goes BBS → Content & Services → Bulletins & microblog → Microblog Posts**, enable microblog storage and local publishing and save. The BBS creates the ordinary Packet Bulletin area `MICROBLOG` (display name Microblog Posts) if it does not already exist. Existing rows, numbering, display name and radio-read settings are preserved; a disabled area is not silently re-enabled. On each desired JS8Call TCP **Ports & Radio → Radio ports** card, check **Receive microblog posts into MICROBLOG** and set the group (default `@BLOG`). Both switches default off; both must be enabled. No subscription is added automatically. Listen only works; settings are reread by the worker.
 
 The PHP adapter accepts complete ham-microblog `POST TIMECODE TEXT` and `POST AUTHOR TIMECODE TEXT` envelopes addressed to the configured group or local station callsign. The reference decimal timestamp mapping is 1–9→A–I, 0→J; the ten-character timestamp must be numeric after decoding, with no more than five minutes of future skew. Incomplete frames, `POST?`, ordinary group chat, self-transmissions, unrelated destinations and invalid or ambiguous post formats are not stored. The receiver permits printable ASCII text up to 1,024 bytes and rejects missing-frame markers. Original author plus original UTC timestamp form a stable unique bulletin BID; repeated or relayed copies on any port or band do not allocate another bulletin number. Conflicting bodies for the same identity are rejected and logged, never overwrite the original. The original post date, receiving time, transmitting callsign, destination, port, band and available frequency are preserved in the ordinary bulletin record and message headers. RF author claims are not authenticated.
 
@@ -842,7 +848,7 @@ Read received posts in the existing web or terminal Packet Bulletin area `MICROB
 
 ### Microblog redistribution
 
-**Packet Ports → JS8Call → Microblog redistribution** defaults to **Off**. Enable MICROBLOG storage and port reception first. Configure an explicit list of original author callsigns. Choose **Sysop BLOG REPOST only** for manual review or **Automatic new posts and sysop BLOG REPOST** for unattended operation. RF identities remain unverified. An empty allowlist cannot enable redistribution.
+**Ports & Radio → Radio ports → JS8Call → Microblog redistribution** defaults to **Off**. Enable MICROBLOG storage and port reception first. Configure an explicit list of original author callsigns. Choose **Sysop BLOG REPOST only** for manual review or **Automatic new posts and sysop BLOG REPOST** for unattended operation. RF identities remain unverified. An empty allowlist cannot enable redistribution.
 
 A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` on the receiving port. `BLOG ANNOUNCE ID` remains for local station posts. Use `BLOG STATUS` for limits, `BLOG QUEUE` for pending manual requests and `MON` for worker activity. `BLOG HOLD` stops new repost submissions until `BLOG RESUME`. A submission already at the modem cannot be recalled.
 

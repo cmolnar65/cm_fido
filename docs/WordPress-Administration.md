@@ -1,5 +1,18 @@
 # WordPress administration map
 
+## Common tasks after upgrading
+
+| I need to… | Open under Anything Goes BBS |
+| --- | --- |
+| Restore prompt-only access for a scripted BBS | Users & Security → Caller directory. Check the BBS flag on the approved packet profile. Test a fresh login. |
+| Change terminal colors, station news or staff roles | Station Setup → Terminal screen editor → Terminal main menu, station news and staff |
+| Preview a caller menu | Station Setup → Terminal screen editor → Custom menu trees and caller profiles → Preview caller |
+| Inspect another caller’s mail | Users & Security → Mailbox review. Use Authentication & permissions to change policy separately. |
+| Check a stuck transmitter | Ports & Radio → JS8 diagnostics. Match the configured port and driver to the rig sample. |
+| Check restarts after a ZIP replacement | Dashboard → Worker status. Inspect helper verification, service start times and path watchers. |
+
+[Shared terminal navigation](Web-Sysop-Guide.md#shared-terminal-navigation) explains custom screen precedence and the difference between delegated terminal duties and WordPress administration.
+
 Open **Anything Goes BBS** in the WordPress sidebar. The first page is **Dashboard**. Choose **Find a setting or former menu item** on any BBS administration screen. Try a previous page title, a protocol such as SMTP, a task such as spool, or a term such as Hamlib. The complete list also works without JavaScript. On an existing screen, **Related tasks** opens the current section’s links.
 
 ## Starting a station

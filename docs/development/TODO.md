@@ -1,5 +1,16 @@
 # Anything Goes BBS development TODO
 
+## Develop after the 0.5.8 tag
+
+- [x] Shared Inbox and Sent, mode-aware replies and forwarding, audited mailbox review and scoped emergency RF permissions (`f88d11d`).
+- [x] Eight WordPress sections, dashboard, guided setup and task search (`3a5ff74`).
+- [x] Shared interactive terminal menu, guided drafts, station news, staff roles and caller preview (`07c0f1d`).
+- [x] Respect the Packet BBS flag and imported BPQ bit 0x10 at interactive login (`bff841f`). Preserve direct `BBS` and explicit `MENU`.
+- [ ] Verify a real Web Terminal, SSH client and ANSI Telnet client with the same user. Test normal, Expert and BBS profiles separately. Record port, terminal type, build and UTC time.
+- [ ] Confirm real partner sign-on and forwarding on the intended HF and AX/IP links. Keep the operator’s overnight run separate from automated tests.
+
+See the [handoff](Anything_Goes_BBS_Development_Handoff_058.md) and [deferred roadmap](../deferred-roadmap.md).
+
 ## 1. Release 0.5.8
 
 - [x] Independent per-partner NODES pacing, expiry diagnostics and active-first Packet Routes views.

@@ -1,5 +1,11 @@
 # Winlink user and sysop guide
 
+## Reading Winlink alongside other mail
+
+Use **BBS home → Personal Mail** and filter by Winlink, or open `GUIDE IN` and look for the Winlink mode. `GUIDE SENT` shows outgoing history. Select a received message and choose reply to retain Winlink. For a new message enter `GUIDE WRITE`, leave the physical port blank and select Winlink if permitted. Use a callsign or Internet address. Outbound submission must be enabled on the mailbox.
+
+A unified mailbox entry does not initiate a CMS connection or enable RF pickup. Check [mail permissions](Unified-Mail.md) before forwarding across modes. Keep gateway, polling and Relay acceptance tests separate. Reverse Relay SYNC reconciliation and native Hybrid routing remain [on hold](development/TODO.md#5-winlink).
+
 Winlink mailbox polling, gateway access, and Relay SYNC use separate settings.
 Start with one mailbox on a Winlink-compatible endpoint you are authorized to
 test. Each feature is opt-in.
@@ -9,11 +15,11 @@ test. Each feature is opt-in.
 1. Update the plugin and open WordPress administration to install the Winlink
    tables. Keep your WordPress authentication salts backed up securely.
    Changing those salts requires entering the stored Winlink secrets again.
-2. Under **Packet Mail → Winlink CMS and RMS**, set the mailbox host and TCP
+2. Under **Mail & Forwarding → Winlink**, set the mailbox host and TCP
    port. Enable **per-account mailbox polling**. Keep outbound submission,
    redirection, the CMS gateway, and Relay SYNC disabled for the receive-only
    trial. Select verified TLS if the endpoint provides TLS.
-3. In **Packet Users** or the **imported BPQ user editor**, verify the user's
+3. In **Users & Security → Caller directory** or the **imported BPQ user editor**, verify the user's
    approved callsign. Enable RMS polling for that user. A linked imported user
    uses the approved WordPress Packet account. An unlinked, approved imported
    identity has its own account and inbox, administered from the editor.

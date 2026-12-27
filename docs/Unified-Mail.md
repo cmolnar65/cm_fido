@@ -1,5 +1,21 @@
 # Personal Mail
 
+## Choose the view
+
+| Goal | Web | Interactive terminal |
+| --- | --- | --- |
+| Incoming or outgoing mail | BBS home → Personal Mail → Inbox or Sent Mail | Personal mail on the Main Menu, `GUIDE IN` or `GUIDE SENT` |
+| Search | Use the folder, mode, order and text controls | `GUIDE SEARCH` or `GUIDE FINDOUT` |
+| Write a new message | Use the originating service’s composer. For packet delivery and local JS8 pickup use Packet Station → Personal Mail → Compose. | `GUIDE WRITE` asks for port, mode, destination, subject and body. |
+| Reply or forward | Open the message and choose an available action | Open a numbered row and type `R` or `F`. Sent messages can be forwarded. |
+| Restore deleted mail | Open the corresponding trash folder | `GUIDE TRASH` or `GUIDE OUTTRASH`, select a row and type `RESTORE` |
+
+In the guided editor, use Enter for the original mode and port when permitted. For new Packet, APRS or JS8 traffic enter the configured port number first. A forward includes the original text. Finish the body with `/EX` on a separate line, check the route and type `SEND` to submit. Use `/ABORT` to cancel. This confirmation belongs to the editor. The direct `MAIL REPLY` and `MAIL FORWARD` commands below submit immediately.
+
+Moving a sent record to trash does not cancel delivery. Use the service’s queue controls before submission where supported.
+
+A sysop can use `GUIDE REVIEW` or `GUIDE OUTREVIEW` and enter a WordPress ID, `packet:ID` or `guest:CALL`. Review is audited and preserves the owner’s read state. Observer, editor and coordinator profiles do not grant mailbox oversight.
+
 Open **Personal Mail** on the BBS home page, or enter `MAIL` at the terminal node, BBS or FidoNet prompt. The default site path is `/cm-fido/?mailbox=in`. The older protocol-specific readers and composers remain available. **New Mail** continues to scan public areas.
 
 **Amateur radio transmissions are public.** Anyone monitoring the frequency may receive them. The sender chooses what to transmit. The advisory does not require confirmation or inspect messages for personal information. No RF content encryption is added. Use HTTPS or SSH for account access where possible. A callsign in an RF pickup request does not prove who sent it.

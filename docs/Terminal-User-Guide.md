@@ -1,5 +1,11 @@
 # Terminal User Guide
 
+**Quick start**
+
+From the node, type `MAIN` for the shared menu, `BBS` for packet mail or `FIDO` for FidoNet. Use `GUIDE IN` for the unified inbox, `GUIDE SENT` for sent mail and `NEWMAIL` for public areas. Type `NODE` to return from a native mail area. `B` at the node logs off.
+
+A BBS or Expert user record starts at the prompt even with Normal help selected. A BBS flag leaves authentication in place. Automated partners can continue sending `BBS` without selecting a menu number. On RF and BPQ links use native commands.
+
 See [Unified Personal Mail](Unified-Mail.md) for the MAIL command, Inbox and Sent Mail, mode selection and RF advisory.
 
 Use this guide when connected to an Anything Goes BBS station. Type commands at the prompt and press Enter. Command names are case-insensitive. In the syntax below, square brackets mark optional arguments and words such as `tag` and `n` stand for values you supply.
@@ -112,7 +118,7 @@ If the sysop enables terminal applications, enter `NEW` at the Telnet login prom
 
 Enter `STATUS` at the node prompt to see the approval state. While pending you can use `FIDO` to read enabled echomail areas and your own netmail, and `BBS` to read enabled bulletin areas and your own local personal mail. In BBS, use `SP SYSOP` to send a private local message. Read sysop replies with `LP` and `RP n`. Pending accounts cannot post or forward mail, enter Chat, or connect to other stations.
 
-On the web BBS home, **Contact Sysop** opens a private local conversation. Sysops read and answer these messages under **Anything Goes BBS → Packet Users → Terminal callers**. If a sysop links your terminal account to a WordPress account, both logins remain available and use the same account approval and SYSOP conversation. In the terminal BBS, `SYSOPMAIL` lists that conversation's SYSOP replies and `SYSOPMAIL n` reads one. A verified caller without an approved callsign can post to subscribed echomail groups and send FidoNet netmail. Posting Packet bulletins or sending Packet Personal Mail also requires the corresponding Packet profile permissions.
+On the web BBS home, **Contact Sysop** opens a private local conversation. Sysops read and answer these messages under **Anything Goes BBS → Users & Security → Caller directory → Terminal callers**. If a sysop links your terminal account to a WordPress account, both logins remain available and use the same account approval and SYSOP conversation. In the terminal BBS, `SYSOPMAIL` lists that conversation's SYSOP replies and `SYSOPMAIL n` reads one. A verified caller without an approved callsign can post to subscribed echomail groups and send FidoNet netmail. Posting Packet bulletins or sending Packet Personal Mail also requires the corresponding Packet profile permissions.
 
 Approval enables normal FidoNet terminal access for the account. Linked Chat requires an approved callsign. Terminal-native BBS personal mail covers local correspondence with the sysop. WordPress and its linked Packet Personal Mail workflows use separate account credentials.
 
@@ -172,7 +178,7 @@ An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `R
 
 ## Radio ports and monitoring
 
-KISS and BPQtoAGW (AGWPE TCP) use the same terminal commands and logical port numbers. The sysop selects the driver on the port card under **Anything Goes BBS → Packet Ports → Radio Ports**.
+KISS and BPQtoAGW (AGWPE TCP) use the same terminal commands and logical port numbers. The sysop selects the driver on the port card under **Anything Goes BBS → Ports & Radio → Radio ports**.
 
 In ANSI mode, `MON` keeps its own pane below local menus and message readers. `CLR` redraws both panes. Doors, binary downloads, and remote terminal connections temporarily use the full screen. The monitor keeps its selected ports and recent activity when you return.
 
@@ -320,7 +326,7 @@ The worker reloads saved partner settings within 60 seconds. A poll request
 bypasses the interval timers and honors the saved time window, MAP availability,
 and busy links. It expires after five minutes if a session cannot start.
 Use `NODE`, then `SYSOP STATUS` to see whether the worker accepted the request.
-Check **Packet BBS Forwarding** for the resulting session and transfer status. Failed outbound sessions pause automatic attempts to the affected peer on that port for five minutes; the card shows the cooldown and next scheduled eligibility. Scheduled RF FBB uses the card's initial `C port callsign`, Allowed times, and saved poll intervals on KISS, BPQtoAGW or VARA HF. `FWD QUEUE`, interval and flag controls apply to all partners; `FWD call NOW` remains a Port 1 control. Incoming known BIDs are rejected as duplicates, active reservations deferred; a real BID reservation problem is retryable and appears in the worker journal (`packet_fbb_bid_reservation_error`).
+Check **Mail & Forwarding → Forwarding partners** for the resulting session and transfer status. Failed outbound sessions pause automatic attempts to the affected peer on that port for five minutes; the card shows the cooldown and next scheduled eligibility. Scheduled RF FBB uses the card's initial `C port callsign`, Allowed times, and saved poll intervals on KISS, BPQtoAGW or VARA HF. `FWD QUEUE`, interval and flag controls apply to all partners; `FWD call NOW` remains a Port 1 control. Incoming known BIDs are rejected as duplicates, active reservations deferred; a real BID reservation problem is retryable and appears in the worker journal (`packet_fbb_bid_reservation_error`).
 
 ### BBS maintenance
 
@@ -412,7 +418,7 @@ Pending accounts can download public mail. To upload replies, sign in with a ver
 
 ## Caller file areas
 
-Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. In ANSI menus, choose **Files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. Interactive AX.25 and BPQTermTCP sessions do not offer this catalog. Verified callers can upload to an eligible area using YMODEM or ZMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it. FidoNet transit-only file areas are never offered to callers; network subscriptions and replacements are managed by the sysop in WordPress File Settings or by authorized remote FileFix requests, not through the Files menu.
+Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. From the Main Menu choose **Files and offline mail → Browse files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. Interactive AX.25 and BPQTermTCP sessions do not offer this catalog. Verified callers can upload to an eligible area using YMODEM or ZMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it. FidoNet transit-only file areas are never offered to callers; network subscriptions and replacements are managed by the sysop in WordPress File Settings or by authorized remote FileFix requests, not through the Files menu.
 
 | Command | Action |
 | --- | --- |
@@ -460,6 +466,12 @@ Replace `K1ABC` with the station you want to contact. In the last command, `K1AB
 You need a verified BBS account and an approved callsign that matches the local station or is eligible for cross-callsign access on the selected port. The worker checks the account again before sending. A disconnected or Listen only port cannot transmit. **Queued** means the request is waiting for authorization and modem checks.
 
 Use `MON 7` to watch the transmit request, modem TX/PTT events and any decoded reply. In ANSI mode the lower monitor pane stays open while you navigate local menus and readers. `CLR` redraws both panes. Full-screen doors and binary transfers temporarily hide the pane and restore its recent activity when you return. Use `MON OFF` to close it.
+
+### How to interpret @ALLCALL and rig status
+
+A station asking `@ALLCALL QUERY CALL W1ABC?` wants a recent reception report for W1ABC. A directed answer such as `N6GRG YES -10 (27M)` reports a signal heard 27 minutes ago. A display ending at `QUERY CALL` may be incomplete. The worker waits for a qualifying request. `QUERY MSGS` can advertise available mail. It does not retrieve the message body.
+
+Use **Radio and network → JS8 console by port** to choose an enabled port. A sysop can enter `RIG STATUS` in that console. For JS8Modem, check the age of the sample, PTT, connection counts and failure streak. A zero queue depth can coexist with PTT on. See [JS8 settings](Web-Sysop-Guide.md#js8-port-settings-and-verification) for ownership and cooldown controls.
 
 ## JS8 Personal Mail and RF pickup
 
@@ -546,7 +558,7 @@ For direct `MSG` requests, the BBS starts an ACK observation window when transmi
 
 In the JS8 Console, use `MSG TO:XX9XXX MEET AT NOON` or `MSG TO: XX9XXX MEET AT NOON`. Use the selected JS8 Mail port and a verified operator matching the station. Prefix the command with a remote callsign to request storage over RF.
 
-In **Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pickup**. The suffix selects the checkbox automatically. Clear the checkbox to remove the suffix and return to Packet delivery. Leave Home BBS blank. An approved profile with Permit Email is required. The subject stays in the inbox. Only the body is used for RF pickup. Replace XX9XXX with the recipient’s callsign.
+In **Packet Station → Personal Mail → Compose**, type `XX9XXX@JS8` or check **Store for JS8 Pickup**. The suffix selects the checkbox automatically. Clear the checkbox to remove the suffix and return to Packet delivery. Leave Home BBS blank. An approved profile with Permit Email is required. The subject stays in the inbox. Only the body is used for RF pickup. Replace XX9XXX with the recipient’s callsign.
 
 Enter one line of up to 160 JS8 characters. The BBS stores it in uppercase and confirms the message ID. Storage never transmits, queues Packet forwarding or falls back to Packet. An enabled JS8 Mail and RF Pickup port is required. Web deposits use the lowest numbered eligible port for guest limits, expiry and logging. Guest mail can be picked up before verification. Verified mail remains in Personal Mail even with pickup off. JS8-only and All allow pickup. Eligible unread IDs can appear in heartbeat replies and `QUERY MSGS`. Use `QUERY MSG ID` with the number to retrieve. Neither advertising nor RF retrieval marks mail read.
 
@@ -608,7 +620,7 @@ Open the JS8 Console on the port you want to inspect. The following commands req
 | `RX STATUS` | Show connection, PTT, last decode, directed receive protection, eligible reply peer and active assembly count. |
 | `RX BUFFERS` | Show incomplete assemblies by callsign, dial, speed code and offset, with byte count, age and idle seconds. Entries idle over 60 seconds drop from the display. No message text is shown. |
 
-In **Packet Ports → JS8 routing and delivery → Forwarding Queue**, refresh to see each port and use **Hold queue**, **Resume queue** or **Cancel**. The list combines caller requests, incoming relays, mail ACKs, pickup, automatic replies, blog traffic and due heartbeats. If worker status is unavailable, local replies and RX diagnostics are missing. A blank list in that state cannot establish that the port is idle.
+In **Ports & Radio → Radio ports → JS8 routing and delivery → Forwarding Queue**, refresh to see each port and use **Hold queue**, **Resume queue** or **Cancel**. The list combines caller requests, incoming relays, mail ACKs, pickup, automatic replies, blog traffic and due heartbeats. If worker status is unavailable, local replies and RX diagnostics are missing. A blank list in that state cannot establish that the port is idle.
 
 Queue hold cannot recall a submission or stop a transmission in progress. `HALT` stops the modem and can discard work. `RIG RESUME` and `BLOG RESUME` release their separate holds. Check `RIG STATUS` for ownership and `HB STATUS` for future heartbeat deadlines. A queue entry or modem response alone does not confirm RF delivery.
 
@@ -616,7 +628,7 @@ Multiple callers can queue work. Each JS8Call port accepts up to 16 waiting inte
 
 ### JS8 group mail
 
-In **Personal Mail → JS8 group mail**, choose **Subscribe** or **Unsubscribe**. In the JS8 Console, `GROUPMAIL` lists eligible groups. Use `GROUPMAIL @CLUB ON` or `GROUPMAIL @CLUB OFF`. At the Node use `JS8 GROUPMAIL @CLUB ON`. Replace `@CLUB` with an approved group. This preference follows your verified account and callsign across eligible ports. It does not change the modem or send a transmission.
+In **Packet Station → Personal Mail → JS8 group mail**, choose **Subscribe** or **Unsubscribe**. In the JS8 Console, `GROUPMAIL` lists eligible groups. Use `GROUPMAIL @CLUB ON` or `GROUPMAIL @CLUB OFF`. At the Node use `JS8 GROUPMAIL @CLUB ON`. Replace `@CLUB` with an approved group. This preference follows your verified account and callsign across eligible ports. It does not change the modem or send a transmission.
 
 A complete `@CLUB MSG MEETING AT NOON` from an allowed sender creates an unread Personal Mail copy for each eligible subscriber except the sender. The subject identifies the group. No guest delivery, Packet forwarding, BBS ACK, heartbeat offer or RF retrieval occurs for these copies, even with pickup set to All. The modem has separate native controls. Group chat, `MSG TO:`, missing frames and relay history are excluded. The BBS suppresses repeated copies of the same normalized body from the same sender to the same group and account across ports for 24 hours. RF callsigns are claims and can be impersonated.
 
@@ -634,7 +646,7 @@ Sysops can enter `HB` inside the JS8 Console or `JS8 HB 7` at the Node to reques
 
 Under **Send Query** or **Send Message**, choose a port. **Send Direct** uses that station without a relay. **Send via Relay** requires one unblocked callsign in **Preferred relay**. **Automatic Route** lets the worker choose again at send time. A preview never queues traffic or changes frequency. Port, peer, band and account permissions still apply.
 
-**Personal Mail → Compose** defaults to **Normal delivery**. Keep that selection for local **Store for JS8 Pickup** or `@JS8`. For public RF delivery, clear pickup and Home BBS. Enter the recipient in **To callsign**. Direct, automatic and relay modes send `MSG`. **Deposit at Remote JS8 Mailbox** sends `MSG TO:` directly to the separate mailbox station for that recipient. Only the single-line body goes on air, up to 160 characters including caller identification. RF delivery requires an approved profile with Permit Email. A failed RF request never switches to Packet or SMTP.
+**Packet Station → Personal Mail → Compose** defaults to **Normal delivery**. Keep that selection for local **Store for JS8 Pickup** or `@JS8`. For public RF delivery, clear pickup and Home BBS. Enter the recipient in **To callsign**. Direct, automatic and relay modes send `MSG`. **Deposit at Remote JS8 Mailbox** sends `MSG TO:` directly to the separate mailbox station for that recipient. Only the single-line body goes on air, up to 160 characters including caller identification. RF delivery requires an approved profile with Permit Email. A failed RF request never switches to Packet or SMTP.
 
 Open **JS8 Outbox** on the map or in Personal Mail and refresh to check progress. You can cancel pending requests before submission. Use the same account and port for `TRACK ID` or `CANCEL ID` in the Console. The outbox shows the selected path, status and any linked Personal Mail reply. Automatic requests may be waiting for a route. Check this outbox for automatic sends even if **Latest Transmission** still shows an earlier direct request.
 
@@ -660,7 +672,7 @@ In the JS8 Console, enter your BBS base callsign followed by a query. For exampl
 
 ### JS8 Packet Bulletin queries
 
-Under **Anything Goes BBS → JS8 Bulletin Areas**, select the existing Packet Bulletin areas to expose over RF. All areas default off. The worker answers only directed, complete requests on a transmit-enabled JS8Call port. From a remote station or the JS8 Console, use `CALLSIGN BULL AREAS?` to discover the area tags available over JS8, `CALLSIGN BULL?` for the latest across enabled areas, `CALLSIGN BULL AREA?` for one area, `CALLSIGN BULL ID?` to read an article, or `CALLSIGN BULL [AREA] BEFORE ID?` to list older entries. Replace CALLSIGN with the BBS callsign and omit the brackets. Lists return up to three entries newest first. Use the last listed ID as the cursor when MORE appears on a bulletin list. The area-tag list uses MORE to indicate truncation. Every reply, including the receiving callsign, fits within 160 characters. Long articles return a preview from the first two nonblank body lines and a short `/b/ID` link. IDs are global bulletin IDs, separate from Personal Mail IDs and Packet area message numbers. The short link works for existing bulletins in enabled Packet Bulletin areas and preserves the normal WordPress sign-in requirement. RF access and web access are checked separately.
+Under **Anything Goes BBS → Content & Services → Bulletins & microblog**, select the existing Packet Bulletin areas to expose over RF. All areas default off. The worker answers only directed, complete requests on a transmit-enabled JS8Call port. From a remote station or the JS8 Console, use `CALLSIGN BULL AREAS?` to discover the area tags available over JS8, `CALLSIGN BULL?` for the latest across enabled areas, `CALLSIGN BULL AREA?` for one area, `CALLSIGN BULL ID?` to read an article, or `CALLSIGN BULL [AREA] BEFORE ID?` to list older entries. Replace CALLSIGN with the BBS callsign and omit the brackets. Lists return up to three entries newest first. Use the last listed ID as the cursor when MORE appears on a bulletin list. The area-tag list uses MORE to indicate truncation. Every reply, including the receiving callsign, fits within 160 characters. Long articles return a preview from the first two nonblank body lines and a short `/b/ID` link. IDs are global bulletin IDs, separate from Personal Mail IDs and Packet area message numbers. The short link works for existing bulletins in enabled Packet Bulletin areas and preserves the normal WordPress sign-in requirement. RF access and web access are checked separately.
 
 ### JS8 multiband observations and filters
 
@@ -709,7 +721,7 @@ The worker defers scheduled/manual heartbeats, unrelated automatic replies, call
 
 ### JS8 microblog publishing and reception
 
-Under **Anything Goes BBS → JS8 Bulletin Areas → Microblog Posts**, enable microblog storage and local publishing and save. The BBS creates the ordinary Packet Bulletin area `MICROBLOG` (display name Microblog Posts) if it does not already exist. Existing rows, numbering, display name and radio-read settings are preserved; a disabled area is not silently re-enabled. On each desired JS8Call TCP **Packet Ports** card, check **Receive microblog posts into MICROBLOG** and set the group (default `@BLOG`). Both switches default off; both must be enabled. No subscription is added automatically. Listen only works; settings are reread by the worker.
+Under **Anything Goes BBS → Content & Services → Bulletins & microblog → Microblog Posts**, enable microblog storage and local publishing and save. The BBS creates the ordinary Packet Bulletin area `MICROBLOG` (display name Microblog Posts) if it does not already exist. Existing rows, numbering, display name and radio-read settings are preserved; a disabled area is not silently re-enabled. On each desired JS8Call TCP **Ports & Radio → Radio ports** card, check **Receive microblog posts into MICROBLOG** and set the group (default `@BLOG`). Both switches default off; both must be enabled. No subscription is added automatically. Listen only works; settings are reread by the worker.
 
 The PHP adapter accepts complete ham-microblog `POST TIMECODE TEXT` and `POST AUTHOR TIMECODE TEXT` envelopes addressed to the configured group or local station callsign. The reference decimal timestamp mapping is 1–9→A–I, 0→J; the ten-character timestamp must be numeric after decoding, with no more than five minutes of future skew. Incomplete frames, `POST?`, ordinary group chat, self-transmissions, unrelated destinations and invalid or ambiguous post formats are not stored. The receiver permits printable ASCII text up to 1,024 bytes and rejects missing-frame markers. Original author plus original UTC timestamp form a stable unique bulletin BID; repeated or relayed copies on any port or band do not allocate another bulletin number. Conflicting bodies for the same identity are rejected and logged, never overwrite the original. The original post date, receiving time, transmitting callsign, destination, port, band and available frequency are preserved in the ordinary bulletin record and message headers. RF author claims are not authenticated.
 
@@ -725,7 +737,7 @@ Read received posts in the existing web or terminal Packet Bulletin area `MICROB
 
 ### Microblog redistribution
 
-**Packet Ports → JS8Call → Microblog redistribution** defaults to **Off**. Enable MICROBLOG storage and port reception first. Configure an explicit list of original author callsigns. Choose **Sysop BLOG REPOST only** for manual review or **Automatic new posts and sysop BLOG REPOST** for unattended operation. RF identities remain unverified. An empty allowlist cannot enable redistribution.
+**Ports & Radio → Radio ports → JS8Call → Microblog redistribution** defaults to **Off**. Enable MICROBLOG storage and port reception first. Configure an explicit list of original author callsigns. Choose **Sysop BLOG REPOST only** for manual review or **Automatic new posts and sysop BLOG REPOST** for unattended operation. RF identities remain unverified. An empty allowlist cannot enable redistribution.
 
 A verified station sysop can inspect `BLOG READ ID` and issue `BLOG REPOST ID` on the receiving port. `BLOG ANNOUNCE ID` remains for local station posts. Use `BLOG STATUS` for limits, `BLOG QUEUE` for pending manual requests and `MON` for worker activity. `BLOG HOLD` stops new repost submissions until `BLOG RESUME`. A submission already at the modem cannot be recalled.
 

@@ -1,5 +1,11 @@
 # LinBPQ and Anything Goes BBS feature comparison
 
+## Current interoperability notes
+
+- **Caller identity.** An authenticated BBS account uses a plain node prompt. Unlinked imported identities use the BPQ BBS bit `0x10`. Linked users use the Packet profile. An ordinary caller can also type `BBS`. Forwarding eligibility still requires the configured partner and route.
+- **Current routing.** Port 1 advertises NODES with independent per-partner timers by default. Review [outbound pacing](AXIP-Rollback.md#independent-broadcast-timing) and the [sanitized BPQ excerpt](reference/bpq32.cfg.example). Direct RF polling on numbered ports is separate from NET/ROM over KISS.
+- **Mail and chat.** The [unified mailbox](Unified-Mail.md) retains native addressing and permissions. The [optional Convers worker](INSTALL.md#optional-convers-peer-links) can bridge selected topics to BPQ Chat. Confirm interoperability with the actual partner.
+
 Reviewed source baselines are [LinBPQ 6.0.26.1 master](https://github.com/g8bpq/linbpq/commit/228047d76f410e13a564fb00787516f69b96ff44) and [Anything Goes BBS develop](https://github.com/cmolnar65/cm_fido/commit/cbd728d5fcf662b4756671e9283d8602fafe6cd0). Both matched their remote branch heads at review time. The feature tables also include subsequent Anything Goes BBS develop changes. The live observations section records the narrower set exercised on the deployed site.
 
 ## Packet network and operator controls
@@ -9,7 +15,7 @@ Reviewed source baselines are [LinBPQ 6.0.26.1 master](https://github.com/g8bpq/
 | AX/IP and NET/ROM | Port 1 supports raw IPv4 protocol 93, AX/UDP, AX/TCP master/slave, MAP controls, heard and route views, opt-in NET/ROM transit, and selected INP3 features. | Wider NET/ROM and INP3 interoperability, route failover, and NET/ROM over KISS. |
 | Live node, port and forwarding controls | Port 1 has NODES polls and advertisements, port and MAP start/stop, live QUALITY/FRACK/RETRIES, heard clears, idle link reset, and manual routes. Terminal `FWD` shows settings and queue counts, saves polling settings, and requests a one-shot poll with the saved script. | Equivalent live mutation controls for Port 2 and KISS, broader diagnostics and tuning, and one-shot forwarding script overrides. Port 1 live changes reset on worker restart. |
 | KISS and digipeating | TCP KISS has direct AX.25 links, live monitor, per-port heard history, UNPROTO, explicit-path digipeating, and listen-only mode. Packet and APRS receptions can share a port. | Native serial TNC support, broader RF port options, and scheduled outbound FBB over KISS. Mail For-triggered reverse pickup is already supported. |
-| Native drivers and external applications | Dedicated BBS and Chat destinations and TCP KISS modem integration. | AGW host APIs, native VARA/ARDOP/PACTOR and rig control, and general-purpose BPQ APPLICATION slots. |
+| Native drivers and external applications | Dedicated BBS and Chat destinations, TCP KISS, BPQtoAGW and VARA HF modem connections. | AGW host APIs, native VARA/ARDOP/PACTOR and rig control, and general-purpose BPQ APPLICATION slots. |
 | IPv4 gateway | Opt-in static IPv4 host routes on Port 1 through raw AX/IP MAPs and Linux TUN. Live interoperability pending. | Connected mode, IPv4 prefix transit, dynamic AX.25 ARP, and AMPRNet encapsulation. |
 
 [Terminal guide](Terminal-User-Guide.md) · [LinBPQ node commands](https://github.com/g8bpq/linbpq/blob/228047d/Cmd.c) · [AGW interface](https://github.com/g8bpq/linbpq/blob/228047d/AGWAPI.c) · [IPv4 gateway](https://github.com/g8bpq/linbpq/blob/228047d/IPCode.c)
@@ -19,8 +25,8 @@ Reviewed source baselines are [LinBPQ 6.0.26.1 master](https://github.com/g8bpq/
 | Capability | Anything Goes BBS coverage | Remaining LinBPQ difference |
 | --- | --- | --- |
 | BBS mailbox and client access | Web, browser terminal, Telnet, BPQTermTCP and optional SSH access. Personal and bulletin replies, area selection, and limited BPQ bulletin archive import/export. NNTP serves Packet bulletins and FidoNet echomail. Packet Bulletins and Echomail have session-sticky unread filters. Packet area lists show unread and total counts. | Terminal K and KM cover the owner’s received personal mail. NAME, QTH, ZIP, and EU cover commonly used profile operations. Broader kill selectors and shared-message administration, terminal text-file reading, YAPP, general BBS attachments, and full BPQ mailbase migration remain open. |
-| Caller file catalog | Web and terminal file areas, moderated web uploads, and direct YMODEM or ZMODEM downloads over Telnet. FidoNet TIC feeds and manual BinkP hatching use the same catalog. | Native terminal upload, YAPP, and interactive AX.25 or BPQTermTCP file transfers remain open. |
-| FBB and onward delivery | Classic FBB and B1/B2 handling, direct AX.25 and NET/ROM mailbox sessions on Port 1, and onward bulletin delivery to eligible forwarding cards. | Live two-feed delivery, independent acknowledgments and loop prevention still need confirmation. Full scheduled outbound FBB on KISS remains open. |
+| Caller file catalog | Web and terminal file areas, moderated uploads, archive browsing, and binary Telnet YMODEM or ZMODEM uploads and batch downloads. FidoNet TIC feeds and manual BinkP hatching use the same catalog. | YAPP and interactive AX.25 or BPQTermTCP file transfers remain open. |
+| FBB and onward delivery | Classic FBB and B1/B2 handling, direct AX.25 and NET/ROM mailbox sessions on Port 1, and onward bulletin delivery to eligible forwarding cards. | Live two-feed delivery, independent acknowledgments and loop prevention still need confirmation. Direct scheduled KISS FBB is implemented. NET/ROM over KISS remains open. |
 | Forwarding scripts and MBL | Multi-step remote commands, prompt matching, delays, time bands, basic MSGTYPE selection, and opt-in plain-text MBL for offers and reverse pickup. Verified partner sessions can use MBL on the inbound BBS application. | BPQ ELSE reconnect branches, local modem/radio directives, and MSGTYPE size overrides. |
 | BPQ Mail For | Beacon transmission on configured Port 1 and writable KISS ports. A qualifying beacon for the station or a callsign homed here can trigger reverse pickup on the receiving port. Listen-only ports can monitor the beacon without transmitting. | Live multi-port checks remain, particularly reverse pickup from an RF-only station on KISS. |
 | NTS and mail policies | Private operator review and disposition, opt-in NTS push/pickup, quarantine, held-delivery release, retention and non-delivery notices. | A shared LinBPQ-style hold/reject policy across sender, recipient, route, BID, type, size and content. Broader NTS and housekeeping interoperability still needs live validation. |
@@ -49,7 +55,7 @@ Reviewed source baselines are [LinBPQ 6.0.26.1 master](https://github.com/g8bpq/
 
 ## Separate JS8 work
 
-Anything Goes BBS has an optional [JS8Call TCP adapter](INSTALL.md#optional-js8call-radio-port) for monitor activity, a received-station map, heartbeats and station queries. The JS8 path uses its own modem API and has a separate [interoperability roadmap](deferred-roadmap.md#js8-radio-port--next-work).
+Anything Goes BBS supports JS8Modem, receive-only JS8Net and an optional [JS8Call TCP adapter](INSTALL.md#optional-js8call-radio-port) for monitor activity, a received-station map, heartbeats and station queries. The JS8 path uses its own modem API and has a separate [interoperability roadmap](deferred-roadmap.md#js8-radio-port--next-work).
 
 ## Separate FidoNet work
 

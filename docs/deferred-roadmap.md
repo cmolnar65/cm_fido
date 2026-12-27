@@ -30,11 +30,11 @@ Database housekeeping and file retention are implemented. Production verificatio
 - **POP3S and SMTP:** Verify live TLS authentication, retrieval and deletion with a client, and submission through the packet outbox.
 - **Upstream ISP mail:** Dedicated and shared POP3S routing and Internet-mail MIME attachments are implemented. Pending: run the targeted ISP and Packet mail protocol probes; verify the additive schema upgrade, a controlled provider mailbox with two mapped recipients and unmatched/ambiguous copies, repeat UIDLs and confirmed deletion, browser owner isolation, binary POP3S/SMTP round trips, limits, and provider submission outcomes. No provider or production testing has yet been performed for these changes.
 
-## Native JNOS Convers federation — deferred
+## Native JNOS Convers federation — live verification
 
-Revisit as an opt-in server-to-server TCP connector with its own worker. Start with one controlled JNOS 2.0k peer and one explicitly mapped Anything Goes BBS topic. Implement the Convers host handshake, user presence and channel changes, public and directed messages, reconnect cleanup, and link status in the terminal and web. Verify that existing BPQ Chat handshakes and links continue to work while the Convers peer connects, disconnects, and retries.
+The independent Convers worker implements outbound TCP host links, topic mapping, remote presence, public and directed messaging, reconnect cleanup and link status. The optional BPQ Chat bridge has bounded echo suppression. See [peer setup](INSTALL.md#optional-convers-peer-links) and [implementation status](development/TODO.md#4-jnos-convers-integration).
 
-Enable relaying to BPQ Chat in a later phase after defining how Convers host and user identities map to BPQ callsigns and testing directed-message routing and loop prevention. Verify newer JNOS releases separately, including N2NOV's 2.0r-rc2 when its source or a live test is available.
+Test one controlled JNOS peer and one mapped topic first. Check join, leave, directed delivery and reconnect cleanup before enabling a bridge. Confirm that a bridged message crosses once and that a lost link removes stale users. Include `cm-fido-convers.service` when comparing the running workers with the installed restart helper.
 
 ## BPQ IPv4 gateway
 
@@ -74,22 +74,22 @@ The web catalog and direct YMODEM and ZMODEM downloads have been verified on the
 
 ## Terminal screen customization
 
-The terminal registry supports built-in menu contexts, dynamic lists, bundled original ANSI theme and optional non-RF ANSI artwork overrides, personalized placeholders, independent reset, saved preview and per-screen import/export. Arbitrary custom command trees by caller profile and an interactive ANSI drawing editor remain deferred. Verify each context and existing artwork on actual clients after deployment.
+The terminal registry supports built-in menu contexts, dynamic lists, bundled original ANSI theme and optional non-RF ANSI artwork overrides, personalized placeholders, independent reset, saved preview and per-screen import/export. The [terminal screen editor](Web-Sysop-Guide.md#shared-terminal-navigation) supports caller-specific trees, the ANSI drawing editor, a shared menu template and role simulation. Observer, editor and coordinator are scoped terminal profiles. Verify a revoked assignment before relying on delegation. Verify each context and existing artwork on actual clients after deployment.
 
 ## JS8 radio port — next work
 
-Version 0.5.1 adds direct storage, verified Personal Mail delivery, guest RF pickup, and guest transfer after verification. Validate the live RF exchange and native responder settings before relying on pickup in production.
+The current JS8 worker supports direct storage, verified Personal Mail delivery, guest RF pickup, and guest transfer after verification. Validate the live RF exchange and native responder settings before relying on pickup in production.
 
 The JS8Call TCP worker, receive monitoring, Received Map, heartbeats and station queries are implemented. The station has observed live decodes and plotted a remote heartbeat grid. Manual and scheduled heartbeat requests produced local modem TX and PTT events. Continue testing independent remote replies, timestamped Remote SNR, and caller query interoperability. The terminal commands were tested by the station; a queued request or local transmit cycle does not establish remote reception.
 
 - **Mailbox verification:** Test guided `MAILBOX` and `GET`, automatic pickup from directed advertisements, and BBS-owned storage ACK and RF pickup replies with stock JS8Call. [Response ownership](Web-Sysop-Guide.md#automatic-response-ownership) is implemented. Verify a single remote reply per request with restricted AUTO on and no competing native mailbox response. The console `MSG` has an on-air ACK. Verify the remaining mail and web transmit cases using the checklist.
-- **Routed calls and relays:** Define eligible routes and relay permissions, return paths, duplicate and loop prevention, and on-air operator identification when the caller’s verified callsign differs from the modem’s. Cross-callsign caller queries stay disabled pending interoperability tests.
+- **Routed calls and relays:** Verify enabled routes, relay permissions, return paths and loop prevention. Cross-callsign origination defaults off. When authorized, verify identification in messages and the station identity on queries.
 - **Weather and bulletin verification:** Test directed `WX?`, `BULL AREAS?`, bulletin listing and paging, single-article retrieval, the two-line preview and short link, and Packet Report request counts.
-- **Microblogging:** Review the protocol and caller workflow before deciding what to send, receive and retain.
-- **Headless backend:** Shared passive backend contract, receive monitoring, bounded first/last frame assembly and map/hearing/group observations implemented. JS8Net remains forced receive-only; no authoritative directed envelope or checksum status from the current bridge. Remaining: verified directed-message/POST reception, modem TX readiness and controls, common transmit scheduling/adapter, unattended services and automatic SSH tunnel management. Fresh HF audio decode and MON/Console acceptance pending on Port 8.
+- **Microblogging:** Verify opt-in storage, announcement, query and repost behavior with a controlled partner. Check the port rules before enabling redistribution.
+- **Headless backends.** JS8Net remains receive-only. JS8Modem uses an authenticated API for reception, supported transmissions and radio status. Verify the actual modem capabilities, ownership, PTT release, recovery after an interruption and the per-port AUTO and @ALLCALL settings. See [JS8 diagnostics](reference/js8.md#first-checks-on-a-live-port).
 
 See the [pinned source and weather and microblogging references](reference/js8.md).
 
 ### 0.5.3 review remediation and heartbeat visibility
 
-Database schema installers now verify required columns and indexes before recording application schema versions, with a one-time legacy verification and retry on incomplete installation. JS8 heartbeat visibility now distinguishes requests, matching API responses, possible TX stages and unconfirmed RF outcome in MON/Console. Live database activation/upgrade and on-air checks remain outstanding. Separating busy and cooldown skip reasons and deferring skipped heartbeats safely remain separate outstanding development items.
+Database schema installers now verify required columns and indexes before recording application schema versions, with a one-time legacy verification and retry on incomplete installation. JS8 heartbeat visibility now distinguishes requests, matching API responses, possible TX stages and unconfirmed RF outcome in MON/Console. Live database activation/upgrade and on-air checks remain outstanding. Busy and cooldown handling now includes bounded heartbeat retries. Verify expiry, queue holds and recovery with the installed modem.

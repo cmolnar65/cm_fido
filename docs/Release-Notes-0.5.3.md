@@ -1,6 +1,8 @@
 # Anything Goes BBS 0.5.3 — draft release notes
 
-**Status:** Development on develop; not tagged or published. Independent
+> **Archived draft.** The status, version-specific commands and unchecked items below describe the original draft. For the 0.5.8 release use [the tagged source](https://github.com/cmolnar65/cm_fido/tree/0.5.8). For subsequent changes see the [development handoff](development/Anything_Goes_BBS_Development_Handoff_058.md) and [current installation instructions](INSTALL.md).
+
+**Status at drafting** — Development on develop, untagged and unpublished. Independent
 distribution cleanup completed in code; sysop regression testing and WordPress
 Plugin Check are pending. Do not publish or merge before acceptance.
 

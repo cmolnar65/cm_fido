@@ -1,5 +1,18 @@
 # Anything Goes BBS development handoff — 0.5.8
 
+## Resume from the current development branch
+
+The last application checkpoint covered here is [bff841f](https://github.com/cmolnar65/cm_fido/commit/bff841f80fabf87dfadb83b17c3090d55f9dd0ec). Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features.
+
+| Change | Where to look | Verification |
+| --- | --- | --- |
+| `f88d11d` shared mail | [Personal Mail](../Unified-Mail.md) | Check cross-mode permissions, actor restoration, read-only review and RF access. |
+| `3a5ff74` administration | [Task map](../WordPress-Administration.md) | Test task search and both Packet Mail states. |
+| `07c0f1d` terminal | [Shared menu](../Terminal-User-Guide.md#main-menu) | Check custom tree precedence, guided drafts, direct commands and staff roles. |
+| `bff841f` BBS records | [Sysop settings](../Web-Sysop-Guide.md#shared-terminal-navigation) | Linked callers use the current packet record. Unlinked BPQ callers use the imported flags. Verify prompt-only login with Expert off. |
+
+Recorded results from the BBS flag change were 356 PHP files linted, 107 scripts passed with zero failures or skips, 64 terminal assertions within that suite and 34 separate RF probe checks. These were disposable or simulated tests. See [open items](TODO.md) and the [acceptance worksheet](Anything_Goes_BBS_0.5.3_Test_Checklist.docx). Preserve the dated observations below as evidence of their respective builds.
+
 Repository: [cmolnar65/cm_fido](https://github.com/cmolnar65/cm_fido)  
 Development branch: [develop](https://github.com/cmolnar65/cm_fido/tree/develop)  
 Pre-release source checkpoint `d4411d7373af`. Use tag `0.5.8` for the release tree.
@@ -11,7 +24,7 @@ This handoff records the current code and test state. Older operational observat
 
 ## Post-release terminal checkpoint on develop
 
-- Shared Web Terminal, SSH and ANSI Telnet navigation uses `CM_FIDO_Terminal_Guide::tree()` with the existing validated menu model. The terminal session dispatches native commands and keeps guide form state per caller. Expert on the packet record takes priority at interactive login. See the [caller guide](../Terminal-User-Guide.md#main-menu) and [sysop configuration](../Web-Sysop-Guide.md#shared-terminal-navigation).
+- Shared Web Terminal, SSH and ANSI Telnet navigation uses `CM_FIDO_Terminal_Guide::tree()` with the existing validated menu model. The terminal session dispatches native commands and keeps guide form state per caller. Either Expert or BBS on the packet record selects prompt-only interactive login. See the [caller guide](../Terminal-User-Guide.md#main-menu) and [sysop configuration](../Web-Sysop-Guide.md#shared-terminal-navigation).
 - Keep the node command `BBS` available without navigating any menu. RF and BPQ have no guided landing tree. The supervised AX/IP FBB receiver must emit just its protocol greeting for `BBS`. VARA inbound uses packet login and the existing terminal path. No change to authentication, forwarding ownership, the radio protocol or recovery journals.
 - Run `scripts/check-plugin.sh` against disposable WordPress, plus `php test_script/rf_fbb_schedule_probe.php` for simulated VARA and physical-port scheduling. The new terminal fixture uses temporary tables, simulated authenticated Telnet state and the real session dispatcher. Do not infer live RF, production client or overnight results from these fixtures.
 

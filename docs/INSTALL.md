@@ -1,5 +1,15 @@
 # INSTALL — Anything Goes BBS
 
+## Choose the build and verify the first login
+
+The version field still reads **0.5.8** on this development branch. The grouped WordPress menus, unified mailbox and shared terminal menu were added after the 0.5.8 tag. Record the commit with `git rev-parse HEAD` when building from source. Run `bash scripts/build-plugin.sh` from a clean checkout and use the commit-named ZIP in `dist/`. Use the same revision for the plugin and worker files. Keep database regressions on a disposable site.
+
+1. In **Anything Goes BBS → Station Setup**, save station identity and enabled features. The optional guided setup links to the real forms. Enable Packet Mail before looking for radio and forwarding tasks.
+2. Under **Users & Security**, review caller approvals, authentication and mail permissions. Keep a tested administrator login available when changing sign-on requirements.
+3. In **Ports & Radio**, use **Telnet & SSH** for Port 2, **AX/IP & NET/ROM** for Port 1 and **Radio ports** for the configured physical or JS8 ports. Review BBS AUTO and @ALLCALL before enabling a transmitter. Both default on. Use listen-only during receive tests.
+4. After service setup, check **Dashboard → Worker status**. Compare the running services, installed build, restart helper and both path watchers. A successful ZIP upload alone cannot confirm a worker restart.
+5. Connect as an ordinary caller, then with an Expert or BBS account. Check the [main menu](Terminal-User-Guide.md#main-menu), plain prompt, direct `BBS` command and `NODE` return. Existing custom trees and Node screens can take precedence.
+
 See the [WordPress administration map](WordPress-Administration.md) for guided setup, task search and the previous menu names.
 
 This guide covers installing Anything Goes BBS, starting the Linux workers, and adding optional services. The examples use systemd, WordPress at `/var/www/wordpress`, PHP CLI at `/usr/bin/php`, and the unprivileged service account `www-data`. Substitute your own paths, account, hostnames, and ports.
@@ -19,7 +29,7 @@ Follow the [migration guide](Upgrade-from-Fido-Packet.md) to switch the active p
 
 ## Packet-only installation
 
-A packet-only station can leave the FidoNet AKA, BinkP peer credentials, FTN mappings, netmail routes, and echomail areas blank. In **Anything Goes BBS → Station Setup → Enabled features**, turn on **Enable Amateur Radio Packet Mail**. In **Packet Mail**, save the station's packet callsign (**NODECALL**) and configure the ports you use in **Packet Ports**. Skip the FidoNet configuration in step 1, the BinkP directories in step 2, and the BinkP service in step 3.
+A packet-only station can leave the FidoNet AKA, BinkP peer credentials, FTN mappings, netmail routes, and echomail areas blank. In **Anything Goes BBS → Station Setup → Enabled features**, turn on **Enable Amateur Radio Packet Mail**. In **Station Setup → Packet identity**, save the station's packet callsign (**NODECALL**) and configure the ports you use in **Ports & Radio**. Skip the FidoNet configuration in step 1, the BinkP directories in step 2, and the BinkP service in step 3.
 
 - Start `cm-fido-axip` for Port 1 packet links and forwarding.
 - Start `cm-fido-telnet` for Port 2 terminal sessions. Set up `cm-fido-ssh` only if you want SSH access.
@@ -32,7 +42,7 @@ Packet bulletins, packet personal mail, White Pages, and the terminal `BBS` menu
 1. Find the directory containing `wp-load.php` and confirm the installed plugin directory. If you use a custom WordPress content directory, use the actual plugin path in every unit and command.
 2. Check the PHP executable and extensions used by the services. Use PHP 8.0 or newer for this installation with the terminal workers. PHP must be able to load WordPress and connect to its database. Enable the PHP ZIP extension on both CLI and the web PHP runtime if the site receives ZIP echomail bundles through the listener or polls. For QWK/REP, enable PHP ZIP in the web runtime and in the Telnet worker’s CLI runtime. Use HTTPS for Offline mail and allow REP uploads up to 4 MiB, with additional room in the POST limit for multipart overhead. Direct REP upload uses binary Telnet YMODEM or ZMODEM with the same 4 MiB limit and PHP ZIP validation. Optional QWKnet uses WordPress HTTPS and PHP ZIP in the web runtime; configure a Synchronet hub only if needed, as described in [QWKnet](Web-Sysop-Guide.md#qwknet-synchronet-https-hub). No service is installed; hourly WordPress Cron polling is optional and defaults off. A hub endpoint can be enabled separately with the authenticated node configuration described in the Web Sysop Guide. See [Offline mail in the Web Sysop Guide](Web-Sysop-Guide.md#offline-mail). Raw IPv4 AX/IP also requires the CLI sockets extension. Optional expanded archive dependencies: on Debian/Ubuntu run `sudo apt install libarchive-tools`; PHP must permit proc_open. See Caller file areas below for limits.
 3. In **Anything Goes BBS → Station Setup → Station identity**, save the BBS name, sysop, and location. For amateur radio packet, enable **Amateur Radio Packet Mail** under **Station Setup → Enabled features**, then save the station’s **NODECALL** under **Station Setup → Packet identity** and the port settings under **Ports & Radio**.
-4. For FidoNet, save your assigned FTN AKA, BinkP port, and inbound packet directory in **General Settings**. Configure peer credentials, outbound routes, and any nodelist lookup there. Under **FTN recipient to WordPress user mappings**, map the exact FTN name `Sysop` to the administrator who should receive private sysop mail and quarantine notices. Configure areas and uplinks in **Echomail Areas**. Keep WordPress scheduled tasks running for scheduled polls and outbound processing.
+4. For FidoNet, save your assigned FTN AKA, BinkP port, and inbound packet directory in **Station Setup → Station identity**. Under **Mail & Forwarding**, use **Remote nodes**, **Netmail routes** and **Nodelist** to complete routing. Under **FTN recipient to WordPress user mappings**, map the exact FTN name `Sysop` to the administrator who should receive private sysop mail and quarantine notices. Configure areas and uplinks in **Mail & Forwarding → Echomail areas**. Keep WordPress scheduled tasks running for scheduled polls and outbound processing.
 
 ```sh
 command -v php
@@ -66,7 +76,7 @@ plan to re-enter/import those secrets when rotating them.
 
 ### Optional background external services
 
-Fresh 0.5.3 installations do not automatically publish station reports or download
+Fresh installations do not automatically publish station reports or download
 the two external FidoNet catalogs. Enable the controls you need:
 
 | Control | Location | Effect when enabled |
@@ -129,7 +139,7 @@ Use the copy commands for fresh installations. For upgrades with existing units,
 
 ### BinkP
 
-Under **General Settings → BinkP advertisement**, set **BinkP files per session** to a whole number from 1 to 100. The default is 10. This setting caps received files on both inbound calls and outbound polls, and also caps the combined outbound mail-packet and file-echo offers. The 10 MiB per-file and 25 MiB per-session receive limits still apply. Restart the listener after saving. Scheduled polls load the setting when they run.
+Under **Mail & Forwarding → BinkP**, set **BinkP files per session** to a whole number from 1 to 100. The default is 10. This setting caps received files on both inbound calls and outbound polls, and also caps the combined outbound mail-packet and file-echo offers. The 10 MiB per-file and 25 MiB per-session receive limits still apply. Restart the listener after saving. Scheduled polls load the setting when they run.
 
 ```sh
 cd /var/www/wordpress/wp-content/plugins/anything-goes-bbs
@@ -167,9 +177,9 @@ sudo apt install libarchive-tools
 This installs /usr/bin/bsdtar. PHP web and CLI workers need proc_open enabled to use the fixed-argument, metadata-only listing. ZIP, ordinary TAR and ARJ use native PHP listing paths; compressed TAR requires the corresponding existing filters or libarchive. TAR.XZ/TXZ, 7z, RAR, LHA/LZH and extended TAR use libarchive. No archive is extracted or executed. Verify the package on each host serving browser or terminal file lists. No new systemd service or mandatory dependency for other features is introduced.
 
 2. Open **Anything Goes BBS → Content & Services → File areas** as an administrator after deploying the upgrade. This initializes the catalog, area associations, download receipts, and hatch queue. Enter the private directory, choose an upload limit, enable caller file areas, and save. Create an area and choose listing, download, and upload permissions. PHP's web upload and POST limits still apply. The Telnet YMODEM or ZMODEM upload receiver uses the configured file-area limit and bounded private temporary storage; provide sufficient space. Archive metadata listings show names and sizes without extracting files. ZIP, TAR and ARJ have PHP paths; optional libarchive-tools adds TAR.XZ, extended TAR, 7z, RAR and LHA/LZH. Corrupt archives, unavailable decoders and resource limits fail closed.
-3. For file echoes, add and enable the upstream in **General Settings → Node authentication** with a BinkP session password. In **File Settings → BinkP file echoes — inbound feeds and downstream distribution**, enable only the agreed link and add `TAG area-id` mappings or enable auto-create for unmapped tags. Set the separate TIC password if agreed. Reserve a ZIP prefix only when the peer uses it for file payloads. See [inbound file feeds](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
+3. For file echoes, add and enable the upstream in **Mail & Forwarding → Remote nodes** with a BinkP session password. In **Content & Services → File areas → BinkP file echoes — inbound feeds and downstream distribution**, enable only the agreed link and add `TAG area-id` mappings or enable auto-create for unmapped tags. Set the separate TIC password if agreed. Reserve a ZIP prefix only when the peer uses it for file payloads. See [inbound file feeds](Web-Sysop-Guide.md#inbound-binkp-file-feeds).
 4. Restart the BinkP listener after deploying worker changes or changing an active file feed. Restart Telnet after deploying new terminal worker code. Verify the effective paths and drop-ins first. Leave feeds off until ready for the agreed transfer, since an enabled upstream can send on its next normal authenticated session.
-5. Verify upload, approval, and web download with a small test file. Then verify `FILES`, `GET <id>`, `UPLOAD [YMODEM|ZMODEM] area-id description`, `MARK`, `BATCH`, `BROWSE id` and `NEW` on binary Telnet, and archive browsing/new-files scan in the browser. For BinkP, run the local fixtures below before an agreed peer test. Check both the handshake log and **File Settings** for processing results.
+5. Verify upload, approval, and web download with a small test file. Then verify `FILES`, `GET <id>`, `UPLOAD [YMODEM|ZMODEM] area-id description`, `MARK`, `BATCH`, `BROWSE id` and `NEW` on binary Telnet, and archive browsing/new-files scan in the browser. For BinkP, run the local fixtures below before an agreed peer test. Check both the handshake log and **Content & Services → File areas** for processing results.
 
 ```sh
 php test_script/tic_inbox_test.php
@@ -181,7 +191,7 @@ Run these from the repository checkout with the PHP ZIP extension. The relay pro
 
 ### Packet Port 1 — AX/IP
 
-Turn on **Enable Amateur Radio Packet Mail** in **General Settings**. Save your station callsign in **Packet Mail**. Set the Port 1 listener ports and upstream MAP entries in **Packet Ports**. Choose the transport for each peer. For UDP, coordinate the port with the other station. For AX/TCP, configure complementary TCP-Master and TCP-Slave modes. Start with the documented defaults for dynamic admission, switching, and INP3 preference unless you intend to enable those features.
+Turn on **Enable Amateur Radio Packet Mail** in **Station Setup → Enabled features**. Save your station callsign in **Station Setup → Packet identity**. Set the Port 1 listener ports and upstream MAP entries in **Ports & Radio → AX/IP & NET/ROM**. Choose the transport for each peer. For UDP, coordinate the port with the other station. For AX/TCP, configure complementary TCP-Master and TCP-Slave modes. Start with the documented defaults for dynamic admission, switching, and INP3 preference unless you intend to enable those features.
 
 ```sh
 cd /var/www/wordpress/wp-content/plugins/anything-goes-bbs
@@ -240,7 +250,7 @@ Save the card and restart `cm-fido-axip` to load the settings. Look for `ipv4_ga
 
 ### Packet Port 2 — Telnet and BPQTermTCP
 
-In **Packet Ports → Port 2: Telnet Server**, save **TCPPORT** and **FBBPORT**. Set **MAXSESSIONS** under **Anything Goes BBS → Station Setup → Terminal preferences**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
+In **Ports & Radio → Telnet & SSH**, save **TCPPORT** and **FBBPORT**. Set **MAXSESSIONS** under **Anything Goes BBS → Station Setup → Terminal preferences**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
 
 ```sh
 cd /var/www/wordpress/wp-content/plugins/anything-goes-bbs
@@ -387,26 +397,26 @@ Save the settings in WordPress first. Restart only the installed services that u
 
 | Configuration change | What to restart |
 | --- | --- |
-| **General Settings** — local FTN AKAs, BinkP port, BinkP files per session, inbound directory, BBS or sysop identity shown in the BinkP greeting, inbound authentication policy, or peer credentials used by the listener | `cm-fido-binkp`. The listener loads these values at startup. A port specified in its unit overrides the WordPress port. |
-| **General Settings** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, BBS home page, or BBS URL Slug | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
-| **General Settings** — BPQ IPv4 gateway | `cm-fido-axip`. The gateway card loads at startup. |
-| **Packet Ports** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | Check **Anything Goes BBS → Maintenance & Recovery → FBB recovery**. The worker can rebind UDP and apply eligible MAP changes after draining. If restart_required appears, restart `cm-fido-axip` when idle. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
-| **Packet Mail** — station callsign, alias, welcome or information text. **Packet Ports** — port labels or Port 1 MHEARD. **Terminal Settings** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
-| **Packet Ports** — radio port cards, including Listen only and modem parameter settings | Live restrictions apply on refresh. Restart `cm-fido-kiss` to fully apply KISS or BPQtoAGW changes, or `cm-fido-vara` for VARA HF. |
-| **Packet Ports** — JS8 card added, enabled, renumbered, or moved to a different API endpoint, or **Packet Mail** NODECALL changed | Restart `cm-fido-js8`. The worker opens its ports and loads its local callsign at startup. |
-| **Packet Ports** — JS8 Listen only, heartbeat timer, response ownership, cross-callsign and relay blacklists, auto replies, station info/status, or activity retention | No restart. The JS8 worker rereads these fields for ports it already opened. |
-| **Packet Ports** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
-| **Terminal Settings** or **Terminal Screens** | The Telnet worker reloads settings on the same schedule. Reconnect for per-session settings or redraw the menu after a custom screen change. Restart the worker when deploying updated PHP code. |
-| **File Settings** — BinkP file-feed mappings, auto-create, ZIP prefix, or TIC password | Restart `cm-fido-binkp` when idle so the listener uses the saved feed settings. Scheduled polls read settings when they run. Queuing a hatch or approving a caller file does not require a restart. |
-| **Packet Mail** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
-| **Packet Mail** — BPQ Chat link mode, alias, peer list, or public map reporting | Restart `cm-fido-axip`. |
-| **Packet Ports** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
-| **Packet BBS Forwarding** — partner routing, NET/ROM mailbox mode, or schedules | AX/IP checks about every ten seconds. KISS and VARA check about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
-| **Echomail Areas** or **Packet Users** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
+| **Station Setup → Station identity** — local FTN AKAs, BinkP port, BinkP files per session, inbound directory, BBS or sysop identity shown in the BinkP greeting, inbound authentication policy, or peer credentials used by the listener | `cm-fido-binkp`. The listener loads these values at startup. A port specified in its unit overrides the WordPress port. |
+| **Station Setup → Station identity** — scheduled poll interval, outbound netmail routes, nodelist updates, recipient mappings, BBS home page, or BBS URL Slug | No listener restart for these settings alone. WordPress uses them during requests or scheduled work. If the same save also changes inbound peer credentials, restart BinkP as above. |
+| **Ports & Radio → IP gateway** | `cm-fido-axip`. The gateway card loads at startup. |
+| **Ports & Radio → AX/IP & NET/ROM** — Port 1 listener ports, MAPs, NET/ROM or INP3 options, AX.25 timers, or raw-IP settings | Check **Anything Goes BBS → Maintenance & Recovery → FBB recovery**. The worker can rebind UDP and apply eligible MAP changes after draining. If restart_required appears, restart `cm-fido-axip` when idle. If you also change a port name or heard setting displayed by the terminals, restart `cm-fido-telnet` as well. |
+| **Station Setup → Packet identity** — station callsign, alias, welcome or information text. **Ports & Radio** — port labels or Port 1 MHEARD. **Station Setup → Terminal preferences** — Port 2 MHEARD | Both `cm-fido-axip` and `cm-fido-telnet` if installed. They each load settings for their terminal entry points. |
+| **Ports & Radio → Radio ports** — radio port cards, including Listen only and modem parameter settings | Live restrictions apply on refresh. Restart `cm-fido-kiss` to fully apply KISS or BPQtoAGW changes, or `cm-fido-vara` for VARA HF. |
+| **Ports & Radio → Radio ports** — JS8 card added, enabled, renumbered, or moved to a different API endpoint, or **Station Setup → Packet identity** NODECALL changed | Restart `cm-fido-js8`. The worker opens its ports and loads its local callsign at startup. |
+| **Ports & Radio → Radio ports** — JS8 Listen only, heartbeat timer, response ownership, cross-callsign and relay blacklists, auto replies, station info/status, or activity retention | No restart. The JS8 worker rereads these fields for ports it already opened. |
+| **Ports & Radio → Telnet & SSH** — Port 2 **TCPPORT** and **FBBPORT** | The running Telnet worker checks for changes every 10 seconds. It keeps existing listeners if a new bind fails. |
+| **Station Setup → Terminal preferences** or **Station Setup → Terminal screen editor** | The Telnet worker reloads settings on the same schedule. Reconnect for per-session settings or redraw the menu after a custom screen change. Restart the worker when deploying updated PHP code. |
+| **Content & Services → File areas** — BinkP file-feed mappings, auto-create, ZIP prefix, or TIC password | Restart `cm-fido-binkp` when idle so the listener uses the saved feed settings. Scheduled polls read settings when they run. Queuing a hatch or approving a caller file does not require a restart. |
+| **Content & Services → Packet chat** — Packet Chat enabled or direct BBS or Chat destination callsigns | Restart `cm-fido-axip` and `cm-fido-telnet` where installed. Reconnect existing SSH terminal sessions. WordPress applies the chat setting on the next request. |
+| **Content & Services → Packet chat** — BPQ Chat link mode, alias, peer list, or public map reporting | Restart `cm-fido-axip`. |
+| **Ports & Radio → Telnet & SSH** — **SSHPRT** | Re-run `setup-cm-fido-ssh.sh` without a key file after saving the port. It regenerates the dedicated SSH configuration and restarts both `cm-fido-telnet` and `cm-fido-ssh`. |
+| **Mail & Forwarding → Forwarding partners** — partner routing, NET/ROM mailbox mode, or schedules | AX/IP checks about every ten seconds. KISS and VARA check about once a minute. If the worker continues to use old settings, restart `cm-fido-axip` when Port 1 is idle so it reloads the saved values. |
+| **Mail & Forwarding → Echomail areas** or **Users & Security → Caller directory** — area or moderation settings, callsign approvals, and user permissions | No listener restart for routine edits. Reconnect a terminal session after changing its account link or sign-in identity. |
 
 ### Verify mailbox negotiation after upgrading
 
-On the new AX/IP worker invocation, look for `packet_fbb_outbound_mailbox_ready` with a local SID beginning `[ANYGO-0.5.0-`. Typical `proposal_format` values are `FA` for B1 and `FC` for B2. An AX.25 link-up shows that the transport is connected. A subsequent `packet_fbb_reverse_fq_received` shows that the peer ended its reverse-poll turn. Look for `packet_fbb_inbound_message_committed` to verify that a received message was stored.
+On the new AX/IP worker invocation, look for `packet_fbb_outbound_mailbox_ready` with a local SID beginning `[ANYGO-0.5.8-`. Typical `proposal_format` values are `FA` for B1 and `FC` for B2. An AX.25 link-up shows that the transport is connected. A subsequent `packet_fbb_reverse_fq_received` shows that the peer ended its reverse-poll turn. Look for `packet_fbb_inbound_message_committed` to verify that a received message was stored.
 
 ### AX/IP efficiency rollback switches
 
@@ -440,7 +450,7 @@ the `scripts/` directory.
 
 The Node sysop command `RESTART AXIP` uses the existing Port 1 request
 queue and requires an approved linked WordPress account with administrator
-permissions. Enable **Allow terminal AX/IP restart** in **Packet Ports → Port 1: AX/IP/UDP Link** and save Port 1. The checkbox defaults to off. The worker checks the saved setting before accepting a restart. It waits up to 30 seconds for forwarding to be idle.
+permissions. Enable **Allow terminal AX/IP restart** in **Ports & Radio → AX/IP & NET/ROM** and save Port 1. The checkbox defaults to off. The worker checks the saved setting before accepting a restart. It waits up to 30 seconds for forwarding to be idle.
 All Port 1 links close when the worker restarts. Use a separate Telnet
 or browser terminal if you want to remain connected and check
 `SYSOP STATUS` after the restart.
@@ -479,7 +489,7 @@ The default application slots are **1 for BBS** and **2 for Chat**. Set **BBS de
 
 ### Optional Convers peer links
 
-In **Packet Mail → Packet Chat**, enable Packet Chat and set a unique **Convers host** of up to ten characters. Enter one outbound `host port` per line under **Convers peers**, and one `channel topic` mapping per line under **Convers channel mappings**. Channels must be 0–32767 and mappings must be one-to-one. Enable Convers and save. The worker uses uncompressed JNOS-style host links; coordinate endpoints with the peer sysop. Configure topology without redundant paths to the same Convers hosts; the worker disconnects a duplicate remote host route.
+In **Content & Services → Packet chat**, enable Packet Chat and set a unique **Convers host** of up to ten characters. Enter one outbound `host port` per line under **Convers peers**, and one `channel topic` mapping per line under **Convers channel mappings**. Channels must be 0–32767 and mappings must be one-to-one. Enable Convers and save. The worker uses uncompressed JNOS-style host links; coordinate endpoints with the peer sysop. Configure topology without redundant paths to the same Convers hosts; the worker disconnects a duplicate remote host route.
 
 Copy `worker/cm-fido-convers.service` to the systemd configuration directory, edit `WP_ROOT`, `WP_SERVER_NAME`, and the installed plugin path for your installation, then enable and start the service when authorized. `/P` or **Chat links** shows worker and peer status; `journalctl -u cm-fido-convers.service` shows failures. Restart the Convers worker after changing its settings. If the optional BPQ bridge setting changes, also restart the AX/IP worker so it reads the new setting. Add the Convers unit to the installed worker-update restart helper when updating that helper.
 
@@ -724,13 +734,13 @@ Both features start off, including on cards with a previously saved DIGIFLAG or 
 
 ### Send a packet station ID on RF
 
-Save **IDMSG** and **IDINTERVAL** in **Packet Mail → System identity and messages**. On each intended KISS or BPQtoAGW card under **Packet Ports**, check **Send station ID (IDMSG)**. Leave **Station ID interval override** blank to inherit IDINTERVAL, or enter a per-port interval in minutes. Zero disables scheduled IDs and still allows a manual ID when the checkbox is enabled. Save the card and restart `cm-fido-kiss.service` to load the changes.
+Save **IDMSG** and **IDINTERVAL** in **Station Setup → Packet identity**. On each intended KISS or BPQtoAGW card under **Ports & Radio → Radio ports**, check **Send station ID (IDMSG)**. Leave **Station ID interval override** blank to inherit IDINTERVAL, or enter a per-port interval in minutes. Zero disables scheduled IDs and still allows a manual ID when the checkbox is enabled. Save the card and restart `cm-fido-kiss.service` to load the changes.
 
 The worker queues a direct AX.25 UI frame from NODECALL to `ID`. The payload fits the port's PACLEN, including a trailing carriage return. It logs `packet_rf_station_id_queued` when the frame is queued for the modem. Listen-only ports cannot queue station IDs.
 
 ### Send an RF beacon on demand
 
-Under **Packet Ports → Radio Ports**, open an existing KISS or BPQtoAGW card,
+Under **Ports & Radio → Radio ports**, open an existing KISS or BPQtoAGW card,
 select an enabled beacon type, and click **Send Beacon Now**. Save any changed
 settings and load them in the radio worker before using the button. The action
 uses the station ID text, station position, current weather file, or pending Mail For callsigns
@@ -747,7 +757,7 @@ payload, or could not use the port.
 
 ### VARA HF terminal port
 
-Run the VARA modem separately on the radio host. Use a private network path to reach both VARA TCP listeners from WordPress. In **Packet Ports → Radio Ports**, add a **VARA HF** card. Pick a free logical port from 3 through 255, enter the modem hostname, command TCP port (usually 8300), station callsign and bandwidth. The data listener is the next TCP port. A disabled card still reserves its logical number.
+Run the VARA modem separately on the radio host. Use a private network path to reach both VARA TCP listeners from WordPress. In **Ports & Radio → Radio ports**, add a **VARA HF** card. Pick a free logical port from 3 through 255, enter the modem hostname, command TCP port (usually 8300), station callsign and bandwidth. The data listener is the next TCP port. A disabled card still reserves its logical number.
 
 Leave **Accept inbound node connections** off while verifying the modem connection. **Listen only** disables both inbound and outbound RF sessions on this driver. Keep other software sharing the same radio receive-only for the first RF test. The interlock group coordinates VARA cards inside this worker. It cannot control Dire Wolf, a separate VARA client, or an external PTT controller.
 
@@ -907,10 +917,10 @@ Known FBB/MBL BIDs are checked before reservation: completed BIDs are rejected w
 
 ### Per-station forwarding diagnostics
 
-In **Packet Ports → Port 1 → MAP entries**, check **Enable diagnostics** for
+In **Ports & Radio → AX/IP & NET/ROM → MAP entries**, check **Enable diagnostics** for
 the station you are troubleshooting, save Port 1, and restart
 `cm-fido-axip`. The setting defaults to off. Open that partner's card in
-**Packet BBS Forwarding** and expand **Recent forwarding diagnostics**.
+**Mail & Forwarding → Forwarding partners** and expand **Recent forwarding diagnostics**.
 The panel shows up to 32 recent AX.25 and FBB events for the MAP, newest
 first. Refresh the page after a poll. The timeline starts fresh when the
 worker restarts and records event names and status codes. Message content
@@ -957,17 +967,17 @@ After installing updated plugin code, load a WordPress page to apply the bulleti
 
 ### Configure housekeeping
 
-In **Packet Mail → BBS**, set message count and age limits, BID retention, and the default pending bulletin delivery age. A forwarding card can inherit that delivery age, override it, or disable expiration for that partner with zero. Old deliveries without an original queue timestamp start their retention clock at the database upgrade. Held, in-flight, and completed deliveries are protected from queue-age expiration.
+In **Mail & Forwarding → Packet delivery → BBS**, set message count and age limits, BID retention, and the default pending bulletin delivery age. A forwarding card can inherit that delivery age, override it, or disable expiration for that partner with zero. Old deliveries without an original queue timestamp start their retention clock at the database upgrade. Held, in-flight, and completed deliveries are protected from queue-age expiration.
 
-In **General Settings → FidoNet message retention**, set the count and age for netmail and echomail. Each policy is applied per bulletin or echomail area and per mailbox or sent-mail owner. Zero leaves that limit unset. If both limits are set, only mail outside both the age window and the newest-message quota can be removed. Pending mail, unresolved packet personal mail, and echomail parents with surviving replies are protected. Packet BID retention only removes unreferenced BIDs, so set its age independently from message retention. FidoNet has no separate BID retention.
+In **Maintenance & Recovery → FidoNet retention**, set the count and age for netmail and echomail. Each policy is applied per bulletin or echomail area and per mailbox or sent-mail owner. Zero leaves that limit unset. If both limits are set, only mail outside both the age window and the newest-message quota can be removed. Pending mail, unresolved packet personal mail, and echomail parents with surviving replies are protected. Packet BID retention only removes unreferenced BIDs, so set its age independently from message retention. FidoNet has no separate BID retention.
 
-Save policies, then use **Packet Report → Housekeeping → Preview saved retention policies**. The preview shows the next batch without deleting mail. Turn on **Enable scheduled and manual housekeeping** in **General Settings → Shared log and spool retention** when ready. WordPress runs a bounded batch hourly. The report and terminal command can run a batch manually.
+Save policies, then use **Maintenance & Recovery → Housekeeping → Preview saved retention policies**. The preview shows the next batch without deleting mail. Turn on **Enable scheduled and manual housekeeping** in **Maintenance & Recovery → Shared retention** when ready. WordPress runs a bounded batch hourly. The report and terminal command can run a batch manually.
 
 The shared log days apply to the active AX/IP, BinkP, and KISS MHEARD JSONL files. The shared spool days apply to processed AX/IP records, recognized disposable frames, and abandoned temporary writes. Complete BinkP files retained for validation or recovery, unfinished FBB data, and unrecognized files are protected. File retention runs in the workers using their configured paths. Zero leaves their existing file cleanup behavior in effect. The AX/IP worker also clears empty FBB session files during spool cleanup and preserves incomplete frames and restart checkpoints. Systemd journal retention is managed separately.
 
 ### Packet non-delivery housekeeping
 
-In **Packet Mail → BBS-wide settings**, set **Unresolved NTS retention (days)**
+In **Mail & Forwarding → Packet delivery → BBS-wide settings**, set **Unresolved NTS retention (days)**
 to expire unresolved traffic measured from receipt or local entry. Zero
 disables expiry. Enable **Notify sender when unresolved NTS expires** to queue
 a private Packet message to the sender containing the original radiogram.
@@ -1211,7 +1221,7 @@ manual-poll proposal and opt-in ordered server-notice diagnostics.
 
 ### NNTP reader for Packet and FidoNet
 
-Configure **Packet Mail → NNTP reader** and select the Packet bulletin areas
+Configure **Mail & Forwarding → NNTP** and select the Packet bulletin areas
 to expose. Both ports default to zero (disabled). Each listener has its own bind
 address, which defaults to `127.0.0.1`. Use `0.0.0.0` to listen on all IPv4
 interfaces, `::` for the IPv6 wildcard, or enter a specific address assigned
@@ -1529,21 +1539,18 @@ the public views.
 
 ## WordPress administration screens
 
-Open the **Anything Goes BBS** menu in the WordPress dashboard as an administrator. Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding appear after you enable Amateur Radio Packet Mail.
+Open **Anything Goes BBS** as a WordPress administrator. Use **Find a setting or former menu item** to locate existing pages. The [administration map](WordPress-Administration.md#previous-menu-names) lists the former names and the tasks that open them. Enable Amateur Radio Packet Mail under Station Setup before configuring dependent services.
 
-| Screen | Purpose |
+| Section | First installation checks |
 | --- | --- |
-| **General Settings** | Configure station identity, optional BBS home page, FTN AKAs, BinkP port and inbound directory, node authentication and polling, nodelist, netmail routes, FTN recipient mappings, and the packet feature switch. |
-| **Echomail Areas** | Create and manage FTN areas, enable posting and moderation options, set the uplink, send AreaFix requests, and review incoming quarantine. |
-| **Packet Mail** | Configure packet identity, BBS defaults, Packet Chat, and BPQ Chat peer links. |
-| **Packet Ports** | Configure Port 1 AX/IP listeners and MAPs, Port 2 terminal listeners, and KISS, BPQtoAGW, and VARA HF radio ports. Save each port from its own card. |
-| **File Settings** | Set private storage and caller permissions, review uploads and inbound TIC receipts, configure file feeds and auto-create, and manage manual outbound hatches. |
-| **Terminal Screens** | Customize built-in terminal menus, ANSI artwork, dynamic templates, entries, and shortcuts; preview, import/export or reset each screen. |
-| **Packet Users** | Approve callsign profiles, set packet permissions and flags, and import or link BPQ users. |
-| **Packet BBS Forwarding** | Review and configure packet BBS forwarding partners, timing, and routes. |
-| **Packet Bulletin Quarantine** | Review quarantined bulletins and inspect or clean supported records in the inbound AX/IP spool. |
-| **Worker Status** | Review local systemd service and timer states, automatic restarts, uptime, and disk space. |
-| **Packet Report** and **FidoNet Report** | Review live counters, per-table totals, historical snapshots, and full-day activity rollups. Older snapshot tables retain the layout captured at the time. |
+| Dashboard | Review service status, worker build, restart helper and path watchers. |
+| Station Setup | Save identity and enabled features. Set terminal preferences and preview the caller menu. |
+| Users & Security | Approve callers, import BPQ identities, verify packet flags and select authentication and mail policies. |
+| Ports & Radio | Configure AX/IP and NET/ROM on Port 1, Telnet and SSH on Port 2, then each radio port separately. |
+| Mail & Forwarding | Check packet delivery, FBB partners, BinkP, echomail, Winlink, NNTP and ISP mail as applicable. |
+| Content & Services | Configure files, pending uploads, packet chat, doors, JS8 bulletins and microblog. |
+| Reports & Logs | Validate incoming and outgoing traffic, bulletin traces and optional radio logging. |
+| Maintenance & Recovery | Review quarantine, inbound spool, FBB recovery and retention before scheduling cleanup. |
 
 ## MHEARD history
 
@@ -1561,6 +1568,7 @@ These examples use the default **BBS URL Slug**, `cm-fido`. Change it under **An
 | Path | Purpose |
 | --- | --- |
 | `/cm-fido/` | BBS landing page, with links to netmail, echomail, and the Packet Station when enabled. |
+| `/cm-fido/?mailbox=in` | Unified Inbox for the signed-in account. Use `?mailbox=sent` for Sent Mail, `?mailbox=trash` for Inbox trash and `?mailbox=sent-trash` for Sent trash. |
 | `/cm-fido/?caller_files=1` | Signed-in caller file catalog when enabled. Open it from the **Files** tile. |
 | `/cm-fido/netmail/` | Private FidoNet inbox and outbound status. Use `compose/` for a new message, `<id>/` for an inbox message, and `outgoing/<id>/` for an outbound item. |
 | `/cm-fido/echomail/` | Echomail group directory and subscriptions. An area opens at `<tag>/`, a post at `<tag>/<number>/`, a thread at `<tag>/thread/<number>/`, and the composer at `<tag>/new/`. |
@@ -1573,16 +1581,18 @@ These examples use the default **BBS URL Slug**, `cm-fido`. Change it under **An
 | `/cm-fido/packet/nodes/` | NET/ROM node directory. Append the node callsign to open its route detail. |
 | `/cm-fido/packet/white-pages/` | Search packet callsigns, names, and Home BBS routing information. |
 | `/cm-fido/packet/bulletins/` | Packet bulletin area directory. Open `<tag>/` for an area, `<tag>/<number>/` for an individual bulletin, or `compose/` to post with permission. |
-| `/cm-fido/packet/personal/` | Private packet personal mail. Append `<id>/` to read a message or `compose/` to send with permission. |
+| `/cm-fido/packet/personal/` | Packet-only personal mail and JS8 pickup options. Append `<id>/` to read a message or `compose/` to send with permission. |
 | `/cm-fido/packet/chat/` | Signed-in web chat with shared topics, online users, and direct messages. Requires Packet Chat to be enabled. |
 | `/cm-fido/packet/profile/` | Request or manage your packet callsign profile and see its approval status. |
 
 ## Optional JS8Call radio port
 
+Choose the backend that matches the remote application. The steps here configure JS8Call TCP. For JS8Modem use the [authenticated TCP instructions](#js8modem-authenticated-rf-backend). JS8Net provides receive-only observations. Before leaving listen-only mode review [automatic responses](Web-Sysop-Guide.md#js8-port-settings-and-verification) and the configured requester cooldown.
+
 JS8Call runs on the radio host and handles audio, rig control, timing and PTT. Anything Goes BBS uses the JS8Call TCP API through a separate PHP worker. Use a private connection or restrict the radio host’s API to the Anything Goes BBS host. The API accepts rig and transmit commands.
 
 1. In JS8Call **Settings → Reporting**, enable the **TCP Server API** and choose the listen address and port. Enable **Accept TCP Requests** when Anything Goes BBS will send API commands. The Anything Goes BBS card defaults to TCP **2242**. Enter the actual number shown under **TCP Server Port** in JS8Call. The Anything Goes test setup used **2442**; the UDP API setting is separate.
-2. In **Anything Goes BBS → Station Setup → Enabled features**, enable **Amateur Radio Packet Mail**. Set **NODECALL** and the local Maidenhead **LOCATOR** under **Packet Mail**. In **Packet Ports**, add an unused logical port, choose **JS8 (JS8Call TCP)**, enter the radio host and TCP API port, and save the enabled card with **Listen only** checked. Keep JS8Call’s own automatic transmissions off during receive-only testing.
+2. In **Anything Goes BBS → Station Setup → Enabled features**, enable **Amateur Radio Packet Mail**. Set **NODECALL** and the local Maidenhead **LOCATOR** under **Station Setup → Packet identity**. In **Ports & Radio → Radio ports**, add an unused logical port, choose **JS8 (JS8Call TCP)**, enter the radio host and TCP API port, and save the enabled card with **Listen only** checked. Keep JS8Call’s own automatic transmissions off during receive-only testing.
 3. Install the systemd unit from the deployed plugin. Adjust the example plugin path for your site, then set the effective `WP_ROOT`, `WP_SERVER_NAME` and `ExecStart` in the unit. The example runs as `www-data`; the WordPress web process and terminal workers need read access to the JS8 state snapshots. Keep those files private when adjusting ownership or permissions. Systemd creates `/var/lib/cm-fido-js8` through `StateDirectory`.
 
    ```sh
@@ -1617,13 +1627,13 @@ For caller query tests, use an approved account whose callsign matches the JS8Ca
 
 The worker rereads **Listen only**, response ownership, heartbeat and query settings, automatic pickup, the shared weather file path, station text, and history retention for an existing endpoint. **Received activity retention** defaults to 24 hours, accepts 1–168 hours, and is capped at 2,048 entries per port. Map pins use grids received in the last 24 hours. See the [Web Sysop Guide](Web-Sysop-Guide.md#js8-port-settings-and-verification) and [Terminal User Guide](Terminal-User-Guide.md#sending-js8-station-queries).
 
-### Local JS8 pickup in 0.5.3
+### Local JS8 pickup
 
 Enable JS8 Mail and RF Pickup on a JS8Call port. No schema change is needed. Load the updated terminal worker during the normal upgrade. Verify that WordPress, the terminal and the JS8 worker can append to the same private message log (daily files use mode 0640 by default). Use a common service identity or appropriate private ACLs. Verify database support for GET_LOCK and RELEASE_LOCK for concurrent guest deposits. See [local pickup](reference/js8.md) for console and Personal Mail instructions.
 
-### Upgrade to 0.5.1 for JS8 Personal Mail
+### Upgrading older JS8 Personal Mail installations
 
-Install the 0.5.1 plugin ZIP over Anything Goes BBS and open WordPress Admin
+Install the selected current plugin ZIP over Anything Goes BBS and open WordPress Admin
 once to apply the additive packet mail table upgrade. Restart the JS8 worker
 and the enabled workers that serve the Node terminal. On a typical installation:
 
@@ -1644,14 +1654,14 @@ for Conservative BBS replies. Only use AUTO on for BBS mail after completing
 the [BBS-managed setup](Web-Sysop-Guide.md#automatic-response-ownership). In the auto-reply allowlist, enter only the station callsign
 (`KO4YAW` at the reference station). An empty allowlist allows remote callers
 through the native command handler. Enable **Disable message relay (>) when
-autoreply is enabled**. Keep the TCP API available on Port 7's configured
-endpoint, `cmolnar.duckdns.org:2442` at the reference station. Keep the default
+autoreply is enabled**. Use the private TCP API endpoint configured for this logical port.
+The BBS port number and the modem TCP port serve different purposes. Keep the default
 JS8Call end-of-transmission marker `♢`. Use [the sysop guide](Web-Sysop-Guide.md#js8-personal-mail)
 to enable reception and RF pickup on the Packet Ports card.
 
 ## Automatic worker restart after plugin replacement
 
-**Worker Status** compares the shared automatic and manual restart helper
+**Dashboard → Worker status** compares the shared automatic and manual restart helper
 at `/usr/local/libexec/cm-fido-worker-update-restart` with the SHA-256
 checksum recorded by `scripts/build-plugin.sh` in `build-info.json`.
 A source checkout without build metadata uses the repository helper as
@@ -1710,7 +1720,7 @@ marker contents. Leave the marker directory owned by root with only the
 marker itself writable by the WordPress group.
 
 
-Use **JS8 Bulletin Areas** to opt in existing Packet Bulletin areas after opening WordPress to apply the schema and rewrite updates. `BULL AREAS?` lists enabled RF areas. See the [JS8 reference](reference/js8.md#js8-packet-bulletin-queries) for listing, paging, and short-link verification. Use the [terminal guide](Terminal-User-Guide.md#retrieve-stored-js8-messages) for `MAILBOX`, `GET`, and manual or automatic pickup tests.
+Use **Content & Services → Bulletins & microblog** to opt in existing Packet Bulletin areas after opening WordPress to apply the schema and rewrite updates. `BULL AREAS?` lists enabled RF areas. See the [JS8 reference](reference/js8.md#js8-packet-bulletin-queries) for listing, paging, and short-link verification. Use the [terminal guide](Terminal-User-Guide.md#retrieve-stored-js8-messages) for `MAILBOX`, `GET`, and manual or automatic pickup tests.
 
 ### Optional JS8 PSK Reporter cache
 
@@ -1731,7 +1741,7 @@ On a saved JS8Call port card, use **Save Weather File** to enter the shared APRS
 
 ### Worker status and selected restarts
 
-**Worker Status → Services** shows the start time and current systemd state of the workers managed by the update watcher, the installed build, the build recorded by the current worker invocation, and the last watcher run. A process started before startup reporting was installed or from an unpackaged checkout may show Unknown. Release and development ZIPs carry a package identifier to distinguish builds even when they share a version number.
+**Dashboard → Worker status → Services** shows the start time and current systemd state of the workers managed by the update watcher, the installed build, the build recorded by the current worker invocation, and the last watcher run. A process started before startup reporting was installed or from an unpackaged checkout may show Unknown. Release and development ZIPs carry a package identifier to distinguish builds even when they share a version number.
 
 After installing the updated plugin, install the host-side controls once from the current source checkout:
 
@@ -1749,7 +1759,7 @@ On the JS8 Received Map, **Heard within** selects 30 minutes or 1, 2, 6, 12 or 2
 
 The map accumulates up to 24 hours of available PSK observations from scheduled fetches, capped at 4,096 records. Longer windows fill as reports arrive. Changing the filter makes no external request. Terminal WHOHEARD and route evidence still use one hour.
 
-The 0.5.2 development build retains observations per callsign, port and band, colors local pins by band, and filters local and cached PSK Reporter reports together. Existing snapshots migrate on read. Current-band display uses the stock read-only frequency API; restart the JS8 worker using the normal authorized update process and verify current port status. No new runtime dependency or schema change. See [JS8 reference](reference/js8.md#js8-multiband-observations-and-filters) for terminal commands and live acceptance.
+The JS8 worker retains observations per callsign, port and band, colors local pins by band, and filters local and cached PSK Reporter reports together. Existing snapshots migrate on read. Current-band display uses the stock read-only frequency API; restart the JS8 worker using the normal authorized update process and verify current port status. No new runtime dependency or schema change. See [JS8 reference](reference/js8.md#js8-multiband-observations-and-filters) for terminal commands and live acceptance.
 
 Station cards retain Band, Frequency, Grid, Addressed to, Port, Local SNR and Received. When the BBS and remote station have valid Maidenhead locators, Distance appears between Port and Local SNR in rounded miles and kilometers. Local RF and orange PSK Reporter popups show the same approximate great-circle distance from the configured BBS grid to the reported remote grid center. Four-, six- and eight-character locators are accepted. If either grid is missing or invalid, distance is omitted; no callsign or address lookup is performed. Distance is not a measured RF path length and does not change terminal commands or band filters.
 
@@ -1764,6 +1774,8 @@ The archive uses the existing JS8 worker state directory, normally `/var/lib/cm-
 On initialization the plugin checks required table columns and indexes before marking schema installers complete; an incomplete installation retries through the installer on subsequent eligible requests. If a database permission or schema error persists, check the database grants and WordPress diagnostics before using the affected feature. Admin-scoped installers require a sysop request. Existing schema versions are verified once without dropping tables.
 
 ### JS8Modem authenticated RF backend
+
+Before first transmission, check the selected logical port under **Ports & Radio → Radio ports**. Review native modem ownership separately from BBS AUTO. Use the port’s `RIG STATUS` and [worker diagnostics](reference/js8.md#first-checks-on-a-live-port) to confirm the callsign, frequency, fresh rig sample and PTT state. An older modem may lack `RIG.GET_HEALTH`. Verify at the radio if PTT is unknown.
 
 JS8Modem `RX.INCOMPLETE` observations show the modem reason in `RX OBS` and `MON`, for example `incomplete or unverified; missing_slot` or `complete, unverified; integrity_not_available`. A missing or malformed reason appears as `unknown`. Observations also show available audio `offset` in Hz. `dial~` is the most recent correlated dial poll (at most 45 seconds old), and `rf~` is that dial plus the offset; both are approximate, not frame-time measurements. Unavailable values are omitted. Long JS8Modem Console observations wrap to show their text and metadata. These are observations, not proof of message integrity or sender identity.
 

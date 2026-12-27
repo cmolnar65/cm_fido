@@ -1,5 +1,11 @@
 # FBB IPC framing contract
 
+## Entry points and compatibility
+
+The interactive menu is outside the FBB channel. At the terminal node, `BBS` enters packet mail. A BBS-flagged interactive account starts at a prompt. In the supervised AX.25 receiver, a staged `BBS\r` instead invokes the protocol greeting. With local call `KO4YAW-7` the receiver fixture expects exactly `[BPQ-0.1.1.0-B2F]\rde KO4YAW>\r\n`. No menu bytes belong on that channel. An inbound mailbox opened directly by the application can advertise its own route-dependent SID.
+
+Run `php test_script/fbb_receiver_child_bootstrap_regression.php` for the byte-level check. Use the [isolation guide](AXIP-Persistence-and-Isolation.md) to investigate retained frames. Sections describing lower-level adapters specify their individual responsibilities within the live implementation.
+
 ## Port 1 live receiver
 
 The long-running AX/IP worker uses one supervised PHP receiver per active
@@ -43,7 +49,7 @@ performs its own journal operations under its connection's peer lock.
    reset unresolved claims, uncertain sends or partial checkpoints.
 
 Only the child waits synchronously for confirmations. Shutdown leaves
-unconfirmed work for review in **Anything Goes BBS → FBB Recovery**. The parent still
+unconfirmed work for review in **Anything Goes BBS → Maintenance & Recovery → FBB recovery**. The parent still
 performs disk retirement and outbound claim writes synchronously.
 Configuration, queue hints and initial scheduled message searches use
 separate WordPress readers in supervised mode.
@@ -77,7 +83,7 @@ protocol error closes that codec instance. A separate peer's codec is
 unaffected.
 
 The framing codec deliberately does not assign application meanings to event
-names. The future FBB integration must define an allowlist and validate each
+names. The FBB application layer must define an allowlist and validate each
 event's contents and state before acting on it. Session IDs are not a
 substitute for private local-socket permissions or process ownership.
 
@@ -88,7 +94,7 @@ substitute for private local-socket permissions or process ownership.
 - Buffered input is limited to **262,144 bytes**.
 - Sequence numbers stop at **2,147,483,647** rather than wrapping.
 
-FBB transfers can exceed one IPC event. A future application layer must split
+FBB transfers can exceed one IPC event. The application layer must split
 large data into bounded events and define its own reassembly and durable
 acknowledgment rules. This framing step does not change existing FBB message
 size limits.
@@ -119,7 +125,7 @@ silently truncated. Do not put IPC payload contents in worker logs.
 peer. `CM_FIDO_FBB_Native_Child` starts an argv-array command without a
 shell and uses nonblocking stdin/stdout pipes. The peer and a new session ID
 are appended to the child command. Child stderr is discarded by this adapter;
-future FBB workers should use structured events without logging message
+FBB workers should use structured events without logging message
 contents. Both pipes must support nonblocking mode; startup reports which pipe
 failed if they do not. Raw `proc_open` pipes may not support PHP's optional
 stdio write-buffer tuning, which is not required for the supervisor.
@@ -148,7 +154,7 @@ payload contents. A child whose status cannot be confirmed remains reserved
 rather than being falsely reported as reaped.
 
 The supervisor does not automatically restart children or replay work. The
-future FBB integration must reconcile the spool and application state before
+FBB coordinator must reconcile the spool and application state before
 calling `start()` again. Each new start gets a distinct session ID. A failed
 or malformed child channel must not cause another peer's channel to be closed.
 The native adapter supervises the direct child, not arbitrary descendants.
@@ -275,7 +281,7 @@ parent must retain unresolved staged frames. Runtime output backpressure
 retains the next action until it can be framed; no new frame is processed
 while earlier actions or durable replies remain blocked.
 
-The future parent must validate session and peer identity, process requests in
+The parent must validate session and peer identity, process requests in
 order, and resolve the result of each `send_application` before acting on a
 later durable report. A request in a pipe is not an AX.25 send, AX.25
 acknowledgment, or remote message acceptance. The action and the receiver's
@@ -397,7 +403,7 @@ intent. A later distinct intent may proceed after local queue acceptance; no
 remote message acceptance is inferred.
 
 Checkpoint and intent records remain in the database for sysop review. The
-**Anything Goes BBS → FBB Recovery** page redacts checkpoint payloads and records explicit
+**Anything Goes BBS → Maintenance & Recovery → FBB recovery** page redacts checkpoint payloads and records explicit
 decisions with a WordPress account, note, and optimistic version check.
 Resolving a send as `do_not_retry` continues blocking that peer. Changing an
 accepted or unknown result to `confirmed_not_sent` requires independent

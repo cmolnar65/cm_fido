@@ -1,5 +1,7 @@
 # 0.5.3 independent-distribution cleanup
 
+> **Historical scope.** This file records the 0.5.3 packaging review. For current build instructions use [INSTALL](INSTALL.md). For the later findings and documented performance exceptions see [Plugin Check](development/Plugin_Check.md). The production ZIP is built from the runtime allowlist. Check the exact archive for the intended revision before distribution.
+
 This is a codebase security/compatibility cleanup, not certification for the
 WordPress directory. After separate approval, four external-service defaults are opt-in for new installations. Existing installations retain their saved settings and previous implicit defaults. RF transmission policy, storage architecture, existing protocol payloads and worker service topology are unchanged.
 

@@ -1,5 +1,16 @@
 # AX/IP efficiency rollback
 
+## Check the running configuration first
+
+In **Reports & Logs → Packet activity**, inspect Packet Routes and the independent pacing indicator. Compare the worker startup record with the effective systemd configuration on the AX/IP host.
+
+```sh
+systemctl cat cm-fido-axip.service | grep -E '^# /|CM_FIDO_AXIP_INDEPENDENT_NODES_PACING'
+journalctl -u cm-fido-axip.service -b --no-pager -o cat | grep listener_started | tail -1
+```
+
+An explicit `=0` in a drop-in disables independent pacing. Absence of the variable selects the code default. A daemon reload alone leaves the running process unchanged. Preserve unrelated capability and restart directives when editing a drop-in. After a planned restart, compare the new startup record and each enabled peer’s next broadcast time. Confirm reception with the remote sysop.
+
 Each switch affects only `cm-fido-axip.service`. It takes effect at startup and
 can be changed independently, including after deploying newer builds. The
 switches require no database migration. All three features default to enabled.
@@ -54,7 +65,7 @@ field reads `true`.
 
 ## Independent broadcast timing
 
-In **Packet Mail → Port 1**, the following settings apply when the AX/IP worker
+In **Ports & Radio → AX/IP & NET/ROM**, the following settings apply when the AX/IP worker
 starts. The existing configuration refresh and restart policy applies. Verify
 the values in the next `listener_started` event.
 

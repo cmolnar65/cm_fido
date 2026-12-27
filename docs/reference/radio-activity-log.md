@@ -1,16 +1,18 @@
-# Private radio activity archive (0.5.2 development)
+# Radio activity log and archive
 
 The Radio Activity Log is a general, opt-in journal for physical radio modem
-integrations. The initial adapters are JS8Call TCP and the existing receive-only
+integrations. Supported sources are JS8Call TCP, JS8Modem and the receive-only
 JS8Net WebSocket. AX.25/AX-IP, Telnet, SSH, packet networking, APRS-IS and
 other non-RF transports are not recorded by this feature. Other RF modem
 adapters may be added later. There is no new service, database migration,
 external reporting, radio control command or transmission.
 
+Access to stored logs is restricted to administrators. Amateur radio transmissions are public. Treat downloaded reports as sensitive operational records, especially when decoded text is included. Use **Maintenance & Recovery → Radio log retention** to review each port’s policy. For connection health use **Ports & Radio → JS8 diagnostics**.
+
 ## Configure a port
 
-In WordPress > Anything Goes BBS > Packet Mail settings > Radio Ports, expand
-the JS8Call or JS8Net port. The Radio Activity Logging section is part of that
+In **Anything Goes BBS → Ports & Radio → Radio ports**, expand
+the JS8Call, JS8Modem or JS8Net port. The Radio Activity Logging section is part of that
 card and saves with **Save port**. Existing and new ports have logging disabled.
 
 - **Enable persistent radio activity logging:** master switch for this port.
@@ -56,7 +58,7 @@ JS8Net records decoded frames, fresh frequency/SNR/offset/mode metadata, local a
 
 ## View, export and print
 
-Go to **Anything Goes BBS > Radio Activity Log** in WordPress, or use the link
+Go to **Anything Goes BBS → Reports & Logs → Radio activity log** in WordPress, or use the link
 in a JS8 card. Only users with WordPress manage_options may view or export the
 archive. The page is not public and there are no new caller/RF/terminal archive
 commands. MON, JS8 CONSOLE, the Received Map and Who Heard Us retain their

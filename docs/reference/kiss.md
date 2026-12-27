@@ -1,5 +1,11 @@
 # KISS and BPQtoAGW operations
 
+## Caller access and forwarding
+
+Use **Ports & Radio → Radio ports** for the physical port and **Mail & Forwarding → Forwarding partners** for the peer and schedule. A numbered direct RF route must name the intended port and callsign. Keep the existing `BBS` step when the remote node requires it. A packet terminal session uses native prompts. The shared interactive menu adds no RF menu traffic.
+
+Check **Reports & Logs → Packet activity** and the worker journal for the selected port. A listening connection alone cannot prove an FBB delivery. On a development checkout, `php test_script/rf_fbb_schedule_probe.php` exercises port selection, connect scripts, reservations and cooldowns without a live radio. NET/ROM over physical KISS ports remains [open](../development/TODO.md#2-packet-radio-and-forwarding).
+
 ## Installation
 
 Use the matching WordPress plugin and complete worker directory. The service needs PHP CLI with proc_open, nonblocking pipes, the WordPress database driver, and access to the same wp-load.php as the site. Set WP_ROOT and WP_SERVER_NAME as described in the [installation guide](../INSTALL.md). Use a private, persistent local filesystem for CM_FIDO_KISS_STATE_DIR (default `/var/lib/cm-fido-kiss`) and a separate service-owned socket directory. Keep the state outside the web root. Back up the database and spool together before upgrading. The worker checks the shared FBB recovery table at startup. Verify the plugin has completed its database upgrade.
@@ -8,7 +14,7 @@ One worker holds worker.lock. It owns the TCP streams, link windows, terminal re
 
 ## Settings and transmission
 
-Use **Anything Goes BBS → Packet Ports**. Set a valid NODECALL and a unique modem channel per endpoint. Start in **Listen only**. To enable forwarding, select an enabled FBB partner with a direct connect script such as `C 7 KO4YAW-15`. Check the site's allowed times and enable reverse requests for pickup. Keep the SSID when addressing a radio peer. A Mail For pickup requires a unique configured route. A terminal reservation delays a mail poll.
+Use **Anything Goes BBS → Ports & Radio → Radio ports**. Set a valid NODECALL and a unique modem channel per endpoint. Start in **Listen only**. To enable forwarding, select an enabled FBB partner with a direct connect script such as `C 7 KO4YAW-15`. Check the site's allowed times and enable reverse requests for pickup. Keep the SSID when addressing a radio peer. A Mail For pickup requires a unique configured route. A terminal reservation delays a mail poll.
 
 The worker reads saved radio and forwarding settings about once per second. Disabled or missing ports and changed endpoints stop participating. Listen only blocks new transmissions, including repeats, terminal connections, and beacons. Identity, APRS, or modem changes may suspend transmissions until restart. Restart after configuring ports to apply new parameters and create sockets. A shared TCP stream can reconnect all its channels if queued bytes become ineligible or an active forwarding route changes. Bytes already written to a modem cannot be recalled. Use the transmitter inhibit for immediate physical silence.
 
