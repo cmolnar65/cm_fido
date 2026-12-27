@@ -2,7 +2,23 @@
 
 ## Resume from the current development branch
 
-The last application checkpoint recorded here is `000f031a5803896df30f2ac1e4194d5d3520cf69`. Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. The earlier `bff841f` checkpoint and its results remain below as historical evidence.
+The last application checkpoint recorded here is `44053f6f52740a0613beef4344354398453e74fd`. Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. Earlier checkpoints remain below as historical evidence.
+
+## Phases 7–13 development checkpoint
+
+Chris authorized phases 7–13 after the phases 4–6 checkpoint. Each phase was focused-tested, committed and pushed to `develop` before the next phase:
+
+| Commit | Phase | Result |
+| --- | --- | --- |
+| `8a3f637` | 7 | Dashboard station health summarizes workers, enabled radio ports, AX/IP heartbeat and delivery queues, with diagnostic links and explicit unknown states. |
+| `b29b701` | 8 | Opt-in hourly operational email digests have configurable queue/failure thresholds and repeat suppression. They depend on WordPress cron. |
+| `cc945fb` | 9 | A read-only, filterable queue view groups Packet RF/AX/IP, FBB recovery, FTN, echomail, APRS, enabled Internet/Winlink and JS8 relay states. Native transport screens retain recovery actions. |
+| `e0f688f` | 10 | Saved-setting consistency checks identify missing dependencies, listener conflicts and incomplete endpoints with links to configuration. |
+| `c4f4d80` | 11 | An administrator-only ZIP contains allowlisted support summaries and excludes credentials, endpoints, logs and message bodies. |
+| `7126e86` | 12 | Configuration JSON export, comparison preview, selective restore and bounded audit preserve credentials and unrelated fields. Only documented safe sections are restorable; a normal database backup is still needed for full recovery. |
+| `44053f6` | 13 | Shared permission-aware unread and pending indicators appear in web and terminal Personal Mail. Mailboxes over 500 recent records display a lower bound. |
+
+At `44053f6`, `scripts/check-plugin.sh` passed: 375 PHP files linted, 119 scripts passed, zero failed or skipped. The separate RF/FBB schedule probe passed 34 checks and the terminal sysop probe passed 56 checks. A clean development ZIP `anything-goes-bbs-44053f6f5274.zip` built, passed ZIP integrity verification, and reported revision `44053f6f5274`. These checks used disposable WordPress or simulated interfaces. Live service alerts, real modems, production clients, RF delivery and the browser download/upload/restore workflow remain unverified. The restore merge itself was exercised on disposable WordPress. Plugin Check, production deployment, the 24-hour soak, C++ work, a release tag and a main merge were not run. Phase 13 belongs to the roadmap's 0.6.0 group; the plugin version has not been bumped or released.
 
 ## Phases 4–6 and caller terminal checkpoint
 
@@ -17,7 +33,7 @@ The original offline environment's 19 staged files were unavailable. Development
 | `56b9b48` | Per-caller terminal theme saved across sessions, with default, classic, amber and green choices. |
 | `000f031` | Mailbox regression initializes its disposable site as administrator before installing the fixture schema. |
 
-At `000f031`, `scripts/check-plugin.sh` passed: 364 PHP files linted, 114 scripts passed, zero failed or skipped. The separate `rf_fbb_schedule_probe.php` passed 34 checks and `fido_terminal_sysop.php` passed 56 checks. A clean development package `anything-goes-bbs-000f031a5803.zip` built successfully, passed ZIP integrity verification and reported revision `000f031a5803`. These are disposable or simulated results, not live radio, production terminal, installation or overnight acceptance. Plugin Check, production deployment, the 24-hour soak, C++ work, a release tag and a main merge were not part of this checkpoint. Stop before Phase 7 until the sysop authorizes it.
+At `000f031`, `scripts/check-plugin.sh` passed: 364 PHP files linted, 114 scripts passed, zero failed or skipped. The separate `rf_fbb_schedule_probe.php` passed 34 checks and `fido_terminal_sysop.php` passed 56 checks. A clean development package `anything-goes-bbs-000f031a5803.zip` built successfully, passed ZIP integrity verification and reported revision `000f031a5803`. These are disposable or simulated results, not live radio, production terminal, installation or overnight acceptance. Plugin Check, production deployment, the 24-hour soak, C++ work, a release tag and a main merge were not part of that checkpoint. Development paused before Phase 7 until Chris authorized the next group.
 
 | Change | Where to look | Verification |
 | --- | --- | --- |
