@@ -10,6 +10,8 @@ Expand **Operational alerts** on the Dashboard to opt in to administrator email.
 
 Under **Mail & Forwarding → Delivery and forwarding queues**, filter current stored states by transport and state group. Packet delivery across RF and AX/IP, FBB recovery claims and intents, FTN netmail, echomail, APRS, enabled Internet and Winlink queues, and the bounded JS8 relay status index appear together. The overview shows counts and no message bodies. **Open controls** leads to the relevant transport screen for review or supported recovery actions; the overview itself never retries a delivery. FBB recovery counts require a recent worker snapshot. Unavailable counts mean the storage or status index could not be read.
 
+**Station Setup → Configuration consistency** checks saved Packet identity, Port 2 listener collisions, enabled radio endpoints and digipeater targets, Convers dependencies, and enabled Internet and Winlink hosts. Each finding links to its setting. The checks do not change settings or prove a live network connection.
+
 Compare the build above the BBS navigation with the WordPress Plugins row and the BBS page footer. The label shows the version, build type, revision and abbreviated package fingerprint. See [build identification](INSTALL.md#choose-the-build-and-verify-the-first-login) for release checks and asset caching.
 
 | I need to… | Open under Anything Goes BBS |

@@ -297,6 +297,8 @@ final class CM_FIDO_Admin_Navigation
         if ($key==='station') {
             self::wizard();
             self::features();
+            require_once __DIR__.'/class-cm-fido-config-checks.php';
+            CM_FIDO_Config_Checks::render();
         }
         if ($key==='ports' && isset(self::$pages['cm-fido-packet-ports'])) self::ports();
         if ($key==='reports') self::reports();
