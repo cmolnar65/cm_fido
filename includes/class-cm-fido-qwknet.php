@@ -72,6 +72,20 @@ final class CM_FIDO_QWKNet
         return str_starts_with($key, 'serve-') ? self::server_configuration(substr($key, 6)) : self::configuration($key);
     }
 
+    /** Queue metadata for station administration. Never loads routes, credentials or message bodies into rows. */
+    public static function deliveryRecords(): array
+    {
+        $rows = [];
+        foreach (self::peers() as $peer) {
+            $state = CM_FIDO_QWKNet_Exchange::state($peer);
+            foreach ($state['out'] as $id=>$record) {
+                $rows[] = ['id'=>(string)$id,'state'=>'queued','peer'=>$peer,
+                    'stamp'=>(string)($record['date'] ?? ''),'transport'=>'QWKnet exchange'];
+            }
+        }
+        return $rows;
+    }
+
     public static function mailboxItems(int $user,bool $sent,bool $review): Generator
     {
         foreach (self::peers() as $peer) {

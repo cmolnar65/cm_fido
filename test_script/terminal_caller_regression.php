@@ -70,6 +70,17 @@ final class CallerDatabase
         return null;
     }
 
+    public function query(array $query): int
+    {
+        [$sql,$args] = $query;
+        if (!str_contains($sql,'SET read_at=')) return 0;
+        [$stamp,$caller,$id] = $args;
+        $row = $this->mail[$id] ?? null;
+        if (!$row || $row->caller_id!==$caller || !$row->from_sysop || isset($row->read_at)) return 0;
+        $row->read_at = $stamp;
+        return 1;
+    }
+
     public function get_var(array $query): int { return 0; }
 
     public function insert(string $table, array $data): int
@@ -263,6 +274,7 @@ verify(CM_FIDO_Terminal_Callers::submitMail(1, 'Reply', 'Welcome', 9) === 'Perso
     'A non-sysop cannot send an administrative reply');
 verify(CM_FIDO_Terminal_Callers::submitMail(1, 'Reply', 'Welcome', 4) === 'Local personal mail saved.'
     && CM_FIDO_Terminal_Callers::mail(1, 2)?->body === 'Welcome'
+    && isset($wpdb->mail[2]->read_at)
     && CM_FIDO_Terminal_Callers::mail(2, 2) === null,
     'Sysop reply is visible only to its packet mailbox owner');
 

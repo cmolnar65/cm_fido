@@ -175,10 +175,7 @@ final class CM_FIDO_Mailbox_UI
         } catch (RuntimeException $e) {
             return 'Unread Inbox and pending delivery: unavailable';
         }
-        $unread=$counts['inbox_limited']?'at least '.$counts['unread']:(string)$counts['unread'];
-        $pending=$counts['sent_limited']?'at least '.$counts['pending']:(string)$counts['pending'];
-        return 'Unread Inbox: '.$unread.' · Pending delivery: '.$pending
-            .($counts['inbox_limited'] || $counts['sent_limited'] ? ' (recent 500; lower bounds)' : '');
+        return 'Unread Inbox: '.$counts['unread'].' of '.$counts['waiting'].' · Pending delivery: '.$counts['pending'];
     }
 
     public static function terminal(int $user,int $packet,string $input,bool $radio=false,int $accessPort=0): string

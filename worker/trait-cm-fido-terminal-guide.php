@@ -46,7 +46,17 @@ trait CM_FIDO_Terminal_Guide_Session
             update_option($key,time(),false);
         }
         if ($last) { $this->guideLast = gmdate('Y-m-d H:i',$last); }
-        if (!$this->expert && ($this->userId || $this->packetId)) { $this->printLine('Last call (UTC) - '.$this->guideLast); }
+        if (!$this->expert && ($this->userId || $this->packetId)) {
+            $this->printLine('Last call (UTC) - '.$this->guideLast);
+            if (!$this->pendingCaller) {
+                try {
+                    $box = new CM_FIDO_Mailbox($this->userId,$this->packetId);
+                    $this->printLine(CM_FIDO_Mailbox_UI::indicatorLine($box));
+                } catch (RuntimeException $error) {
+                    // Login remains available when this caller has no personal mailbox.
+                }
+            }
+        }
     }
 
     private function applyCallerTheme(): void

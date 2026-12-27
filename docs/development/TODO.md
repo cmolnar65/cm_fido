@@ -9,16 +9,8 @@
 - [x] Restore visible Back and ESC/Left Arrow navigation across graphical terminal menus (`2c7b516`).
 - [x] Persist each caller's terminal theme across sessions (`56b9b48`).
 - [x] Verify the group at `000f031`: 364 PHP lint files, 114 regression scripts, 34 RF/FBB probe checks and 56 terminal sysop probe checks passed; development ZIP passed integrity verification.
-- [x] **Phase 7** — Consolidated station health dashboard (`8a3f637`).
-- [x] **Phase 8** — Configurable, opt-in operational alert digests (`b29b701`).
-- [x] **Phase 9** — Consolidated delivery and forwarding queue status with native recovery links (`cc945fb`).
-- [x] **Phase 10** — Configuration consistency findings and setting links (`e0f688f`).
-- [x] **Phase 11** — Sanitized administrator support ZIP (`c4f4d80`).
-- [x] **Phase 12** — Configuration backup, comparison preview and selective restore (`7126e86`).
-- [x] **Phase 13** — Shared unread and pending indicators in web and terminal Personal Mail (`44053f6`).
-- [x] Verify phases 7–13 at `44053f6`: 375 PHP lint files, 119 regression scripts, 34 RF/FBB probe checks and 56 terminal sysop probe checks passed; development ZIP passed integrity verification.
-- [ ] Obtain live client, radio and installed worker acceptance from the sysop. Keep the 24-hour soak as a separate local task.
-- [ ] Verify live alert delivery, real modem/transport status, support download and selective restore on a disposable installed station before production use.
+- [x] Implement phases 7–13 across station health, operational alerts, delivery records and actions, configuration checks, support archives, selective restore, and shared mailbox indicators.
+- [ ] Confirm installed behavior using the [phases 7–13 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-713-follow-up-and-local-acceptance). Keep the operator's overnight run separate.
 - [ ] Keep the 0.6.0 version change, Plugin Check, release tag and main merge for explicit release authorization.
 - [x] Shared Inbox and Sent, mode-aware replies and forwarding, audited mailbox review and scoped emergency RF permissions (`f88d11d`).
 - [x] Eight WordPress sections, dashboard, guided setup and task search (`3a5ff74`).

@@ -10,7 +10,7 @@ require_once __DIR__ . '/class-cm-fido-schema.php';
 
 final class CM_FIDO_BPQ_Import
 {
-    private const DB_VERSION = '4';
+    private const DB_VERSION = '5';
     private const DB_VERSION_OPTION = 'cm_fido_bpq_import_db_version';
     private const FORWARDING_OPTION = 'cm_fido_packet_forwarding_partners';
     private const FORWARDING_MIGRATION_OPTION = 'cm_fido_bpq_forwarding_migrated';
@@ -70,6 +70,7 @@ final class CM_FIDO_BPQ_Import
                 sysop_id bigint(20) unsigned NOT NULL DEFAULT 0,
                 subject varchar(255) NOT NULL,
                 body text NOT NULL,
+                read_at datetime NULL DEFAULT NULL,
                 created_at datetime NOT NULL,
                 PRIMARY KEY  (id),
                 KEY caller_mail (caller_id,from_sysop,id)
@@ -79,7 +80,8 @@ final class CM_FIDO_BPQ_Import
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $wpdb->esc_like($callerMail))) !== $callerMail
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-                || $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $users, $wpdb->esc_like('caller_login'))) !== 'caller_login') {
+                || $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $users, $wpdb->esc_like('caller_login'))) !== 'caller_login'
+                || $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $callerMail, 'read_at')) !== 'read_at') {
                 return;
             }
             CM_FIDO_Schema::mark(self::DB_VERSION_OPTION, self::DB_VERSION);

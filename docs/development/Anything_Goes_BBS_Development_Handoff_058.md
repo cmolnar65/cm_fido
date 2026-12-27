@@ -2,7 +2,21 @@
 
 ## Resume from the current development branch
 
-The last application checkpoint recorded here is `44053f6f52740a0613beef4344354398453e74fd`. Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. Earlier checkpoints remain below as historical evidence.
+Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. Earlier checkpoints remain below as historical evidence.
+
+## Phases 7–13 follow-up and local acceptance
+
+Use this checkpoint for the agreed roadmap scope. The initial checkpoints below are historical. The follow-up adds filtered delivery records and native queue actions, routing and forwarding consistency checks, a wider station configuration backup, and exact personal mailbox counts. It also adds a configurable recent delivery failure window and a minimum interval across all alert email attempts. See [WordPress administration](../WordPress-Administration.md) and [Personal Mail](../Unified-Mail.md).
+
+| Phase | Check after installing locally |
+| --- | --- |
+| 7 | Open **Dashboard → Station health**. Compare the result and diagnostic links with running workers, AX/IP partners, and connected or disconnected modems. |
+| 8 | Opt in on a test station. Confirm email for actual worker, modem, and delivery problems, then verify that messages respect the configured minimum interval and stop when the conditions clear. |
+| 9 | Filter by transport and state. Use disposable records to confirm FTN retry, JS8 cancellation, file cancellation, and the native FBB recovery links. |
+| 10 | Try a conflicting listener or an incomplete forwarding route on a disposable station. Confirm the finding and its settings link. |
+| 11 | Download the support ZIP in the installed browser, open it, and review the file list and sanitization. |
+| 12 | Download a backup on a disposable station, change a harmless setting, preview that backup, and restore only the selected section. Compare the result, retained credentials, and restore history. |
+| 13 | Compare Inbox and pending counts for the same account on BBS home, web Personal Mail, Web Terminal, SSH, and ANSI Telnet. Read a message in one client and refresh another. Check Expert and scripted BBS prompts. |
 
 ## Phases 7–13 development checkpoint
 

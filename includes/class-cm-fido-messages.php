@@ -622,6 +622,11 @@ final class CM_FIDO_Messages
             : $wpdb->prepare('id=%d AND status=%s', $id, 'failed') . ' AND ' . self::owner_where('sender', get_current_user_id());
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         $result = $wpdb->query($wpdb->prepare("UPDATE %i SET status='queued',last_error='',updated_at=%s WHERE {$where}", $table, current_time('mysql', true)));
+        if ($admin && !empty($_POST['return_to_queues'])) {
+            if ($result === 1) self::schedule_outbound_queue();
+            wp_safe_redirect(admin_url('admin.php?page=cm-fido-admin-mail&netmail_retry='.($result===1?'queued':'unavailable').'#bbs-delivery-queues'),303);
+            exit;
+        }
         if ($result === 1) {
             self::schedule_outbound_queue();
             self::set_mail_notice(__('The failed message was queued for another delivery attempt.', 'anything-goes-bbs'), 'success');
@@ -1922,7 +1927,17 @@ final class CM_FIDO_Messages
 
     private static function render_mail_scan_tiles(): void
     {
-        echo '<a class="cm-fido-bbs-card" href="'.esc_url(CM_FIDO_Mailbox_UI::url()).'"><span class="cm-fido-bbs-card-title">Personal Mail</span><span class="cm-fido-bbs-card-description">Inbox and Sent Mail across all modes</span></a>';
+        $summary = 'Inbox and Sent Mail across all modes';
+        if (is_user_logged_in()) {
+            try {
+                $summary = CM_FIDO_Mailbox_UI::indicatorLine(new CM_FIDO_Mailbox(get_current_user_id()));
+            } catch (RuntimeException $error) {
+                // Users without an available personal mailbox still see the normal entry point.
+            }
+        }
+        echo '<a class="cm-fido-bbs-card" href="'.esc_url(CM_FIDO_Mailbox_UI::url())
+            .'"><span class="cm-fido-bbs-card-title">Personal Mail</span><span class="cm-fido-bbs-card-description">'
+            .esc_html($summary).'</span></a>';
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_New_Mail::url()) . '">'
             . '<span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">'
             . esc_html__('New Mail', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">'

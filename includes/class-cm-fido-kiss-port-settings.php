@@ -132,7 +132,7 @@ final class CM_FIDO_KISS_Port_Settings
         return array_column(array_filter($snapshot['ports'], 'is_array'), null, 'port');
     }
 
-    private static function numberFields(): array
+    public static function numberFields(): array
     {
         return [
             'portnum' => ['PORTNUM', 3, 255, 3, 1, __('Unique logical packet port. Ports 1 and 2 are reserved.', 'anything-goes-bbs')],
@@ -166,7 +166,7 @@ final class CM_FIDO_KISS_Port_Settings
         return $number >= $min && $number <= $max ? $number : null;
     }
 
-    private static function endpoint(string $value): ?string
+    public static function endpoint(string $value): ?string
     {
         if (substr($value, 0, 1) === '[' && substr($value, -1) === ']') {
             $address = substr($value, 1, -1);

@@ -1,6 +1,6 @@
 # Personal Mail
 
-The web mailbox, direct `MAIL` commands and guided terminal mailbox show **Unread Inbox** and **Pending delivery** from the same permission-aware mailbox reader. Opening a message updates the next displayed unread count. Pending delivery includes queued, active and deferred sent records; it does not mean the remote station received them. Counts are live when the view is opened. To bound work on very large mailboxes, each folder scans its 500 most recent visible records and labels a partial result **at least** the displayed number.
+BBS home, Personal Mail, interactive terminal sign-in, direct `MAIL` commands, and guided mail use the same mailbox summary. **Unread Inbox** shows unread items out of the caller's visible Inbox total. **Pending delivery** counts queued, active, and deferred sent records. The counters refresh when the view opens or a message is read. Local SYSOP replies share read state between their authorized readers. Expert and automated BBS sign-in use their existing prompts.
 
 ## Choose the view
 

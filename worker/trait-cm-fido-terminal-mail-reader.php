@@ -81,8 +81,7 @@ trait CM_FIDO_Terminal_Mail_Reader
         } elseif ($state['kind'] === 'bulletin') {
             $rows = CM_FIDO_Packet_Bulletins::terminal_reader_rows(CM_FIDO_Packet_Bulletins::reader_id($this->userId, $this->packetId), $state['area'], $before, $unread);
         } elseif ($this->usesLocalCallerMailbox()) {
-            // This mailbox has no persisted per-message read state.
-            $rows = (array) CM_FIDO_Terminal_Callers::mail($this->packetId, 0, false, 1, $before - 1);
+            $rows = (array) CM_FIDO_Terminal_Callers::mail($this->packetId, 0, false, 1, $before - 1, $unread);
         } else {
             $rows = CM_FIDO_Packet_Users::terminal_reader_rows($this->userId, $before, $unread);
         }

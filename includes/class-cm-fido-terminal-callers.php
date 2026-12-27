@@ -132,7 +132,7 @@ final class CM_FIDO_Terminal_Callers
         }
         global $wpdb;
         $messages = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
-            'SELECT from_sysop,subject,body,created_at FROM %i WHERE caller_id=%d ORDER BY id DESC LIMIT 30',
+            'SELECT id,from_sysop,subject,body,created_at FROM %i WHERE caller_id=%d ORDER BY id DESC LIMIT 30',
             self::mailTable(), (int) $identity->id
         ));
         echo '<section class="cm-fido-compose-context"><h2>' . esc_html__('Contact Sysop', 'anything-goes-bbs') . '</h2>';
@@ -142,6 +142,7 @@ final class CM_FIDO_Terminal_Callers
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
         foreach ((array) $messages as $message) {
+            if ($message->from_sysop) self::markMailRead((int)$identity->id,(int)$message->id);
             echo '<p><strong>' . esc_html(($message->from_sysop ? 'SYSOP: ' : 'You: ') . $message->subject) . '</strong> · '
                 . esc_html($message->created_at) . ' UTC</p><p>' . nl2br(esc_html($message->body)) . '</p>';
         }
@@ -330,7 +331,7 @@ final class CM_FIDO_Terminal_Callers
         return $saved === 1 ? '' : 'Unable to register those details. Choose another username or contact the sysop.';
     }
 
-    public static function mail(int $id, int $number = 0, bool $oldest = false, int $first = 1, int $last = PHP_INT_MAX)
+    public static function mail(int $id, int $number = 0, bool $oldest = false, int $first = 1, int $last = PHP_INT_MAX, bool $unread = false)
     {
         global $wpdb;
         if (!self::active(CM_FIDO_BPQ_Import::identity_by_id($id))) {
@@ -339,16 +340,26 @@ final class CM_FIDO_Terminal_Callers
         $table = self::mailTable();
         if ($number > 0) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-            return $wpdb->get_row($wpdb->prepare(
+            $row = $wpdb->get_row($wpdb->prepare(
                 "SELECT subject,body,created_at FROM %i WHERE caller_id=%d AND id=%d AND from_sysop=1", $table, $id, $number));
+            if ($row) self::markMailRead($id,$number);
+            return $row;
         }
         $order = $oldest ? 'ASC' : 'DESC';
+        $filter = $unread ? ' AND read_at IS NULL' : '';
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Sort direction is selected from fixed ASC and DESC values.
-            "SELECT id,subject,'SYSOP' AS from_field,created_at AS sent_at FROM %i WHERE caller_id=%d AND from_sysop=1
+            "SELECT id,subject,'SYSOP' AS from_field,created_at AS sent_at,read_at IS NULL AS unread FROM %i WHERE caller_id=%d AND from_sysop=1$filter
              AND id BETWEEN %d AND %d ORDER BY id $order LIMIT 50", $table, $id, $first, $last));
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+    }
+
+    public static function markMailRead(int $caller,int $id): void
+    {
+        global $wpdb;
+        $wpdb->query($wpdb->prepare('UPDATE %i SET read_at=%s WHERE caller_id=%d AND id=%d AND from_sysop=1 AND read_at IS NULL',
+            self::mailTable(),current_time('mysql',true),$caller,$id));
     }
 
     public static function submitMail(int $id, string $subject, string $body, int $sysop = 0): string

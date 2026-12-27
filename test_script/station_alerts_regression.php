@@ -11,24 +11,28 @@ function alert_check(bool $ok,string $label): void
 }
 
 $settings=CM_FIDO_Station_Alerts::validate(['enabled'=>'1','queue_depth'=>'0','failed_deliveries'=>'999999','repeat_minutes'=>'2']);
-alert_check($settings===['enabled'=>true,'queue_depth'=>1,'failed_deliveries'=>10000,'repeat_minutes'=>15],
+alert_check($settings===['enabled'=>true,'queue_depth'=>1,'failed_deliveries'=>10000,'repeat_minutes'=>15,'failure_window_minutes'=>60],
     'Thresholds and repeat interval are bounded');
 $now=time();
 $alerts=CM_FIDO_Station_Alerts::detect(['cm-fido-mail.service'=>['failed','failed']],[],[],
-    ['pending'=>101,'failed'=>6,'unknown'=>false],['published_at'=>$now-90],
+    ['pending'=>101,'failed'=>50,'recent_failures'=>['Internet'=>6],'unknown'=>false],['published_at'=>$now-90],
     ['queue_depth'=>100,'failed_deliveries'=>5],$now);
 alert_check(count($alerts)===4 && in_array('Worker failed: cm-fido-mail.service',$alerts,true)
     && in_array('Delivery queue depth: 101',$alerts,true)
-    && in_array('Failed deliveries: 6',$alerts,true)
-    && in_array('AX/IP transport heartbeat stale',$alerts,true),'Failure, queue and stale transport alerts');
+    && in_array('Internet failed deliveries in the configured window: 6',$alerts,true)
+    && in_array('AX/IP transport heartbeat stale or missing',$alerts,true),'Recent per-transport failures, queue and stale transport alerts');
 $alerts=CM_FIDO_Station_Alerts::detect(['cm-fido-mail.service'=>['active','running']],[],[],
-    ['pending'=>1,'failed'=>0,'unknown'=>false],['published_at'=>$now],
+    ['pending'=>1,'failed'=>99,'unknown'=>false],['published_at'=>$now],
     ['queue_depth'=>100,'failed_deliveries'=>5],$now);
-alert_check($alerts===[],'Healthy samples do not alert');
-alert_check(!CM_FIDO_Station_Alerts::due('same',['fingerprint'=>'same','sent_at'=>$now-600],15,$now)
-    && CM_FIDO_Station_Alerts::due('same',['fingerprint'=>'same','sent_at'=>$now-901],15,$now)
-    && CM_FIDO_Station_Alerts::due('new',['fingerprint'=>'same','sent_at'=>$now],15,$now),
-    'Identical digests are limited while changed alerts can notify');
+alert_check($alerts===[],'Old failed rows do not trigger repeat failure alerts');
+alert_check(!CM_FIDO_Station_Alerts::due(['sent_at'=>$now-600],15,$now)
+    && CM_FIDO_Station_Alerts::due(['sent_at'=>$now-901],15,$now),
+    'Changing alert details cannot bypass the minimum email interval');
+require_once dirname(__DIR__).'/includes/class-cm-fido-station-health.php';
+$errors=CM_FIDO_Station_Health::transportFailures(
+    ['published_at'=>$now,'partners'=>['K1ABC'=>['state'=>'retry_backoff']]],
+    ['results'=>['smtp'=>'failed','pop'=>'completed']],$now);
+alert_check(count($errors['isp'])===1 && count($errors['axip'])===1,'SMTP and partner recovery produce separate transport conditions');
 $alerts=CM_FIDO_Station_Alerts::detect(null,[],[],['pending'=>0,'failed'=>0,'unknown'=>true],[],
     ['queue_depth'=>100,'failed_deliveries'=>5],$now);
 alert_check(in_array('Local worker status unavailable',$alerts,true)

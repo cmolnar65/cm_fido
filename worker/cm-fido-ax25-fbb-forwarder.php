@@ -1790,7 +1790,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return $status;
     }
 
-    public static function connectSteps(string $script): ?array
+    public static function connectSteps(string $script, ?int $localTime = null): ?array
     {
         $steps = ['peer' => '', 'port' => 0, 'commands' => [], 'mbl' => false, 'types' => 'BPT'];
         $skip = false;
@@ -1812,7 +1812,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     return null;
                 }
                 $band = true;
-                $now = (int) wp_date('Hi', time());
+                $now = $localTime ?? (int) wp_date('Hi', time());
                 $activeBand = !$selectedBand && ($match[1] <= $match[2]
                     ? ($now >= $match[1] && $now <= $match[2])
                     : ($now >= $match[1] || $now <= $match[2]));

@@ -48,7 +48,7 @@ $box=new CM_FIDO_Mailbox($user);
 $keys=array_column($box->listing(),'key');
 mailbox_check(in_array('ip'.$id,$keys,true) && in_array('if'.$id,$keys,true),'Packet and FTN with overlapping IDs');
 $initialIndicators=$box->indicators();
-mailbox_check($initialIndicators['unread']>=2 && !$initialIndicators['inbox_limited'], 'Unified unread count includes Packet and FTN');
+mailbox_check($initialIndicators['unread']>=2, 'Unified unread count includes Packet and FTN');
 $indicatorLine=CM_FIDO_Mailbox_UI::indicatorLine($box);
 mailbox_check(str_contains($indicatorLine,'Unread Inbox: '.$initialIndicators['unread'])
     && str_contains(CM_FIDO_Mailbox_UI::terminal($user,0,'IN'),$indicatorLine),
@@ -62,6 +62,13 @@ foreach (['ip','if'] as $source) {
 mailbox_check($box->open('if'.$id,true)['body']==='test' && $box->open('if'.$id)['seen'],'FTN read state');
 mailbox_check($box->open('ip'.$id,true)['body']==='test' && $box->open('ip'.$id)['seen'],'Packet read state');
 mailbox_check($box->indicators()['unread']===$initialIndicators['unread']-2, 'Read operations update unified unread count');
+$beforeBulk=$box->indicators()['unread'];
+for ($i=1;$i<=510;++$i) {
+    $wpdb->insert($netmail,['id'=>$id+$i+1,'recipient_user_id'=>$user,'body'=>'bulk test',
+        'received_at'=>$now,'dedupe_key'=>hash('sha256','bulk'.$i),'packet_sha256'=>hash('sha256','packet')]);
+}
+mailbox_check($box->indicators()['unread']===$beforeBulk+510,'Unread indicator counts beyond 500 visible records');
+$wpdb->query($wpdb->prepare('DELETE FROM %i WHERE id BETWEEN %d AND %d',$netmail,$id+2,$id+511));
 $box->trash('ip'.$id,false);
 mailbox_check(!$box->listing(false,1,'Packet') && $box->listing(false,1,'Packet','',false,true)[0]['key']==='ip'.$id,'trash');
 $box->trash('ip'.$id,true);

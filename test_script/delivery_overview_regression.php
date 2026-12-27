@@ -36,3 +36,30 @@ $html=ob_get_clean();
 queue_check(str_contains($html,'Delivery and forwarding queues') && str_contains($html,'Open controls')
     && str_contains($html,'queue_transport') && str_contains($html,'queue_group'), 'Filtered queue view links to native controls');
 queue_check(!str_contains($html,'raw_message') && !str_contains($html,'compressed_payload'), 'Overview contains no message payloads');
+global $wpdb;
+$table = $wpdb->prefix.'cm_fido_outbox';
+$schema = $wpdb->get_row($wpdb->prepare('SHOW CREATE TABLE %i',$table),ARRAY_N);
+$wpdb->query('CREATE TEMPORARY TABLE '.substr($schema[1],strlen('CREATE TABLE ')));
+$now = gmdate('Y-m-d H:i:s');
+$earlier = gmdate('Y-m-d H:i:s',time()-86400);
+foreach (range(1,27) as $index) {
+    $state = $index===27?'sent':'failed';
+    $wpdb->insert($table,['sender_user_id'=>1,'to_name'=>'test','from_name'=>'test',
+        'status'=>$state,'remote_address'=>'1:2/3','body'=>'private fixture',
+        'last_error'=>'private fixture','msgid'=>(string)$index,'created_at'=>$now,'updated_at'=>$index===1?$earlier:$now]);
+}
+$snapshot = CM_FIDO_Delivery_Overview::snapshot();
+$rows = CM_FIDO_Delivery_Overview::records($snapshot,'FTN netmail','failed',1);
+$next = CM_FIDO_Delivery_Overview::records($snapshot,'FTN netmail','failed',2);
+queue_check(!$wpdb->last_error && count($rows)===26 && count($next)===1
+    && count(array_unique(array_column(array_merge(array_slice($rows,0,25),$next),'id')))===26
+    && !array_key_exists('body',$rows[0]),'Database records filter and paginate without bodies');
+queue_check(CM_FIDO_Delivery_Overview::recentFailures($snapshot,time()-600)['FTN netmail']===25,
+    'Recent failure counts exclude old failures and successful deliveries');
+$_GET['queue_transport']='FTN netmail';
+ob_start();
+CM_FIDO_Delivery_Overview::render();
+$recordsHtml=ob_get_clean();
+queue_check(str_contains($recordsHtml,'Retry netmail') && str_contains($recordsHtml,'message_id')
+    && str_contains($recordsHtml,'Next records') && !str_contains($recordsHtml,'private fixture'),
+    'A filtered failed record links to the existing retry handler without exposing message content');

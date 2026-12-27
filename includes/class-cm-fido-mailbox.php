@@ -6,7 +6,6 @@ defined('ABSPATH') || exit;
 final class CM_FIDO_Mailbox
 {
     public const PAGE = 20;
-    private const INDICATOR_LIMIT = 500;
     private int $caller;
     private array $settings;
     private bool $review;
@@ -61,7 +60,7 @@ final class CM_FIDO_Mailbox
         if ($this->caller && ($this->review || CM_FIDO_Terminal_Callers::active(CM_FIDO_BPQ_Import::identity_by_id($this->caller)))) {
             $sources['l'] = [CM_FIDO_Terminal_Callers::mailTable(),
                 $wpdb->prepare('caller_id=%d AND from_sysop=%d',$this->caller,(int)!$sent),
-                "'Local','SYSOP',subject,created_at,'local',0,'',0 AS seen",'body'];
+                "'Local','SYSOP',subject,created_at,'local',0,'',read_at IS NOT NULL AS seen",'body'];
         }
         if (!$u) {
             if ($this->review && get_option('cm_fido_winlink_schema')==='3') {
@@ -98,7 +97,7 @@ final class CM_FIDO_Mailbox
         return $sources;
     }
 
-    private function rows(bool $sent, string $key, string $mode, string $search, bool $oldest, int $limit, bool $trash): array
+    private function rows(bool $sent, string $key, string $mode, string $search, bool $oldest, int $limit, bool $trash, ?callable $count = null): array
     {
         global $wpdb;
         $out = [];
@@ -106,7 +105,10 @@ final class CM_FIDO_Mailbox
         if ($sent && !$key && !$trash && $this->user && (!$mode || $mode==='JS8')
             && (!$this->radio || $this->allowed('pickup','JS8',$this->accessPort))) {
             foreach (CM_FIDO_JS8_Relay_Outbox::mailboxPending($this->user) as $item) {
-                if ($search==='' || stripos($item['peer'].' '.$item['subject'],$search)!==false) $out[]=$item;
+                $item['route'] ??= '';
+                if (!$this->visible($item,true,$mode,$search,$trash)) continue;
+                if ($count) $count($item);
+                else $out[]=$item;
             }
         }
         foreach ($this->sources($sent) as $source=>[$table,$where,$fields,$body]) {
@@ -122,14 +124,18 @@ final class CM_FIDO_Mailbox
             }
             $order = $oldest?'ASC':'DESC';
             $offset = $found = 0;
+            $cursor = 0;
             do {
                 // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only internal projection, owner predicate and fixed sort direction.
-                $sql = "SELECT id,$fields$payload FROM %i WHERE $where ORDER BY 5 $order,id $order LIMIT %d OFFSET %d";
+                $sql = $count
+                    ? "SELECT id,$fields FROM %i WHERE $where AND id>%d ORDER BY id LIMIT %d"
+                    : "SELECT id,$fields$payload FROM %i WHERE $where ORDER BY 5 $order,id $order LIMIT %d OFFSET %d";
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Owner and delivery state must reflect live queues.
-                $records = $wpdb->get_results($wpdb->prepare($sql,$table,$key?1:64,$offset),ARRAY_N);
+                $records = $wpdb->get_results($wpdb->prepare($sql,$table,...($count?[$cursor,256]:[$key?1:64,$offset])),ARRAY_N);
                 if ($wpdb->last_error!=='') throw new RuntimeException('Cannot read mailbox storage.');
                 foreach ($records as $record) {
                     $id = (int)$record[0];
+                    $cursor = $id;
                     $r = array_combine($cols,array_slice($record,1,8));
                     $r['key'] = $prefix.$id;
                     if ($key && $key !== $r['key']) continue;
@@ -145,15 +151,18 @@ final class CM_FIDO_Mailbox
                     if ($key && $source==='p' && !$sent && $r['mode']==='Internet') {
                         $r['scan'] = get_user_meta($this->user,'_cm_fido_scan_'.$record[10],true);
                     }
-                    $out[] = $r;
+                    if ($count) $count($r);
+                    else $out[] = $r;
                     ++$found;
                 }
                 $offset += 64;
-            } while (!$key && count($records)===64 && $found<$limit);
+            } while ($count ? count($records)===256 : (!$key && count($records)===64 && $found<$limit));
         }
         if ($this->user && (!$key || str_starts_with($key,$direction.'q')) && (!$mode || $mode==='QWKnet')) {
             foreach (CM_FIDO_QWKNet::mailboxItems($this->user,$sent,$this->review) as $r) {
-                if ((!$key || $r['key']===$key) && $this->visible($r,$sent,$mode,$search,$trash)) $out[]=$r;
+                if (($key && $r['key']!==$key) || !$this->visible($r,$sent,$mode,$search,$trash)) continue;
+                if ($count) $count($r);
+                else $out[]=$r;
             }
         }
         usort($out,static fn($a,$b)=>($oldest?1:-1)*([$a['stamp'],$a['key']]<=>[$b['stamp'],$b['key']]));
@@ -205,24 +214,20 @@ final class CM_FIDO_Mailbox
         return array_slice($this->rows($sent,'',$mode,$search,$oldest,$page*self::PAGE+1,$trash),($page-1)*self::PAGE,self::PAGE+1);
     }
 
-    /** Live owner-scoped counts; large mailboxes report a lower bound instead of a false exact value. */
+    /** Stream owned rows through the same visibility and read-state rules as the mailbox. */
     public function indicators(): array
     {
         require_once __DIR__.'/class-cm-fido-delivery-overview.php';
-        $inbox=$this->rows(false,'','','',false,self::INDICATOR_LIMIT+1,false);
-        $sent=$this->rows(true,'','','',false,self::INDICATOR_LIMIT+1,false);
-        $inboxLimited=count($inbox)>self::INDICATOR_LIMIT;
-        $sentLimited=count($sent)>self::INDICATOR_LIMIT;
-        $unread=0;
-        foreach (array_slice($inbox,0,self::INDICATOR_LIMIT) as $row) {
+        $unread = $waiting = $pending = 0;
+        $this->rows(false,'','','',false,0,false,static function (array $row) use (&$unread,&$waiting): void {
+            ++$waiting;
             if (empty($row['seen'])) ++$unread;
-        }
-        $pending=0;
-        foreach (array_slice($sent,0,self::INDICATOR_LIMIT) as $row) {
-            if (in_array(CM_FIDO_Delivery_Overview::group((string)($row['status'] ?? '')),
+        });
+        $this->rows(true,'','','',false,0,false,static function (array $row) use (&$pending): void {
+            if (in_array(CM_FIDO_Delivery_Overview::group((string)$row['status']),
                 ['pending','active','deferred'],true)) ++$pending;
-        }
-        return ['unread'=>$unread,'pending'=>$pending,'inbox_limited'=>$inboxLimited,'sent_limited'=>$sentLimited];
+        });
+        return ['unread'=>$unread,'waiting'=>$waiting,'pending'=>$pending];
     }
 
     public function open(string $key,bool $mark=false,bool $trash=false): array
@@ -236,6 +241,7 @@ final class CM_FIDO_Mailbox
                 throw new RuntimeException('Repeat radio pickup disabled.');
             }
             if ($key[1]==='f') CM_FIDO_Messages::terminal_reader_message(['user_id'=>$this->user,'packet_id'=>$this->user?0:$this->caller],(int)substr($key,2));
+            elseif ($key[1]==='l') CM_FIDO_Terminal_Callers::markMailRead($this->caller,(int)substr($key,2));
             elseif ($this->user) update_user_meta($this->user,$this->flag($key,'read'),1);
         }
         if ($mark) {

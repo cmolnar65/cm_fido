@@ -366,8 +366,10 @@ final class CM_FIDO_Admin_Navigation
             ['Pending profiles','users','packet-users',$wpdb->prefix.'cm_fido_packet_users','approval_status','pending','#bbs-profiles'],
             ['Quarantined bulletins','maintenance','packet-quarantine',CM_FIDO_Packet_Bulletins::quarantine_table(),'message_type','B',''],
             ['Failed netmail','reports','fidonet-report',$wpdb->prefix.'cm_fido_outbox','status','failed',''],
-            ['Pending uploads','content','files',$wpdb->prefix.'cm_fido_file_entries','status','pending','#bbs-uploads'],
         ];
+        if (CM_FIDO_Files::enabled()) {
+            $checks[]=['Pending uploads','content','files',$wpdb->prefix.'cm_fido_file_entries','status','pending','#bbs-uploads'];
+        }
         if (get_option('cm_fido_fbb_recovery_schema')==='1') {
             $checks[]=['Uncertain FBB transfers','maintenance','fbb-recovery',$wpdb->prefix.'cm_fido_fbb_recovery','state','uncertain','&pending=1'];
         }
@@ -410,15 +412,17 @@ final class CM_FIDO_Admin_Navigation
         require_once __DIR__.'/class-cm-fido-station-health.php';
         $summary = CM_FIDO_Station_Health::assess($services ?: null, CM_FIDO_KISS_Port_Settings::ports(),
             CM_FIDO_KISS_Port_Settings::liveStatus(), (array)get_option('cm_fido_packet_forwarding_status',[]),
-            CM_FIDO_Station_Health::queueTotals(), time());
+            CM_FIDO_Station_Health::queueTotals(), time(), (array)get_option('cm_fido_isp_worker_status',[]));
         $targets = [
             'worker-status'=>'cm-fido-worker-status', 'ports'=>'cm-fido-admin-ports',
-            'fbb-recovery'=>'cm-fido-fbb-recovery', 'mail'=>'cm-fido-admin-mail',
+            'fbb-recovery'=>'cm-fido-fbb-recovery', 'mail'=>'cm-fido-admin-mail#bbs-delivery-queues', 'isp'=>'cm-fido-packet-mail-settings#cm-fido-isp-mail',
         ];
         echo '<section aria-labelledby="bbs-station-health"><h2 id="bbs-station-health">Station health · '
             .esc_html(ucfirst($summary['overall'])).'</h2><p>Live snapshots and current queue totals; unknown means a source could not be verified.</p><ul>';
         foreach ($summary['items'] as [$label, $state, $detail, $target]) {
-            echo '<li><strong>'.self::link(admin_url('admin.php?page='.$targets[$target]), $label).'</strong> · '
+            [$page,$fragment]=array_pad(explode('#',$targets[$target],2),2,'');
+            $url=admin_url('admin.php?page='.$page).($fragment!==''?'#'.$fragment:'');
+            echo '<li><strong>'.self::link($url, $label).'</strong> · '
                 .esc_html(ucfirst($state)).' · '.esc_html($detail).'</li>';
         }
         echo '</ul></section>';

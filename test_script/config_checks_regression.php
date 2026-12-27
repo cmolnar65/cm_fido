@@ -34,3 +34,16 @@ CM_FIDO_Config_Checks::render();
 $html=ob_get_clean();
 config_check(str_contains($html,'Configuration consistency') && !str_contains($html,'password'),
     'Admin check view omits credential values');
+$related = [
+    'partners'=>[
+        'bpq:K1ABC'=>['enabled'=>1,'callsign'=>'K1ABC','connect_script'=>"TIMES 0000-1159\nC 9 K2XYZ\nBBS\nTIMES 1200-2359\nC 1 K3XYZ"],
+        'bpq:K2ABC'=>['enabled'=>1,'callsign'=>'K2ABC','connect_script'=>"C 1 K3XYZ\nBBS"],
+    ],
+    'routes'=>[['enabled'=>1,'match_type'=>'default','next_hop'=>'1:2/3@fidonet']],
+    'nodes'=>['1:2/3@fidonet'=>['enabled'=>false]],
+    'nntp'=>['tls_port'=>8010],
+];
+$codes = array_column(CM_FIDO_Config_Checks::inspect($station,$cleanPacket,$cleanPorts,[],[],$related),'code');
+foreach (['fbb_radio_bpq:K1ABC','fbb_axip_bpq:K2ABC','ftn_route_0','nntp_tls','listener_tls_port'] as $code) {
+    config_check(in_array($code,$codes,true),'Cross-service finding '.$code);
+}

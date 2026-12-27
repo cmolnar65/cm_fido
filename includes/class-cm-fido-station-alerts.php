@@ -8,20 +8,24 @@ final class CM_FIDO_Station_Alerts
     public const OPTION = 'cm_fido_station_alerts';
     private const LAST = 'cm_fido_station_alert_last';
     private const ACTION = 'cm_fido_save_station_alerts';
-    private const CRON = 'cm_fido_station_alert_digest';
+    public const CRON = 'cm_fido_station_alert_digest';
 
     public static function init(): void
     {
         add_action('admin_post_'.self::ACTION, [self::class, 'save']);
         add_action(self::CRON, [self::class, 'digest']);
         add_action('init', [self::class, 'schedule']);
+        add_filter('cron_schedules', static function (array $schedules): array {
+            $schedules['cm_fido_alert_sample'] = ['interval'=>900,'display'=>'BBS operational alerts (15 minutes)'];
+            return $schedules;
+        });
     }
 
     public static function settings(): array
     {
         $saved = get_option(self::OPTION, []);
         return (is_array($saved) ? $saved : []) + [
-            'enabled'=>false, 'queue_depth'=>100, 'failed_deliveries'=>5, 'repeat_minutes'=>60,
+            'enabled'=>false, 'queue_depth'=>100, 'failed_deliveries'=>5, 'repeat_minutes'=>60, 'failure_window_minutes'=>60,
         ];
     }
 
@@ -32,6 +36,7 @@ final class CM_FIDO_Station_Alerts
             'queue_depth'=>max(1,min(100000,(int)($input['queue_depth'] ?? 100))),
             'failed_deliveries'=>max(1,min(10000,(int)($input['failed_deliveries'] ?? 5))),
             'repeat_minutes'=>max(15,min(1440,(int)($input['repeat_minutes'] ?? 60))),
+            'failure_window_minutes'=>max(15,min(1440,(int)($input['failure_window_minutes'] ?? 60))),
         ];
     }
 
@@ -48,30 +53,40 @@ final class CM_FIDO_Station_Alerts
             if (!is_array($port) || empty($port['enabled'])) continue;
             $current = CM_FIDO_KISS_Port_Status::current($port,$live);
             if ($current === []) $alerts[] = 'Radio port '.$number.' worker unavailable';
-            elseif (in_array($port['driver'] ?? '', ['js8','js8net','js8modem','agw','vara'],true)
-                && ($current['connection_state'] ?? '') !== 'connected') $alerts[] = 'Modem disconnected: port '.$number;
+            elseif (($current['connection_state'] ?? '') !== 'connected') $alerts[] = 'Modem disconnected: port '.$number;
         }
         if (!empty($queues['unknown'])) $alerts[] = 'Delivery queue status unavailable';
         if ((int)($queues['pending'] ?? 0) >= (int)$settings['queue_depth']) $alerts[] = 'Delivery queue depth: '.(int)$queues['pending'];
-        if ((int)($queues['failed'] ?? 0) >= (int)$settings['failed_deliveries']) $alerts[] = 'Failed deliveries: '.(int)$queues['failed'];
+        foreach ((array)($queues['recent_failures'] ?? []) as $mode=>$count) {
+            if ($count >= (int)$settings['failed_deliveries']) {
+                $alerts[] = $mode.' failed deliveries in the configured window: '.(int)$count;
+            }
+        }
         $at = (int)($forwarding['published_at'] ?? 0);
-        if ($at > 0 && $now-$at > 45) $alerts[] = 'AX/IP transport heartbeat stale';
+        if (($at > 0 || !empty($forwarding['expected'])) && ($at<=0 || $now-$at>45 || $at>$now)) {
+            $alerts[] = 'AX/IP transport heartbeat stale or missing';
+        }
+        foreach ((array)($forwarding['transport_alerts'] ?? []) as $alert) $alerts[] = $alert;
         return array_slice($alerts,0,50);
     }
 
     public static function schedule(): void
     {
         if (self::settings()['enabled']) {
-            if (!wp_next_scheduled(self::CRON)) wp_schedule_event(time()+60, 'hourly', self::CRON);
+            $scheduled = wp_get_scheduled_event(self::CRON);
+            if ($scheduled && $scheduled->schedule !== 'cm_fido_alert_sample') {
+                wp_clear_scheduled_hook(self::CRON);
+                $scheduled = false;
+            }
+            if (!$scheduled) wp_schedule_event(time()+60,'cm_fido_alert_sample',self::CRON);
         } elseif (wp_next_scheduled(self::CRON)) {
             wp_clear_scheduled_hook(self::CRON);
         }
     }
 
-    public static function due(string $fingerprint, array $last, int $minutes, int $now): bool
+    public static function due(array $last, int $minutes, int $now): bool
     {
-        return ($last['fingerprint'] ?? '') !== $fingerprint
-            || $now-(int)($last['sent_at'] ?? 0) >= $minutes*60;
+        return $now-(int)($last['sent_at'] ?? 0) >= $minutes*60;
     }
 
     public static function digest(): void
@@ -88,19 +103,38 @@ final class CM_FIDO_Station_Alerts
             if (!in_array($unit['UnitFileState'] ?? '', ['enabled','enabled-runtime','static'],true)) continue;
             $services[$name] = [$unit['ActiveState'] ?? '', $unit['SubState'] ?? ''];
         }
+        $now = time();
+        $last = (array)get_option(self::LAST,[]);
+        if (!self::due($last,(int)$settings['repeat_minutes'],$now)) return;
+        require_once __DIR__.'/class-cm-fido-delivery-overview.php';
+        $snapshot = CM_FIDO_Delivery_Overview::snapshot();
+        $queues = CM_FIDO_Delivery_Overview::totals($snapshot);
+        $queues['recent_failures'] = CM_FIDO_Delivery_Overview::recentFailures(
+            $snapshot,$now-(int)$settings['failure_window_minutes']*60);
+        $forwarding = (array)get_option('cm_fido_packet_forwarding_status',[]);
+        $forwarding['expected'] = isset($services['cm-fido-axip.service']);
+        $conditions = CM_FIDO_Station_Health::transportFailures($forwarding,
+            (array)get_option('cm_fido_isp_worker_status',[]),$now);
+        $forwarding['transport_alerts'] = array_merge($conditions['axip'],$conditions['isp']);
         $alerts = self::detect($services, CM_FIDO_KISS_Port_Settings::ports(),
-            CM_FIDO_KISS_Port_Settings::liveStatus(), CM_FIDO_Station_Health::queueTotals(),
-            (array)get_option('cm_fido_packet_forwarding_status',[]), $settings, time());
+            CM_FIDO_KISS_Port_Settings::liveStatus(), $queues, $forwarding, $settings, $now);
         if (!$alerts) return;
         sort($alerts,SORT_STRING);
-        $fingerprint = hash('sha256',implode("\n",$alerts));
-        $last = (array)get_option(self::LAST,[]);
-        if (!self::due($fingerprint,$last,(int)$settings['repeat_minutes'],time())) return;
         $email = get_option('admin_email');
         if (!is_email($email)) return;
-        if (wp_mail($email, 'Anything Goes BBS operational alerts', implode("\n",$alerts)
-            ."\n\nReview the BBS Dashboard and Worker Status before taking action.")) {
-            update_option(self::LAST, ['fingerprint'=>$fingerprint,'sent_at'=>time()], false);
+        global $wpdb;
+        $lock = 'cm_fido_alert_'.md5($wpdb->options);
+        if ((string)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!=='1') return;
+        try {
+            wp_cache_delete(self::LAST,'options');
+            $last = (array)get_option(self::LAST,[]);
+            if (!self::due($last,(int)$settings['repeat_minutes'],time())) return;
+            // Rate-limit the attempt as well as successful sends when the relay is misconfigured.
+            update_option(self::LAST,['sent_at'=>time()],false);
+            wp_mail($email,'Anything Goes BBS operational alerts',implode("\n",$alerts)
+                ."\n\nReview the BBS Dashboard and Worker Status before taking action.");
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
         }
     }
 
@@ -119,12 +153,12 @@ final class CM_FIDO_Station_Alerts
     public static function render(): void
     {
         $settings = self::settings();
-        echo '<details><summary>Operational alerts</summary><p>Optional email digest to the WordPress administrator. Repeated identical alerts are limited by the interval below. WordPress cron needs site traffic or a host scheduler.</p>';
+        echo '<details><summary>Operational alerts</summary><p>Optional email digest to the WordPress administrator. The digest samples every 15 minutes through WordPress cron. The minimum interval applies to all emails.</p>';
         echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
         echo '<input type="hidden" name="action" value="'.esc_attr(self::ACTION).'">';
         wp_nonce_field(self::ACTION);
         echo '<p><label><input type="checkbox" name="alerts[enabled]" value="1" '.checked($settings['enabled'],true,false).'> Email operational alerts</label></p>';
-        foreach (['queue_depth'=>'Pending queue threshold','failed_deliveries'=>'Failed delivery threshold','repeat_minutes'=>'Minimum repeat interval (minutes)'] as $key=>$label) {
+        foreach (['queue_depth'=>'Pending queue threshold','failed_deliveries'=>'Failed deliveries per transport','failure_window_minutes'=>'Failure window (minutes)','repeat_minutes'=>'Minimum repeat interval (minutes)'] as $key=>$label) {
             echo '<p><label>'.esc_html($label).' <input type="number" min="1" name="alerts['.esc_attr($key).']" value="'.(int)$settings[$key].'"></label></p>';
         }
         echo '<p><button type="submit" class="button">Save alert settings</button></p></form></details>';

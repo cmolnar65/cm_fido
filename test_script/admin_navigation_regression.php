@@ -20,7 +20,7 @@ wp_set_current_user($admin);
 nav_assert(current_user_can('manage_options'),'Disposable administrator');
 $health=CM_FIDO_Station_Health::assess(['cm-fido-mail.service'=>['active','running']],[],[],
     ['published_at'=>time()],['pending'=>2,'failed'=>0,'unknown'=>false],time());
-nav_assert($health['overall']==='unknown' && $health['items'][3][2]==='2 pending; 0 failed', 'Station health distinguishes unknown ports from queue depth');
+nav_assert($health['overall']==='ok' && $health['items'][3][2]==='2 pending; 0 failed', 'Disabled radios do not degrade station health');
 $health=CM_FIDO_Station_Health::assess(['cm-fido-mail.service'=>['failed','failed']],[],[],
     ['published_at'=>time()-90],['pending'=>2,'failed'=>1,'unknown'=>false],time());
 nav_assert($health['overall']==='degraded' && $health['items'][0][1]==='degraded'

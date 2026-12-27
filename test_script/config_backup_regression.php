@@ -61,6 +61,36 @@ try {
     if ($beforeStation===null) delete_option($stationOption); else update_option($stationOption,$beforeStation,false);
     if ($beforePacket===null) delete_option($packetOption); else update_option($packetOption,$beforePacket,false);
 }
+$nodesOption=CM_FIDO_Settings::NODES_OPTION_NAME;
+$radioOption=CM_FIDO_KISS_Port_Settings::OPTION_NAME;
+$beforeNodes=get_option($nodesOption,null);
+$beforeRadio=get_option($radioOption,null);
+$address='1:2/345@fidonet';
+try {
+    update_option($nodesOption,[$address=>['address'=>$address,'enabled'=>false,'endpoint_host'=>'example.test',
+        'endpoint_port'=>24554,'binkp_password'=>'BINKP_SENTINEL']],false);
+    $portable=CM_FIDO_Config_Backup::document();
+    backup_check(isset($portable['sections']['binkp_nodes'][$address]['endpoint_host'])
+        && !str_contains(wp_json_encode($portable),'BINKP_SENTINEL'),'Backup exports BinkP endpoint without credentials');
+    $radio=['portnum'=>250,'driver'=>'kiss','host'=>'127.0.0.1','tcpport'=>11001,'channel'=>0,'enabled'=>0];
+    $changes=CM_FIDO_Config_Backup::apply(['radio_ports'=>[250=>$radio],
+        'binkp_nodes'=>[$address=>['poll_minutes'=>60]]],['radio_ports','binkp_nodes']);
+    backup_check($changes===['radio_ports','binkp_nodes'] && get_option($radioOption)[250]['tcpport']===11001
+        && get_option($nodesOption)[$address]['binkp_password']==='BINKP_SENTINEL',
+        'Selective restore adds radio settings and preserves credentials on an existing BinkP node');
+    $baseline=CM_FIDO_Config_Backup::fingerprint();
+    try {
+        CM_FIDO_Config_Backup::apply(['station_identity'=>['bbs_name'=>'Should not apply'],
+            'binkp_nodes'=>[$address=>['endpoint_host'=>'different.test']]],['station_identity','binkp_nodes']);
+        throw new LogicException('Credentialed endpoint was changed');
+    } catch (RuntimeException $error) {
+        backup_check(CM_FIDO_Config_Backup::fingerprint()===$baseline,
+            'A credentialed endpoint change blocks the entire selected restore');
+    }
+} finally {
+    if ($beforeNodes===null) delete_option($nodesOption); else update_option($nodesOption,$beforeNodes,false);
+    if ($beforeRadio===null) delete_option($radioOption); else update_option($radioOption,$beforeRadio,false);
+}
 ob_start();
 CM_FIDO_Config_Backup::render();
 $html=ob_get_clean();
@@ -68,7 +98,7 @@ backup_check(str_contains($html,'Preview backup') && str_contains($html,'Downloa
     && substr_count($html,'_wpnonce')>=2,'Backup forms use nonces');
 $token=bin2hex(random_bytes(16));
 set_transient('cm_fido_restore_'.$token,['sections'=>$sample['sections'],
-    'before'=>CM_FIDO_Config_Backup::fingerprint(),'created_utc'=>$sample['created_utc']],60);
+    'administrator'=>get_current_user_id(),'before'=>CM_FIDO_Config_Backup::fingerprint(),'created_utc'=>$sample['created_utc']],60);
 $_GET['restore_preview']=$token;
 ob_start();
 CM_FIDO_Config_Backup::render();
