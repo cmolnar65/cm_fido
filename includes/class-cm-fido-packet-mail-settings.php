@@ -369,6 +369,19 @@ final class CM_FIDO_Packet_Mail_Settings
         return $routes;
     }
 
+    /** Group only the displayed cards. Keep their original user IDs and BPQ keys. */
+    private static function forwarding_display_groups(array $profiles, array $partners, array $imported): array
+    {
+        $groups = [1 => [[], []], 0 => [[], []]];
+        foreach ($profiles as $profile) {
+            $groups[(int) !empty($partners[(int) $profile->user_id]['enabled'])][0][] = $profile;
+        }
+        foreach ($imported as $key => $row) {
+            $groups[(int) !empty($row['enabled'])][1][$key] = $row;
+        }
+        return array_filter($groups, static fn($group) => $group[0] || $group[1]);
+    }
+
     /** Render partner forwarding setup separately from the AX/IP Port 1 settings. */
     public static function render_forwarding_page(): void
     {
@@ -404,8 +417,9 @@ final class CM_FIDO_Packet_Mail_Settings
             <?php if (!$profiles && !$imported_partners) : ?>
                 <div class="notice notice-info inline"><p><?php echo esc_html__('No forwarding partners with the BBS flag are available.', 'anything-goes-bbs'); ?></p></div>
             <?php endif; ?>
-            <?php if ($profiles || $imported_partners) : ?>
-                    <?php foreach ($profiles as $profile) :
+            <?php foreach (self::forwarding_display_groups($profiles, $partners, $imported_partners) as $active => [$users, $imports]) : ?>
+                <h2><?php echo $active ? esc_html__('Enabled partners', 'anything-goes-bbs') : esc_html__('Disabled partners', 'anything-goes-bbs'); ?></h2>
+                    <?php foreach ($users as $profile) :
                         $user_id = (int) $profile->user_id;
                         $call = strtoupper((string) $profile->callsign);
                         $row = isset($partners[(string) $user_id]) && is_array($partners[(string) $user_id]) ? $partners[(string) $user_id] : [];
@@ -436,10 +450,12 @@ final class CM_FIDO_Packet_Mail_Settings
                             </form>
                         </details>
                     <?php endforeach; ?>
-                    <?php if ($imported_partners) : ?>
-                        <h2><?php echo esc_html__('Packet-only and imported LinBPQ partners', 'anything-goes-bbs'); ?></h2>
-                        <p><?php echo esc_html__('Packet-only BBS users appear here as soon as they are approved and their BBS flag is set. New cards start with forwarding disabled.', 'anything-goes-bbs'); ?></p>
-                        <?php foreach ($imported_partners as $partner_key => $row) :
+                    <?php if ($imports) : ?>
+                        <h3><?php echo esc_html__('Packet-only and imported LinBPQ partners', 'anything-goes-bbs'); ?></h3>
+                        <?php if (!$active) : ?>
+                            <p><?php echo esc_html__('Packet-only BBS users appear here as soon as they are approved and their BBS flag is set. New cards start with forwarding disabled.', 'anything-goes-bbs'); ?></p>
+                        <?php endif; ?>
+                        <?php foreach ($imports as $partner_key => $row) :
                             $call = strtoupper((string) ($row['callsign'] ?? substr($partner_key, 4)));
                             $row = array_replace(self::forwarding_defaults($call), $row, ['to_calls' => self::recipient_rules($row)]);
                             $enabled = !empty($row['enabled']);
@@ -479,7 +495,7 @@ final class CM_FIDO_Packet_Mail_Settings
                             </details>
                         <?php endforeach; ?>
                     <?php endif; ?>
-            <?php endif; ?>
+            <?php endforeach; ?>
         </div>
         <?php
     }
@@ -1041,7 +1057,12 @@ final class CM_FIDO_Packet_Mail_Settings
         $port['minqual'] = self::clean_text_rows($port_input['minqual'] ?? [], 16, 10);
         $port['broadcasts'] = self::clean_text_rows($port_input['broadcasts'] ?? [], 16, 100, true);
         $port['udp_ports'] = self::clean_udp_ports($port_input['udp_ports'] ?? []);
-        $port['maps'] = self::clean_maps($port_input['maps'] ?? []);
+        // Browsers submit rows in display order. Restore configured order before saving.
+        $maps = $port_input['maps'] ?? [];
+        if (is_array($maps)) {
+            ksort($maps, SORT_NUMERIC);
+        }
+        $port['maps'] = self::clean_maps($maps);
         return $port;
     }
 
@@ -1635,6 +1656,8 @@ final class CM_FIDO_Packet_Mail_Settings
 
     private static function render_maps(array $maps): void
     {
+        // Stable sort with the original form indices so edits still target the same MAP.
+        uasort($maps, static fn($a, $b) => !empty($b['enabled']) <=> !empty($a['enabled']));
         $target = 'cm-fido-map-rows';
         $template = 'cm-fido-map-template';
         echo '<table class="widefat striped" style="max-width:1200px"><thead><tr>';

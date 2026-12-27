@@ -2000,6 +2000,23 @@ final class CM_FIDO_Messages
         $updated = is_array($snapshot) ? strtotime((string) ($snapshot['updated_at'] ?? '')) : false;
         $fresh = is_array($snapshot) && (int) ($snapshot['schema_version'] ?? 0) >= 6 && $updated !== false && ($now - $updated) <= 45 && $updated <= $now + 45;
         $runtime_peers = $fresh && is_array($snapshot['peers'] ?? null) ? $snapshot['peers'] : [];
+        // Rank on accepted inbound activity. Repeated outbound attempts do not establish contact.
+        $rank = [];
+        $heard_at = [];
+        foreach ($maps as $call => $_transport) {
+            $live = $runtime_peers[$call] ?? [];
+            $stamp = strtotime((string) ($live['last_heard'] ?? ''));
+            $heard_at[$call] = $stamp;
+            $valid = $stamp !== false && $stamp <= $now;
+            $group = match (true) {
+                ($live['state'] ?? '') === 'connected' => 0,
+                $valid && $now - $stamp <= 1800 => 1,
+                $valid => 2,
+                default => 3,
+            };
+            $rank[$call] = [$group, $valid ? -$stamp : 0];
+        }
+        uksort($maps, static fn($a, $b) => $rank[$a] <=> $rank[$b]);
         $runtime_port = $fresh ? (string) max(1, (int) ($snapshot['port'] ?? 1)) : 'N/A';
         $format_metric = static fn($value): string => $value === null || $value === '' ? 'N/A' : (string) $value;
         $format_rtt = static fn($value): string => $value === null || $value === ''
@@ -2007,7 +2024,7 @@ final class CM_FIDO_Messages
             : (string) max(0, (int) $value * 10) . ' ms';
 
         echo '<main class="cm-fido-packet-home cm-fido-packet-routes">';
-        echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25 / NET/ROM', 'anything-goes-bbs') . '</p><h1>' . esc_html__('Packet routes', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Connected-mode session state and recent activity for enabled UDP and Raw IP MAP peers. Recent activity is based on accepted inbound frames and does not guarantee a successful connection.', 'anything-goes-bbs') . '</p></header>';
+        echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25 / NET/ROM', 'anything-goes-bbs') . '</p><h1>' . esc_html__('Packet routes', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Connected-mode session state and recent activity for enabled UDP and Raw IP MAP peers. Connected peers appear first, then other peers by most recent accepted inbound frame. Recent activity does not guarantee a successful connection.', 'anything-goes-bbs') . '</p></header>';
 
         if (!$fresh) {
             echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('The AX/IP worker status is unavailable or stale. Confirm that cm-fido-axip is running and the system clocks are correct.', 'anything-goes-bbs') . '</p>';
@@ -2048,7 +2065,7 @@ final class CM_FIDO_Messages
                 }
                 $direction = $fresh ? (string) ($peer['direction'] ?? '') : '';
                 $last_heard = $fresh ? (string) ($peer['last_heard'] ?? '') : '';
-                $last_stamp = $last_heard !== '' ? strtotime($last_heard) : false;
+                $last_stamp = $heard_at[$callsign];
                 $last_display = $last_stamp !== false ? gmdate('Y-m-d H:i:s', $last_stamp) : '—';
                 if (!$peer_available) {
                     $activity = __('Unavailable', 'anything-goes-bbs');

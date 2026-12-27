@@ -56,6 +56,18 @@ $snapshot = [
     ],
 ];
 $html = render_routes($snapshot, $now);
+function displayed_calls(string $html): array {
+    preg_match_all('/<th scope="row">([^<]+)<\/th>/', $html, $matches);
+    return $matches[1];
+}
+ck_route(displayed_calls($html) === ['WW2HCA-7','KE0GB-7','K0WL-7','N2MH-7','N2NOV-7','KC2NJV-8'],
+    'connected first, then recent, older and unheard peers including future or missing observations');
+$activity = $snapshot;
+$activity['peers']['N2MH-7']['last_heard'] = gmdate('c', $now-1);
+ck_route(array_slice(displayed_calls(render_routes($activity, $now)), 0, 3) === ['WW2HCA-7','N2MH-7','KE0GB-7'],
+    'recent peers sort newest first while connected peers stay at the top');
+ck_route(displayed_calls(render_routes($snapshot, $now+46)) === array_slice(array_column($maps, 'callsign'),0,6),
+    'stale snapshot falls back to saved order');
 $ke = row_for($html, 'KE0GB-7');
 ck_route(str_contains($ke, 'Disconnected') && str_contains($ke, 'Heard within 30 minutes'),
     'disconnected link and recently heard peer are separate');

@@ -45,3 +45,24 @@ $saved = $sanitize->invoke(null, $fields + ['reconnect_delay'=>300], []);
 check_setting(array_intersect_key($saved,$fields) === $fields && !$errors, 'Port 1 stores independent NODES controls');
 $bad = $sanitize->invoke(null, ['nodes_gap'=>0,'nodes_min_quality'=>256,'nodes_min_lifetime'=>4500,'reconnect_delay'=>300], $saved);
 check_setting(array_intersect_key($bad,$fields) === $fields && count($errors) === 3, 'invalid NODES controls keep last saved settings');
+
+$rows[1]['enabled'] = 1;
+ob_start();
+$render->invoke(null, $rows);
+$sorted = ob_get_clean();
+preg_match_all('/\[maps\]\[(\d+)\]\[callsign\]/', $sorted, $indices);
+check_setting($indices[1] === ['1','0','2'], 'enabled MAPs come first with original field indices and stable ties');
+$rows[1]['address'] = '192.0.2.42';
+$post = [1=>$rows[1], 0=>$rows[0], 2=>$rows[2]];
+$roundtrip = $sanitize->invoke(null, ['maps'=>$post,'reconnect_delay'=>300], $saved);
+check_setting($roundtrip['maps'] === $rows, 'saving an edited MAP restores configuration order and preserves the edit');
+
+$group = new ReflectionMethod(CM_FIDO_Packet_Mail_Settings::class, 'forwarding_display_groups');
+if (PHP_VERSION_ID < 80100) $group->setAccessible(true);
+$profiles = [(object)['user_id'=>4], (object)['user_id'=>8]];
+$partners = [8=>['enabled'=>1]];
+$imports = ['bpq:OFF'=>['enabled'=>0], 'bpq:ON'=>['enabled'=>1]];
+$groups = $group->invoke(null, $profiles, $partners, $imports);
+check_setting(array_keys($groups) === [1,0] && $groups[1][0] === [$profiles[1]] && $groups[0][0] === [$profiles[0]]
+    && array_keys($groups[1][1]) === ['bpq:ON'] && array_keys($groups[0][1]) === ['bpq:OFF'],
+    'enabled WordPress and imported partners precede disabled cards with identities intact');
