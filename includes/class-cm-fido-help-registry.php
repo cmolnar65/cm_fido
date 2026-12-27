@@ -507,7 +507,7 @@ final class CM_FIDO_Help_Registry
     public static function sections(): array
     {
         return [
-            'dashboard' => ['Station health summarizes workers, enabled radio ports, AX/IP heartbeat and delivery queues. Degraded identifies a reported failure; unknown means status cannot be verified. Follow each row to its detailed diagnostic screen. Compare the build with Worker Status after replacement.', 'sysop', 'getting-started'],
+            'dashboard' => ['Station health summarizes workers, enabled radio ports, AX/IP heartbeat and delivery queues. Degraded identifies a reported failure; unknown means status cannot be verified. Follow each row to its diagnostic screen. Operational alerts are optional administrator email digests with thresholds and repeat limits; WordPress cron runs them hourly. Compare the build with Worker Status after replacement.', 'sysop', 'getting-started'],
             'station' => ['Set station identity and enabled features first. Check the caller entry page and terminal login before announcing access.', 'getting-started', 'terminal', 'display'],
             'users' => ['Verify the linked callsign and BBS flag. Load the intended permission scope before saving. Check emergency expiry.', 'security', 'sysop', 'staff', 'display'],
             'ports' => ['Match the driver to the modem. Check receive activity, TX permission and response ownership before enabling automatic replies.', 'radio', 'js8-status', 'aprs-gateway'],

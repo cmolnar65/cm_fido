@@ -379,6 +379,7 @@ final class CM_FIDO_Admin_Navigation
             set_transient('cm_fido_admin_services',$services,60);
         }
         self::stationHealth($services);
+        CM_FIDO_Station_Alerts::render();
         if (isset(self::$pages['cm-fido-packet-ports'])) self::forwarding();
         echo '<h2>Workers</h2><p>Service status refreshes every minute. Open Worker Status for current details.</p>';
         if (!$services) echo '<p>Service status unavailable on this host.</p>';

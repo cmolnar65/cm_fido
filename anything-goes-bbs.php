@@ -178,6 +178,8 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Report_History::init();
     CM_FIDO_Housekeeping::init();
     CM_FIDO_Settings::init();
+    require_once __DIR__ . '/includes/class-cm-fido-station-alerts.php';
+    CM_FIDO_Station_Alerts::init();
     if (is_admin()) {
         require_once __DIR__ . "/includes/class-cm-fido-admin-navigation.php";
         CM_FIDO_Admin_Navigation::init();

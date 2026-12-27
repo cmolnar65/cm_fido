@@ -6,6 +6,8 @@ Open the **Help** tab at the top of a BBS admin screen or expand **Help for** th
 
 The Dashboard **Station health** summary combines worker service state, enabled radio and modem status, the AX/IP heartbeat, and packet/FTN queue totals. Each row links to the detailed diagnostic screen. **Unknown** means the source is unavailable or stale; it does not imply the service is healthy. The summary is read-only and does not restart workers or transmit.
 
+Expand **Operational alerts** on the Dashboard to opt in to administrator email. Set pending queue and failed delivery thresholds and a minimum repeat interval. Alerts include enabled worker failures, unavailable radio workers, disconnected modems and stale AX/IP heartbeat. Identical alert sets are suppressed until the repeat interval passes. WordPress cron runs the digest hourly when site traffic or a host cron triggers it; it is not a real-time monitor. Alerts are off by default.
+
 Compare the build above the BBS navigation with the WordPress Plugins row and the BBS page footer. The label shows the version, build type, revision and abbreviated package fingerprint. See [build identification](INSTALL.md#choose-the-build-and-verify-the-first-login) for release checks and asset caching.
 
 | I need to… | Open under Anything Goes BBS |
