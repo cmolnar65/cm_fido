@@ -45,7 +45,11 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         assert.doesNotMatch(php('terminal', String(second.id)), /GUIDE TOUR covers/);
         console.log('PASS: First-login tour steps, persistent dismissal and terminal replay');
 
+        await page.goto(url('mailbox=drafts'));
+        await page.getByRole('link', { name: 'Numeric draft' }).click();
+        await page.getByLabel('Message', { exact: true }).waitFor();
         await page.goto(url('mailbox=address-book&source=' + first.key));
+        await page.getByText(/Numeric contact · FTN/).waitFor();
         assert.equal(await page.getByLabel('Destination').inputValue(), 'Example Caller@1:2/3');
         await page.getByLabel('Contact name').fill('Test FTN contact');
         await page.getByRole('button', { name: 'Save contact' }).click();

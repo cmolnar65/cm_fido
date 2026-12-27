@@ -147,7 +147,7 @@ final class CM_FIDO_Mail_Workspace
         uasort($records,static fn($a,$b)=>$b['updated']<=>$a['updated']);
         $drafts = [];
         foreach ($records as $id=>$record) {
-            $summary = ['id'=>$id,'revision'=>$record['revision'],'updated'=>$record['updated']];
+            $summary = ['id'=>(string)$id,'revision'=>$record['revision'],'updated'=>$record['updated']];
             if (!empty($record['submitting'])) {
                 $drafts[]=$summary+['uncertain'=>true];
                 continue;

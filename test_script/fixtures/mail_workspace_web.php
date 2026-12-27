@@ -31,7 +31,15 @@ if ($mode==='setup') {
     if (!$wpdb->insert($netmail,['recipient_user_id'=>$id,'subject'=>'Original workspace message','body'=>'Fixture original body',
         'from_name'=>'Example Caller','origin_address'=>'1:2/3','received_at'=>gmdate('Y-m-d H:i:s'),
         'dedupe_key'=>$token,'packet_sha256'=>$token])) throw new RuntimeException('Could not create original message.');
-    echo json_encode(['id'=>$id,'key'=>'if'.$wpdb->insert_id,'home'=>CM_FIDO_BBS_URL::url()]);
+    $key='if'.$wpdb->insert_id;
+    $stamp=['revision'=>1,'updated'=>time()];
+    add_option('cm_fido_mail_contacts_wp_'.$id,['123456789012'=>[
+        'label'=>'Numeric contact','mode'=>'FTN','port'=>0,'to'=>'Example Caller@1:2/3',
+    ]+$stamp],'',false);
+    add_option('cm_fido_mail_drafts_wp_'.$id,['123456789012'=>CM_FIDO_Mail_Workspace::editorFields([
+        'operation'=>'reply','key'=>$key,'mode'=>'FTN','subject'=>'Numeric draft',
+    ])+$stamp],'',false);
+    echo json_encode(['id'=>$id,'key'=>$key,'home'=>CM_FIDO_BBS_URL::url()]);
     exit;
 }
 $user=get_userdata($id);

@@ -172,7 +172,7 @@ final class CM_FIDO_Mail_Editor
                 .($row['port']?' · Port '.$row['port']:'')).' ';
             self::link('Edit',['mailbox'=>'address-book','entry'=>$id]);
             echo '</p>';
-            self::form('address-book',$id,$row['revision']);
+            self::form('address-book',(string)$id,$row['revision']);
             echo '<button name="editor_action" value="delete">Delete contact</button></form></section>';
         }
     }
