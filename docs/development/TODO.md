@@ -1,5 +1,12 @@
 # Anything Goes BBS development TODO
 
+## 1. Release 0.5.8
+
+- [x] Independent per-partner NODES pacing, expiry diagnostics and active-first Packet Routes views.
+- [x] Per-port BBS AUTO and @ALLCALL controls with a configurable 30-minute default requester cooldown.
+- [x] Address Plugin Check findings and [document exceptions](Plugin_Check.md). Run the checker only on request.
+- [ ] Sysop verification — confirm N2NOV reception, FBB delivery and cross-peer BID handling, JS8 reply ownership and PTT recovery during local testing. Record the 24-hour observation separately.
+
 ## 2. Packet radio and forwarding
 
 - [ ] **9. NET/ROM over KISS** — Extend NET/ROM networking to physical RF packet ports.

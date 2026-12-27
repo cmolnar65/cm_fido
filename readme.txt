@@ -4,7 +4,7 @@ Tags: bbs, fidonet, packet radio, aprs, amateur radio
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.5.7
+Stable tag: 0.5.8
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -132,6 +132,12 @@ are private downloads or POP3S MIME parts. Terminal SP SMTP: remains text-only.
 See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 
 == Changelog ==
+
+= 0.5.8 =
+* Supervise AX/IP forwarding and recovery, with bulk spool archive and restore in Packet Bulletin Quarantine.
+* Pace NET/ROM NODES independently by partner and show active routes and enabled partners first.
+* Display JS8Modem rig health on configured modem ports. Add per-port BBS AUTO, @ALLCALL participation and reply cooldowns.
+* Improve KISS recovery and worker diagnostics. Address Plugin Check findings while preserving native worker streams and atomic spool updates.
 
 = 0.5.6 =
 * JS8Modem Console observations show available estimated RF frequency and audio offset in Hz. DEBUG ON shows individual frames and incomplete reasons; observations remain unverified.

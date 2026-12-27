@@ -1,15 +1,22 @@
-# Anything Goes BBS development handoff — 0.5.7
+# Anything Goes BBS development handoff — 0.5.8
 
 Repository: [cmolnar65/cm_fido](https://github.com/cmolnar65/cm_fido)  
 Development branch: [develop](https://github.com/cmolnar65/cm_fido/tree/develop)  
-Verified develop head before this documentation commit: `1b3741cbee7b373a59943455a062fa0334091962`
+Pre-release source checkpoint `d4411d7373af`. Use tag `0.5.8` for the release tree.
 
-Plugin version: `0.5.7` (confirmed in `anything-goes-bbs.php`)  
-Current handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_057.md`
+Plugin version: `0.5.8` (confirmed in `anything-goes-bbs.php`)
+Current handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_058.md`
 
 This handoff records the current code and test state. Older operational observations and test results later in this document are historical unless the current sections say otherwise.
 
 ## Development checkpoint — December 27, 2026
+
+### Release 0.5.8
+
+- Each AX/IP partner has its own NODES timer and route expiry diagnostics (`f438fe6`). Connected partners appear first in Packet Routes and enabled partners first in administration. Saved order is preserved (`0e7e80f`).
+- BBS AUTO and @ALLCALL participation default on. Check local rules before enabling a transmitter. Each port has a configurable per-requester cooldown of 30 minutes by default (`6370248`). JS8Modem `3c2616f` supplies assembly diagnostics. A partial QUERY CALL does not authorize a reply.
+- See [Plugin Check](Plugin_Check.md) for on-demand validation and line-specific exceptions. Preserve nonblocking pipes, native spool locks and atomic publication. The mailbox regression uses temporary tables to verify user isolation and immediate read and deletion flags.
+- The pre-release test run passed PHP lint on 347 files and all 103 scripts. Keep the sysop's on-air checks and 24-hour observation open. A source tag does not indicate installation.
 
 ### AX/IP forwarding and recovery
 
@@ -56,7 +63,7 @@ For each code change, update relevant help and documentation and add meaningful 
 
 # Prompt 1 — Continue Anything Goes BBS development
 
-Continue development on `develop` in `cmolnar65/cm_fido`. First inspect the current branch head and this handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_057.md`. The plugin is version 0.5.7 and requires PHP 8.0.
+Continue development on `develop` in `cmolnar65/cm_fido`. First inspect the current branch head and this handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_058.md`. The plugin is version 0.5.8 and requires PHP 8.0.
 
 Read the development checkpoint and next verification sections first. The child greeting fixture and supervised forwarding integration are complete. Start from the latest evidence for the requested task. Keep the production observations separate from offline regressions and the source revision.
 
@@ -212,7 +219,7 @@ docs/Independent-Distribution-Cleanup.md
 docs/Release-Notes-0.5.3.md  
 docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx
 
-The current handoff is docs/development/Anything_Goes_BBS_Development_Handoff_057.md. The companion checklist remains docs/development/Anything_Goes_BBS_0.5.3_Test_Checklist.docx; it is a historical 0.5.3-named file and should be checked against current source before treating its test IDs or status as current. Read docs/development/TODO.md as the separate development backlog. These development documents are excluded from release packages.
+The current handoff is docs/development/Anything_Goes_BBS_Development_Handoff_058.md. The companion checklist remains docs/development/Anything_Goes_BBS_0.5.3_Test_Checklist.docx; it is a historical 0.5.3-named file and should be checked against current source before treating its test IDs or status as current. Read docs/development/TODO.md as the separate development backlog. These development documents are excluded from release packages.
 
 # Prompt 2 — Station and read-only references
 
