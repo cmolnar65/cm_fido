@@ -11,10 +11,11 @@ function mailbox_check(bool $ok, string $label): void
     echo "PASS: $label\n";
 }
 global $wpdb;
-CM_FIDO_ISP_Mail::install();
-CM_FIDO_Winlink::install();
 $user = (int) (get_users(['role'=>'administrator','fields'=>'ID','number'=>1])[0] ?? 0);
 mailbox_check($user > 0, 'disposable administrator');
+wp_set_current_user($user);
+CM_FIDO_ISP_Mail::install();
+CM_FIDO_Winlink::install();
 $prefix = $wpdb->prefix . 'cm_fido_';
 $packet = $prefix . 'packet_';
 $messages = CM_FIDO_Packet_Bulletins::deferred_table();
