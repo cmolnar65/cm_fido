@@ -8,6 +8,7 @@ trait CM_FIDO_Terminal_Guide_Session
     private bool $builtInGuide = false;
     private string $guideTheme = 'classic';
     private string $guideLast = 'First call';
+    private bool $guideFirstCall = false;
     private array $guideForm = [];
     private array $guideTree = [];
 
@@ -45,16 +46,13 @@ trait CM_FIDO_Terminal_Guide_Session
             $last = (int)get_option($key,0);
             update_option($key,time(),false);
         }
+        $this->guideFirstCall = !$last;
         if ($last) { $this->guideLast = gmdate('Y-m-d H:i',$last); }
         if (!$this->expert && ($this->userId || $this->packetId)) {
             $this->printLine('Last call (UTC) - '.$this->guideLast);
             if (!$this->pendingCaller) {
-                try {
-                    $box = new CM_FIDO_Mailbox($this->userId,$this->packetId);
-                    $this->printLine(CM_FIDO_Mailbox_UI::indicatorLine($box));
-                } catch (RuntimeException $error) {
-                    // Login remains available when this caller has no personal mailbox.
-                }
+                $notice=CM_FIDO_Caller_Notices::line($this->userId,$this->packetId,'terminal',true);
+                if ($notice!=='') $this->printLine($notice);
             }
         }
     }
@@ -113,7 +111,7 @@ trait CM_FIDO_Terminal_Guide_Session
         $action = $this->guideForm['action'] ?? strtolower($argument);
         $next = '';
         // A body line is local draft data. Defer mailbox and policy queries until SEND.
-        if ($step === 'body' && !in_array(strtoupper($text),['/ABORT','/EX'],true)) {
+        if ($step === 'body' && !in_array(strtoupper($text),['/ABORT','/EX','/SAVE'],true)) {
             if (strlen($this->guideForm['body']) + strlen($line) + 1 > 65536) {
                 $this->printLine('Line not added. Message limit reached. Finish with /EX or cancel with /ABORT.');
             } else {
@@ -124,7 +122,10 @@ trait CM_FIDO_Terminal_Guide_Session
         }
         $previous = get_current_user_id();
         try {
-            if ($this->pendingCaller || (!$this->userId && !$this->packetId)) { throw new RuntimeException('Sign in with an approved account.'); }
+            $tour = $action==='tour' || str_starts_with($action,'tour ');
+            if ((!$tour && $this->pendingCaller) || (!$this->userId && !$this->packetId)) {
+                throw new RuntimeException('Sign in with an approved account.');
+            }
             if ($step !== '' && (strtoupper($text) === '/ABORT' || ($step !== 'body' && strtoupper($text) === 'BACK'))) {
                 $this->guideForm = [];
                 $this->printLine('Closed without sending.');
@@ -135,7 +136,12 @@ trait CM_FIDO_Terminal_Guide_Session
             }
         } catch (RuntimeException $error) {
             $this->printLine($error->getMessage());
-            if ($step === 'confirm' && isset($this->guideForm['body'])) {
+            if (strtoupper($text)==='/SAVE' && isset($this->guideForm['operation'])) {
+                $this->printLine('The editor is still open. Use /SAVE to try again or /ABORT to close it.');
+            } elseif (isset($this->guideForm['operation'])
+                && ($step==='draft_edit' || isset($this->guideForm['contact']) || str_starts_with(strtoupper($text),'/USE '))) {
+                $this->printLine('The editor is still open. Check the mode and port or use /ABORT to close it.');
+            } elseif ($step === 'confirm' && isset($this->guideForm['body'])) {
                 $this->printLine('Draft retained. Use /ABORT to discard or correct the destination.');
                 $this->guideAsk('retry','Destination or /ABORT');
             } else {
@@ -167,6 +173,12 @@ trait CM_FIDO_Terminal_Guide_Session
                 && !($this->userId && user_can($this->userId,'read') && CM_FIDO_Terminal_Guide::grants($profile,$action))) {
                 throw new RuntimeException('Access denied.');
             }
+        }
+        if ($action==='tour' || str_starts_with($action,'tour ')) {
+            $form=[];
+            $this->printMailResult('TOUR',CM_FIDO_First_Login::terminal(
+                $this->userId,$this->packetId,substr($action,5),$this->pendingCaller));
+            return '';
         }
         $info = [
             'help'=>"Select a number or use arrows and Enter. BACK goes up, MAIN returns home.\nBBS enters packet mail. NODE returns from mail. B or BYE logs off at the node.\nHELP MENU lists actions. MENU OFF hides menus. MENU restores them.\nUse /ABORT in a form. MAIL HELP lists direct commands.\nHELP TOPICS lists the manual. HELP SEARCH words finds commands. HELP mailbox covers guided mail.",
@@ -236,6 +248,10 @@ trait CM_FIDO_Terminal_Guide_Session
             } else { throw new RuntimeException('Invalid input or cancelled.'); }
             return '';
         }
+        if ($action==='book' || $action==='drafts') {
+            $this->guideWorkspace($action,$step,$text);
+            return '';
+        }
         $this->guideMail($action,$step,$text);
         return '';
     }
@@ -258,6 +274,7 @@ trait CM_FIDO_Terminal_Guide_Session
             }
             if ($action === 'write') {
                 $form['operation'] = 'compose';
+                $form['key']='';
                 $step = 'start';
             } elseif (!in_array($action,['in','sent','trash','outtrash'],true)) {
                 throw new RuntimeException('Use GUIDE HELP.');
@@ -281,6 +298,13 @@ trait CM_FIDO_Terminal_Guide_Session
             if ($step === 'read' && !$review && !$trash && in_array($key,['R','F'],true)) {
                 $form['operation'] = $key === 'R' ? 'reply' : 'forward';
                 $step = 'start';
+            } elseif ($step==='read' && !$review && !$trash && $key==='SAVE ADDRESS') {
+                $row=$box->open($form['key']);
+                $to=CM_FIDO_Mailbox::destination($row);
+                $saved=(new CM_FIDO_Mail_Workspace($box))->saveContact('',0,substr($to,0,64),
+                    $row['mode'],CM_FIDO_Mail_Workspace::radioMode($row['mode'])?(int)$row['port']:0,$to);
+                $this->printLine('Contact saved as '.$saved['id'].'. Use GUIDE BOOK to edit it.');
+                return;
             } elseif ($step === 'read' && !$review && $key === ($trash?'RESTORE':'TRASH')) {
                 $box->trash($form['key'],$trash);
                 $this->printLine('Mailbox updated.');
@@ -302,12 +326,12 @@ trait CM_FIDO_Terminal_Guide_Session
         if ($step === 'open') {
             $form['key'] = $form['keys'][$form['index']];
             $row = $box->open($form['key'],true,$trash);
-            $this->guideAsk('read','N/P list neighbors, Enter list'.($review?' (review only)':($trash?', RESTORE':($sent?', F forward':', R reply, F forward').', TRASH')));
+            $this->guideAsk('read','N/P list neighbors, Enter list'.($review?' (review only)':($trash?', RESTORE':($sent?', F forward':', R reply, F forward').', SAVE ADDRESS, TRASH')));
             $this->printMailResult('MAIL',CM_FIDO_Mailbox_UI::indicatorLine($box)."\n".CM_FIDO_Mailbox_UI::summary($row)
                 .(!empty($row['scan'])?' Attachment scan: '.$row['scan']:'')."\n".$row['body']);
             return;
         }
-        if (!$review && !$trash && in_array($step,['start','port','mode','to','subject','body','confirm','retry'],true)) {
+        if (!$review && !$trash && in_array($step,['start','port','mode','to','subject','body','confirm','retry','draft_edit'],true)) {
             $this->guideWrite($box,$step,$text);
             return;
         }
@@ -323,19 +347,205 @@ trait CM_FIDO_Terminal_Guide_Session
         $this->printMailResult('MAIL',implode("\n",$lines));
     }
 
+    private function guideWorkspace(string $action,string $step,string $text): void
+    {
+        $form = &$this->guideForm;
+        $box = new CM_FIDO_Mailbox($this->userId,$this->packetId);
+        $workspace = new CM_FIDO_Mail_Workspace($box);
+        if ($step!=='' && $text==='') {
+            $form=[];
+            return;
+        }
+        if ($action==='book') {
+            if ($step!=='') {
+                [$verb,$arguments]=array_pad(explode(' ',$text,2),2,'');
+                $verb=strtoupper($verb);
+                if ($verb==='ADD' || $verb==='EDIT') {
+                    $parts=array_map('trim',explode('|',$arguments,$verb==='ADD'?4:5));
+                    $id=$verb==='EDIT'?strtolower((string)array_shift($parts)):'';
+                    if (count($parts)!==4 || ($parts[2]!=='' && !ctype_digit($parts[2]))) {
+                        throw new RuntimeException('Use ADD name|mode|port|destination or EDIT ID|name|mode|port|destination.');
+                    }
+                    [$label,$mode,$port,$to]=$parts;
+                    $saved=$workspace->saveContact($id,(int)($form['revisions'][$id] ?? 0),$label,$mode,(int)$port,$to);
+                    $this->printLine('Contact saved as '.$saved['id'].'.');
+                } elseif ($verb==='DELETE') {
+                    $id=strtolower($arguments);
+                    $workspace->delete('contacts',$id,(int)($form['revisions'][$id] ?? 0));
+                    $this->printLine('Contact deleted.');
+                } elseif ($verb==='WRITE') {
+                    $contact=$workspace->contact(strtolower($arguments));
+                    $writer=['action'=>'write','owner'=>$this->userId,'packet'=>$this->packetId,'guest'=>'',
+                        'operation'=>'compose','key'=>''];
+                    if (!$contact['port'] && CM_FIDO_Mail_Workspace::radioMode($contact['mode'])) {
+                        $form=$writer+['contact'=>$contact];
+                        $this->guideAsk('port','Port for '.self::cleanOutput($contact['mode'].' '.$contact['to']));
+                    } else {
+                        $form=$this->guideContact($box,$writer,$contact);
+                        $this->guideAsk('subject','Subject');
+                    }
+                    return;
+                } else {
+                    $this->printLine('Use ADD, EDIT, DELETE or WRITE.');
+                }
+            }
+            $contacts=$workspace->contacts();
+            $form['revisions']=[];
+            foreach ($contacts as $id=>$row) {
+                $form['revisions'][$id]=$row['revision'];
+                $this->printLine(self::cleanOutput($id.' '.$row['label'].' · '.$row['mode'].' · '.$row['port'].' · '.$row['to']));
+            }
+            if (!$contacts) $this->printLine('No saved contacts.');
+            $this->printLine('ADD name|mode|port|destination · EDIT ID|name|mode|port|destination');
+            $this->guideAsk('workspace','WRITE ID, DELETE ID, ADD or EDIT. Enter to close');
+            return;
+        }
+        if ($step!=='') {
+            if (str_starts_with(strtoupper($text),'DELETE ')) {
+                $id=strtolower(trim(substr($text,7)));
+                $workspace->delete('drafts',$id,(int)($form['revisions'][$id] ?? 0));
+                $this->printLine('Draft deleted.');
+            } else {
+                $draft=$workspace->draft(strtolower($text));
+                $form=$draft+['action'=>'write','owner'=>$this->userId,'packet'=>$this->packetId,'guest'=>''];
+                $this->guideDraftInfo();
+                return;
+            }
+        }
+        $drafts=$workspace->drafts();
+        $form['revisions']=[];
+        foreach ($drafts as $draft) {
+            $form['revisions'][$draft['id']]=$draft['revision'];
+            $this->printLine(self::cleanOutput($draft['id'].' '.(!empty($draft['uncertain'])?'Check Sent Mail before deleting this draft':
+                (!empty($draft['restricted'])?'Unavailable under current mailbox permissions':
+                ucfirst($draft['operation']).' '.$draft['mode'].' '.$draft['subject']))));
+        }
+        if (!$drafts) $this->printLine('No saved drafts.');
+        $this->guideAsk('workspace','Draft ID to resume, DELETE ID, or Enter to close');
+    }
+
+    private function guideContact(CM_FIDO_Mailbox $box,array $form,array $contact): array
+    {
+        $candidate=array_replace($form,array_intersect_key($contact,array_flip(['mode','port','to'])));
+        if (!$candidate['port'] && CM_FIDO_Mail_Workspace::radioMode($candidate['mode'])) {
+            $candidate['port']=(int)($form['port'] ?? 0);
+        }
+        $box->checkEditor(CM_FIDO_Mail_Workspace::editorFields($candidate));
+        return $candidate;
+    }
+
+    private function guideDraftInfo(): void
+    {
+        $form=$this->guideForm;
+        $this->printLine(self::cleanOutput(ucfirst($form['operation']).' · '.$form['mode'].' · Port '.$form['port'].' · '.$form['to']));
+        if ($form['subject']!=='') $this->printLine(self::cleanOutput('Subject: '.$form['subject']));
+        $this->printLine('PORT n · MODE name · TO address · SUBJECT text · BODY (replace) · APPEND');
+        $this->printLine('SHOW displays the body. /BOOK lists addresses. /USE ID selects a contact. /SAVE saves. /EX reviews.');
+        $this->guideAsk('draft_edit','Draft editor');
+    }
+
+    private function guideDraftEdit(CM_FIDO_Mailbox $box,string $text): void
+    {
+        $form = &$this->guideForm;
+        [$verb,$value]=array_pad(explode(' ',$text,2),2,'');
+        switch (strtoupper($verb)) {
+            case 'PORT':
+                if (!ctype_digit($value) || (int)$value>255) throw new RuntimeException('Enter a port from 0 to 255.');
+                $form['port']=(int)$value;
+                $this->printLine(implode(' / ',$box->editorModes($form['operation'],$form['key'],$form['port'])));
+                break;
+            case 'MODE':
+                $mode=CM_FIDO_Mail_Workspace::mode($value);
+                if (!in_array($mode,$box->editorModes($form['operation'],$form['key'],$form['port']),true)) {
+                    $this->printLine('Select a permitted mode for the port.');
+                } else {
+                    $form['mode']=$mode;
+                }
+                break;
+            case 'TO':
+                if (strlen($value)>256 || !CM_FIDO_Plain_Text::valid($value,false)) {
+                    $this->printLine('Check destination length and characters.');
+                    break;
+                }
+                $form['to']=$value;
+                break;
+            case 'SUBJECT':
+                if ($form['operation']==='compose' && strlen($value)<=128) $form['subject']=$value;
+                break;
+            case 'BODY':
+            case 'APPEND':
+                if (strtoupper($verb)==='BODY') $form['body']='';
+                elseif ($form['body']!=='' && !str_ends_with($form['body'],"\n") && strlen($form['body'])<65536) {
+                    $form['body'].="\n";
+                }
+                $this->guideAsk('body','Text, /EX to review, /SAVE to save, /ABORT to close');
+                break;
+            case 'SHOW':
+                $this->printLine($form['body']);
+                break;
+            case '/EX':
+                $this->guideConfirm();
+                break;
+            default:
+                $this->guideDraftInfo();
+        }
+    }
+
+    private function guideConfirm(): void
+    {
+        $form=$this->guideForm;
+        $port=!empty($form['port'])?' port '.$form['port']:'';
+        $this->guideAsk('confirm',self::cleanOutput($form['operation'].' via '.($form['mode'] ?? '').$port
+            .' to '.($form['to'] ?? '')).' - type SEND or /SAVE');
+    }
+
     private function guideWrite(CM_FIDO_Mailbox $box, string $step, string $text): void
     {
         $form = &$this->guideForm;
         $op = $form['operation'];
+        if (strtoupper($text)==='/SAVE') {
+            $saved=(new CM_FIDO_Mail_Workspace($box))->saveDraft($form['id'] ?? '',$form['revision'] ?? 0,$form);
+            $this->printLine('Draft saved as '.$saved['id'].'. Open it with GUIDE DRAFTS.');
+            $form=[];
+            return;
+        }
+        if (in_array($step,['port','mode','to','draft_edit','retry'],true) && strtoupper($text)==='/BOOK') {
+            $contacts=(new CM_FIDO_Mail_Workspace($box))->contacts();
+            foreach ($contacts as $id=>$row) $this->printLine(self::cleanOutput($id.' '.$row['label'].' · '.$row['mode'].' · '.$row['to']));
+            if (!$contacts) $this->printLine('No contacts. Use GUIDE BOOK to add them.');
+            else $this->printLine('Use /USE ID to select a contact.');
+            return;
+        }
+        if (in_array($step,['port','mode','to','draft_edit','retry'],true) && str_starts_with(strtoupper($text),'/USE ')) {
+            $workspace=new CM_FIDO_Mail_Workspace($box);
+            $form=$this->guideContact($box,$form,$workspace->contact(strtolower(trim(substr($text,5)))));
+            unset($form['contact']);
+            if ($step==='draft_edit') $this->guideDraftInfo();
+            elseif ($step==='retry') $this->guideConfirm();
+            else {
+                $form['body'] ??= '';
+                $this->guideAsk($op==='compose'?'subject':'body',$op==='compose'?'Subject':'Text, /EX to finish or /SAVE');
+            }
+            return;
+        }
         switch ($step) {
+            case 'draft_edit':
+                $this->guideDraftEdit($box,$text);
+                break;
             case 'start':
                 $this->printLine(CM_FIDO_Mail_Policy::WARNING);
-                $this->printLine('Use /ABORT to cancel. Packet, JS8 and APRS use numbered ports.');
+                $this->printLine('Use /SAVE to save or /ABORT to close. /BOOK lists contacts. Radio modes use numbered ports.');
                 $this->guideAsk('port','Port number or Enter for original / non-radio');
                 break;
             case 'port':
-                if ($text!=='' && !preg_match('/^[1-9][0-9]{0,4}$/D',$text)) { throw new RuntimeException('Invalid port.'); }
+                if ($text!=='' && (!ctype_digit($text) || (int)$text>255)) { throw new RuntimeException('Invalid port.'); }
                 $form['port'] = (int)$text;
+                if (isset($form['contact'])) {
+                    $form=$this->guideContact($box,$form,$form['contact']);
+                    unset($form['contact']);
+                    $this->guideAsk('subject','Subject');
+                    break;
+                }
                 $row = $op==='compose' ? null : $box->open($form['key']);
                 $form['origin'] = $row['mode'] ?? '';
                 $form['modes'] = $row ? $box->modes($row,$op,$form['port'] ?: (int)$row['port']) : $box->composeModes($form['port']);
@@ -369,15 +579,13 @@ trait CM_FIDO_Terminal_Guide_Session
                     if ($text === '') { break; }
                     $form['to'] = $text;
                 }
-                $port = $form['port'] ? ' port '.$form['port'] : '';
-                $this->guideAsk('confirm',self::cleanOutput($op.' via '.$form['mode'].$port.' to '.$form['to']).' - type SEND');
+                $this->guideConfirm();
                 break;
             case 'confirm':
                 if ($text !== 'SEND') { $this->printLine('Cancelled.'); }
                 else {
-                    $this->printLine($op==='compose'
-                        ? $box->compose($form['mode'],$form['to'],$form['port'],$form['subject'],$form['body'])
-                        : $box->send($form['key'],$op,$form['mode'],$form['to'],$form['port'],$form['body']));
+                    $this->printLine((new CM_FIDO_Mail_Workspace($box))->send($form['id'] ?? '',
+                        $form['revision'] ?? 0,$form));
                 }
                 $form = [];
         }

@@ -1,0 +1,83 @@
+<?php
+declare(strict_types=1);
+if (PHP_SAPI!=='cli' || !getenv('CM_FIDO_TEST_WP_ROOT')) exit(2);
+chdir(dirname(__DIR__,2));
+$_SERVER['SERVER_NAME']=$_SERVER['HTTP_HOST']='fixture.invalid';
+$_SERVER['HTTPS']='on';
+$_SERVER['REQUEST_METHOD']='GET';
+$_SERVER['REQUEST_URI']='/cm-fido/';
+require getenv('CM_FIDO_TEST_WP_ROOT').'/wp-load.php';
+global $wpdb;
+add_filter('pre_option_home',static fn()=>'https://fixture.invalid');
+add_filter('pre_option_siteurl',static fn()=>'https://fixture.invalid');
+add_filter('pre_option_cm_fido_settings',static fn()=>['enable_packet_mail'=>1,'bbs_name'=>'Mail workspace fixture']);
+$admin=(int)(get_users(['role'=>'administrator','fields'=>'ID','number'=>1])[0] ?? 0);
+$mode=$argv[1] ?? '';
+$id=(int)($argv[2] ?? 0);
+if ($mode==='setup') {
+    wp_set_current_user($admin);
+    $id=wp_create_user('mail_workspace_'.bin2hex(random_bytes(5)),bin2hex(random_bytes(16)),
+        bin2hex(random_bytes(5)).'@example.invalid');
+    if (is_wp_error($id)) throw new RuntimeException($id->get_error_message());
+    $call='K0'.strtoupper(substr(bin2hex(random_bytes(2)),0,4));
+    $profiles=$wpdb->prefix.'cm_fido_packet_users';
+    $calls=$wpdb->prefix.'cm_fido_packet_callsigns';
+    if (!$wpdb->insert($profiles,['user_id'=>$id,'callsign'=>$call,'approval_status'=>'approved','permit_email'=>1,'updated_at'=>gmdate('Y-m-d H:i:s')])
+        || !$wpdb->insert($calls,['user_id'=>$id,'callsign'=>$call,'callsign_key'=>$call,'claim_status'=>'active','created_at'=>gmdate('Y-m-d H:i:s')])) {
+        throw new RuntimeException('Could not create approved caller.');
+    }
+    $netmail=$wpdb->prefix.'cm_fido_netmail';
+    $token=hash('sha256','mail workspace fixture '.$id);
+    if (!$wpdb->insert($netmail,['recipient_user_id'=>$id,'subject'=>'Original workspace message','body'=>'Fixture original body',
+        'from_name'=>'Example Caller','origin_address'=>'1:2/3','received_at'=>gmdate('Y-m-d H:i:s'),
+        'dedupe_key'=>$token,'packet_sha256'=>$token])) throw new RuntimeException('Could not create original message.');
+    echo json_encode(['id'=>$id,'key'=>'if'.$wpdb->insert_id,'home'=>CM_FIDO_BBS_URL::url()]);
+    exit;
+}
+$user=get_userdata($id);
+if (!$user || !str_starts_with($user->user_login,'mail_workspace_')) exit(2);
+if ($mode==='cleanup') {
+    wp_set_current_user($admin);
+    foreach (['cm_fido_mail_contacts_wp_','cm_fido_mail_drafts_wp_','cm_fido_notice_wp_','cm_fido_tour_done_wp_',
+        'cm_fido_tour_seen_web_wp_','cm_fido_tour_seen_terminal_wp_','cm_fido_caller_settings_wp_'] as $prefix) {
+        delete_option($prefix.$id);
+    }
+    $wpdb->delete($wpdb->prefix.'cm_fido_netmail',['recipient_user_id'=>$id]);
+    $wpdb->delete($wpdb->prefix.'cm_fido_packet_callsigns',['user_id'=>$id]);
+    $wpdb->delete($wpdb->prefix.'cm_fido_packet_users',['user_id'=>$id]);
+    require_once ABSPATH.'wp-admin/includes/user.php';
+    wp_delete_user($id);
+    exit;
+}
+if ($mode==='terminal') {
+    require_once 'worker/class-cm-fido-packet-terminal-data.php';
+    require_once 'worker/class-cm-fido-packet-terminal-auth.php';
+    require_once 'worker/class-cm-fido-packet-terminal-session.php';
+    $station=['node'=>'TEST','callsign'=>'TEST','welcome'=>'','alias'=>'TEST','nodecall'=>'TEST','bbs'=>'TEST'];
+    $session=new CM_FIDO_Packet_Terminal_Session($station,false,'',false,false,'',$id,'web');
+    echo $session->output;
+    foreach (array_slice($argv,3) as $line) {
+        $session->output='';
+        $session->receive($line."\r");
+        echo $session->output;
+    }
+    exit;
+}
+if ($mode!=='request') exit(2);
+wp_set_current_user($id);
+$request=json_decode(base64_decode($argv[3] ?? ''),true,16,JSON_THROW_ON_ERROR);
+parse_str($request['query'],$_GET);
+parse_str($request['body'],$posted);
+$_POST=wp_slash($posted);
+$_REQUEST=$_POST+$_GET;
+$_SERVER['REQUEST_METHOD']=$request['method'];
+$_SERVER['REQUEST_URI']='/cm-fido/?'.$request['query'];
+add_filter('wp_redirect',static function (string $location,int $status): string {
+    echo 'FIXTURE_REDIRECT '.json_encode([$location,$status]);
+    exit;
+},10,2);
+if (isset($_GET['mailbox'])) CM_FIDO_Mailbox_UI::web();
+if (isset($_GET['caller_tour'])) CM_FIDO_First_Login::web();
+if (isset($_GET['caller_settings'])) CM_FIDO_Caller_Settings::web();
+CM_FIDO_First_Login::renderInvitation($id);
+echo '<a href="'.esc_url(CM_FIDO_First_Login::url()).'">Replay tour</a>';

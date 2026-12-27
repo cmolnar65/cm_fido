@@ -45,6 +45,7 @@ final class CM_FIDO_Help_Registry
                     'HELP TOPICS' => __('List topics. Type HELP mailbox to open one.', 'anything-goes-bbs'),
                     'HELP SEARCH words' => __('Find topics by command, service or phrase.', 'anything-goes-bbs'),
                     'GUIDE HELP' => __('Quick navigation and forms.', 'anything-goes-bbs'),
+                    'GUIDE TOUR' => __('Review display, navigation, personal mail and station services. Use GUIDE TOUR 1 through GUIDE TOUR 4 to jump to a topic, or GUIDE TOUR DONE or SKIP to dismiss the invitation.', 'anything-goes-bbs'),
                     'MAIN / MENU ROOT' => __('Return to the main or assigned menu. BACK goes up one level.', 'anything-goes-bbs'),
                     'HELP MENU' => __('List entry help for the current menu.', 'anything-goes-bbs'),
                     'BBS / FIDO' => __('Enter packet or FidoNet mail. NODE returns. At the node B or BYE logs off.', 'anything-goes-bbs'),
@@ -77,7 +78,9 @@ final class CM_FIDO_Help_Registry
                 'summary' => __('Open Personal Mail from home. Check the mode, port and status before replying. Queued or transmitted does not confirm receipt.', 'anything-goes-bbs'),
                 'browser' => [
                     __('BBS home, interactive terminal sign-in and Personal Mail show unread items out of the visible Inbox total and the number of pending deliveries. Counts use mailbox permissions and refresh on each view or read.', 'anything-goes-bbs'),
-                    __('Filter Inbox or Sent by mode and search text. Open a row to reply or forward. Use the original service for new web messages and attachments. Trash does not cancel a queued send.', 'anything-goes-bbs'),
+                    __('Filter Inbox or Sent by mode and search text. Open a row to reply, forward or save an address. Use Compose for a new text message and the original service for attachments. Trash does not cancel a queued send.', 'anything-goes-bbs'),
+                    __('Use Address book to manage typed destinations. Choose a saved contact in Compose, Reply or Forward. Save draft keeps your text, route and message reference for later in Personal Mail or the terminal.', 'anything-goes-bbs'),
+                    __('In Caller Settings, choose which mode notices appear on the web, terminal or both. You can turn off eligible Packet Mail For and APRS notices by source mode. Station and account policies still apply.', 'anything-goes-bbs'),
                     __('The original mode is the default. After changing ports use Check modes. An authorized override requires permission to switch and send. Supply a destination for forwards. Only text is forwarded. There is no silent fallback.', 'anything-goes-bbs'),
                     __('In the guided writer finish with /EX, review the destination and type SEND or /ABORT. Direct MAIL REPLY and MAIL FORWARD submit immediately.', 'anything-goes-bbs'),
                 ],
@@ -85,6 +88,8 @@ final class CM_FIDO_Help_Registry
                     'GUIDE IN / GUIDE SENT' => __('Open Inbox or Sent. Select a numbered message.', 'anything-goes-bbs'),
                     'GUIDE SEARCH / GUIDE FINDOUT' => __('Search Inbox or Sent.', 'anything-goes-bbs'),
                     'GUIDE WRITE' => __('Compose with prompts and confirmation.', 'anything-goes-bbs'),
+                    'GUIDE BOOK / GUIDE DRAFTS' => __('Open the address book or saved drafts. Use /BOOK and /USE ID from the delivery prompts, or /SAVE in the editor to resume later.', 'anything-goes-bbs'),
+                    'SETTINGS NOTIFY' => __('See your notice preferences and the commands to change them by mode.', 'anything-goes-bbs'),
                     'GUIDE TRASH / GUIDE OUTTRASH' => __('Open deleted received or sent mail. Choose RESTORE to recover.', 'anything-goes-bbs'),
                     'MAIL IN / MAIL SENT' => __('List messages. Use the complete identifier shown.', 'anything-goes-bbs'),
                     'MAIL READ id / MAIL TRASH id / MAIL RESTORE id' => __('Read, remove or recover one item.', 'anything-goes-bbs'),
@@ -96,6 +101,8 @@ final class CM_FIDO_Help_Registry
                 'links' => [
                     '?mailbox=in' => __('Inbox', 'anything-goes-bbs'),
                     '?mailbox=sent' => __('Sent Mail', 'anything-goes-bbs'),
+                    '?mailbox=address-book' => __('Address book', 'anything-goes-bbs'),
+                    '?mailbox=drafts' => __('Saved drafts', 'anything-goes-bbs'),
                 ],
             ],
             'delivery' => [

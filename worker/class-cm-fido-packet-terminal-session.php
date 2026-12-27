@@ -423,6 +423,10 @@ final class CM_FIDO_Packet_Terminal_Session
         if (!$this->expert && !$this->fido && !$this->mail && (($this->menuMode && $this->treeRoot() !== '') || $this->hasCustomScreen('node') || $this->bundledScreenFits('node'))) {
             $this->showNodeScreen();
         }
+        if ($this->interactiveGuide() && !$this->expert && $this->guideFirstCall
+            && CM_FIDO_First_Login::terminalInvitation($this->userId,$this->packetId)) {
+            $this->printLine('New caller? GUIDE TOUR covers display, navigation, mail and station services.');
+        }
         $this->prompt();
     }
 
@@ -1194,6 +1198,14 @@ final class CM_FIDO_Packet_Terminal_Session
         $field = strtolower($field);
         $forceText = $field === 'help' && $value === '';
         if ($forceText) { $field = ''; }
+        if ($field==='notify') {
+            try {
+                $this->printLine(CM_FIDO_Caller_Notices::terminal($this->userId,$this->packetId,$value));
+            } catch (RuntimeException $error) {
+                $this->printLine($error->getMessage());
+            }
+            return;
+        }
         if ($field === 'profile') {
             [$key, $text] = array_pad(preg_split('/\s+/', $value, 2), 2, '');
             $this->printLine(CM_FIDO_Caller_Settings::terminal_profile($this->userId, $this->packetId, strtoupper($key), $text));
@@ -1243,6 +1255,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->printLine('Expert help suppresses automatic menus; use MENU to display a menu or ? for command help.');
         $this->printLine('SETTINGS PROFILE NAME|QTH|ZIP|HOMEBBS [value]');
+        $this->printLine('SETTINGS NOTIFY lists personal mail notification preferences.');
         $this->printLine('Use SP SYSOP from the BBS to contact the sysop.');
     }
 

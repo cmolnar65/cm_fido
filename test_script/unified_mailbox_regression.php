@@ -179,3 +179,88 @@ $box=new CM_FIDO_Mailbox($user);
 $box->trash('ip'.$id,false);
 update_user_meta($user,'_cm_fido_personal_trashed_'.$id,time()-3*DAY_IN_SECONDS);
 mailbox_check(!$box->listing(false,1,'JS8','',false,true) && $review->open('ip'.$id)['mode']==='JS8','expired trash leaves the source record available for oversight');
+
+// Draft submission reuses the normal queues and one owner-scoped send claim.
+$policy=[];
+$box=new CM_FIDO_Mailbox($user);
+$workspace=new CM_FIDO_Mail_Workspace($box);
+$draft=$workspace->saveDraft('',0,[
+    'operation'=>'compose','mode'=>'Winlink','to'=>'K1DEF','subject'=>'Workspace draft','body'=>"First line\nSecond line",
+]);
+try {
+    $policy=['rules'=>['user:'.$user.':Winlink'=>['send'=>false]]];
+    try {
+        $workspace->send($draft['id'],$draft['revision'],$draft);
+        throw new LogicException('Revoked mode submitted a saved draft.');
+    } catch (RuntimeException $error) {
+        mailbox_check(str_contains($error->getMessage(),'not permitted'),'Draft submission rechecks revoked permissions');
+    }
+    $policy=[];
+    $saved=$workspace->saveDraft($draft['id'],$draft['revision'],array_replace($draft,['body'=>"Edited draft\nSecond line"]));
+    try {
+        $workspace->send($draft['id'],$draft['revision'],$draft);
+        throw new LogicException('Stale revision submitted.');
+    } catch (RuntimeException $error) {
+        mailbox_check(str_contains($error->getMessage(),'changed'),'Stale draft revision cannot submit');
+    }
+    $before=count($box->listing(true,1,'Winlink'));
+    mailbox_check(str_contains($workspace->send($saved['id'],$saved['revision'],$saved),'Queued')
+        && count($box->listing(true,1,'Winlink'))===$before+1,'Draft queues exactly one existing Winlink delivery');
+    try {
+        $workspace->send($saved['id'],$saved['revision'],$saved);
+        throw new LogicException('Submitted draft replayed.');
+    } catch (RuntimeException $error) {
+        mailbox_check(count($box->listing(true,1,'Winlink'))===$before+1,'Submitted draft cannot be replayed');
+    }
+} finally {
+    foreach ($workspace->drafts() as $entry) {
+        if ($entry['id']===$draft['id']) $workspace->delete('drafts',$entry['id'],$entry['revision']);
+    }
+}
+
+// Exercise both RF notice selectors without transmitting or sharing queue state.
+require_once dirname(__DIR__).'/worker/class-cm-fido-mail-for.php';
+require_once dirname(__DIR__).'/worker/class-cm-fido-aprs-mail-notice.php';
+CM_FIDO_APRS::install();
+$queue=CM_FIDO_APRS_Gateway::table('gateway_queue');
+$schema=$wpdb->get_row($wpdb->prepare('SHOW CREATE TABLE %i',$queue),ARRAY_N);
+mailbox_check($schema && false!==$wpdb->query('CREATE TEMPORARY TABLE '.substr($schema[1],strlen('CREATE TABLE '))),
+    'temporary APRS announcement queue');
+$wpdb->update($messages,['js8_port'=>0,'source_bbs'=>'ISP','bid_key'=>'ISP-'.str_repeat('a',60),
+    'mail_port'=>0,'to_field'=>'K1ABC','recipient_callsign'=>'K1ABC'],['id'=>$id]);
+foreach (['read','deleted','trashed'] as $flag) delete_user_meta($user,'_cm_fido_personal_'.$flag.'_'.$id);
+$wpdb->update($packet.'users',['send_aprs_mail_for_ssid'=>1],['user_id'=>$user]);
+$wpdb->insert($packet.'outgoing_messages',['bid_key'=>'NOTICE-PEER-1','message_type'=>'P','from_user_id'=>$user,
+    'route_peer'=>'K1XYZ','state'=>'ready_route','route_lines'=>'','raw_headers'=>'','raw_message'=>'','last_error'=>'',
+    'created_at'=>$now,'updated_at'=>$now]);
+$aprsSettings=['enabled'=>1,'mail_notice_port'=>1];
+add_filter('pre_option_'.CM_FIDO_APRS::OPTION_NAME,static function () use (&$aprsSettings) { return $aprsSettings; });
+$current=str_replace(':','_',CM_FIDO_QWK_State::caller($user,0)['key']);
+$option='cm_fido_notice_'.$current;
+$previous=get_option($option,false);
+try {
+    CM_FIDO_Caller_Notices::save($user,0,['Internet'=>'both']);
+    mailbox_check(str_contains(CM_FIDO_Caller_Notices::line($user,0,'web'),'Internet 1 unread'), 'Web notice follows per-mode mailbox visibility');
+    mailbox_check(CM_FIDO_Mail_For::pendingRecipients()===['K1ABC','K1XYZ'],'Packet Mail For includes the local caller and the forwarding peer');
+    $frames=[];
+    $send=static function (string $frame) use (&$frames): bool { $frames[]=$frame; return false; };
+    (new CM_FIDO_APRS_Mail_Notice('K0BBS'))->tick(1,255,$send,time());
+    mailbox_check(count($frames)===1,'Configured APRS Mail For reaches the test transport');
+    CM_FIDO_Caller_Notices::save($user,0,['Internet'=>'terminal'],['packet'=>['Internet'=>'off'],'aprs'=>['Internet'=>'off']]);
+    $webNotice=CM_FIDO_Caller_Notices::line($user,0,'web',true);
+    mailbox_check(!str_contains($webNotice,'Internet') && str_contains($webNotice,CM_FIDO_Mailbox_UI::indicatorLine($box))
+        && str_contains(CM_FIDO_Caller_Notices::line($user,0,'terminal'),'Internet 1 unread'),'Internet notice moves to the interactive terminal only');
+    mailbox_check(CM_FIDO_Mail_For::pendingRecipients()===['K1XYZ'],'Packet opt-out retains the forwarding peer announcement');
+    (new CM_FIDO_APRS_Mail_Notice('K0BBS'))->tick(1,255,$send,time());
+    mailbox_check(count($frames)===1,'APRS opt-out suppresses Internet-originated mail');
+    $wpdb->update($messages,['source_bbs'=>'K1XYZ','bid_key'=>'NOTICE-PACKET-1'],['id'=>$id]);
+    (new CM_FIDO_APRS_Mail_Notice('K0BBS'))->tick(1,255,$send,time());
+    mailbox_check(count($frames)===2 && CM_FIDO_Mail_For::pendingRecipients()===['K1ABC','K1XYZ'],
+        'Internet opt-outs leave Packet-originated mail announcements enabled');
+    $aprsSettings['enabled']=0;
+    (new CM_FIDO_APRS_Mail_Notice('K0BBS'))->tick(1,255,$send,time());
+    mailbox_check(count($frames)===2,'Personal preferences do not enable a disabled APRS service');
+} finally {
+    if ($previous===false) delete_option($option);
+    else update_option($option,$previous,false);
+}

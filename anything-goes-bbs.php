@@ -118,9 +118,13 @@ if (defined('WP_CLI') && WP_CLI) {
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-mail-policy.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-mailbox.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-mailbox-ui.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-mail-workspace.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-mail-editor.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-terminal-guide.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-new-mail.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-caller-settings.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-caller-notices.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-first-login.php';
 
 register_activation_hook(CM_FIDO_FILE, static function (): void {
     if (!CM_FIDO_External_Service_Defaults::initialize()) {

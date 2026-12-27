@@ -1,0 +1,94 @@
+// Exercise real WordPress forms and a terminal session against disposable storage.
+const assert = require('node:assert/strict');
+const { execFileSync } = require('node:child_process');
+const { resolve } = require('node:path');
+const { chromium } = require('playwright');
+const fixture = resolve(__dirname, 'fixtures/mail_workspace_web.php');
+const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'utf8' });
+
+(async () => {
+    const first = JSON.parse(php('setup'));
+    let second;
+    let browser;
+    try {
+        second = JSON.parse(php('setup'));
+        browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ['--no-sandbox'] });
+        const page = await browser.newPage({ viewport: { width: 390, height: 800 } });
+        page.setDefaultTimeout(8000);
+        let caller = first;
+        await page.route('**/*', async route => {
+            const request = route.request();
+            if (!request.isNavigationRequest()) return route.abort();
+            const url = new URL(request.url());
+            assert.equal(url.hostname, 'fixture.invalid');
+            const payload = Buffer.from(JSON.stringify({
+                query: url.search.slice(1), method: request.method(), body: request.postData() || '',
+            })).toString('base64');
+            const html = php('request', String(caller.id), payload);
+            if (html.startsWith('FIXTURE_REDIRECT ')) {
+                const [location, status] = JSON.parse(html.slice('FIXTURE_REDIRECT '.length));
+                return route.fulfill({ status, headers: { location } });
+            }
+            return route.fulfill({ body: html, contentType: 'text/html; charset=utf-8' });
+        });
+        const url = query => new URL('?' + query, first.home).href;
+        await page.goto(first.home);
+        await page.getByRole('link', { name: 'Take the first-login tour' }).click();
+        await page.getByRole('heading', { name: /Display/ }).waitFor();
+        await page.getByRole('link', { name: 'Next' }).click();
+        await page.getByRole('heading', { name: /Navigation/ }).waitFor();
+        await page.getByRole('button', { name: 'Skip tour' }).click();
+        await page.getByRole('link', { name: 'Replay tour' }).waitFor();
+        assert.equal(await page.getByRole('link', { name: 'Take the first-login tour' }).count(), 0);
+        assert.match(php('terminal', String(first.id), 'GUIDE TOUR 4'), /Station services/);
+        assert.match(php('terminal', String(second.id)), /GUIDE TOUR covers/);
+        assert.doesNotMatch(php('terminal', String(second.id)), /GUIDE TOUR covers/);
+        console.log('PASS: First-login tour steps, persistent dismissal and terminal replay');
+
+        await page.goto(url('mailbox=address-book&source=' + first.key));
+        assert.equal(await page.getByLabel('Destination').inputValue(), 'Example Caller@1:2/3');
+        await page.getByLabel('Contact name').fill('Test FTN contact');
+        await page.getByRole('button', { name: 'Save contact' }).click();
+        await page.getByText(/Test FTN contact · FTN/).waitFor();
+        for (const operation of ['compose', 'reply', 'forward']) {
+            const source = operation === 'compose' ? '' : '&operation=' + operation + '&source=' + first.key;
+            await page.goto(url('mailbox=compose' + source));
+            await page.getByLabel('Address book').selectOption({ label: 'Test FTN contact · FTN' });
+            await page.getByRole('button', { name: 'Use contact' }).click();
+            assert.equal(await page.getByLabel('Destination').inputValue(), 'Example Caller@1:2/3');
+            assert.equal(await page.getByLabel('Delivery mode').inputValue(), 'FTN');
+        }
+        console.log('PASS: Saved address fills compose, reply and forward through the permitted mode');
+
+        await page.goto(url('mailbox=compose&operation=reply&source=' + first.key));
+        await page.getByLabel('Message', { exact: true }).fill('Japanese 日本語, a backslash \\ and <plain text>');
+        await page.getByRole('button', { name: 'Save draft' }).click();
+        await page.waitForURL('**/*draft_saved=1');
+        await page.locator('main').waitFor();
+        assert.equal(await page.locator('textarea[name=body]').count(), 1, await page.locator('main').innerText());
+        const saved = page.url();
+        const draft = new URL(saved).searchParams.get('draft');
+        const output = php('terminal', String(first.id), 'GUIDE DRAFTS', draft, 'SHOW', 'APPEND', 'From terminal', '/SAVE');
+        assert.match(output, /a backslash/);
+        assert.match(output, /Draft saved as/);
+        await page.goto(saved);
+        assert.equal(await page.locator('textarea[name=body]').count(), 1, await page.locator('main').innerText());
+        assert.match(await page.getByLabel('Message', { exact: true }).inputValue(), /<plain text>\nFrom terminal/);
+
+        caller = second;
+        await page.goto(saved);
+        await page.getByText('Draft unavailable.', { exact: true }).waitFor();
+        assert.equal(await page.locator('textarea[name=body]').count(), 0);
+        console.log('PASS: Web draft opens and saves in the terminal with text intact and remains private to its owner');
+
+        caller = first;
+        assert.match(php('terminal', String(first.id), 'SETTINGS NOTIFY FTN off'), /Notification preferences saved/);
+        await page.goto(url('caller_settings=1'));
+        assert.equal(await page.locator('select[name="notices[FTN]"]').inputValue(), 'off');
+        console.log('PASS: Terminal notification choice is visible in Caller Settings');
+    } finally {
+        if (browser) await browser.close();
+        if (second) php('cleanup', String(second.id));
+        php('cleanup', String(first.id));
+    }
+})().catch(error => { console.error(error); process.exitCode=1; });

@@ -143,7 +143,8 @@ remove_filter('user_has_cap',$limit);
 guide_check(!CM_FIDO_Terminal_Guide::grants('coordinator','review') && !CM_FIDO_Terminal_Guide::grants('observer','publish'),'Staff boundaries');
 $wpdb->update($wpdb->prefix.'cm_fido_packet_users',['expert'=>1],['user_id'=>$id]);
 $x=new $class($station,false,'',false,false,'',$id,'web');
-guide_check(!str_contains($x->output,'Personal mail') && !str_contains($x->output,"\x1b"),'Expert prompt only');
+guide_check(!str_contains($x->output,'Personal mail') && !str_contains($x->output,'GUIDE TOUR')
+    && !str_contains($x->output,"\x1b"),'Expert prompt has no menu or first-login invitation');
 guide_check(str_contains(typed($x,'BBS'),'Connected to BBS') && !str_contains($x->output,'Bulletin areas'),'Expert BBS directly without menu');
 guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),'Expert explicitly requests menus');
 $wpdb->update($wpdb->prefix.'cm_fido_packet_users',['expert'=>0,'bbs_user'=>1],['user_id'=>$id]);

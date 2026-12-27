@@ -83,7 +83,9 @@ final class CM_FIDO_Mail_For
              WHERE m.message_type='P' AND m.recipient_status='approved' AND p.approval_status='approved'
                AND p.excluded=0 AND p.permit_email=1 AND p.callsign=SUBSTRING_INDEX(UPPER(m.to_field),'@',1)
                AND NOT EXISTS (SELECT 1 FROM %i s WHERE s.user_id=m.recipient_user_id
-                    AND s.meta_key IN (CONCAT('_cm_fido_personal_read_',m.id),CONCAT('_cm_fido_personal_deleted_',m.id)))
+                    AND (s.meta_key IN (CONCAT('_cm_fido_personal_read_',m.id),CONCAT('_cm_fido_personal_deleted_',m.id))
+                        OR (s.meta_value='1' AND s.meta_key=CONCAT('_cm_fido_notice_mute_packet_',
+                            CASE WHEN m.js8_port>0 THEN 'js8' WHEN m.source_bbs='ISP' AND LEFT(m.bid_key,4)='ISP-' THEN 'internet' ELSE 'packet' END))))
              UNION
              SELECT DISTINCT route_peer FROM %i WHERE message_type='P' AND route_peer<>'' AND state='ready_route'
              ORDER BY 1 LIMIT 500", $local, $profiles, $wpdb->usermeta, $outgoing)

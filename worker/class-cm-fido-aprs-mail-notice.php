@@ -53,7 +53,9 @@ final class CM_FIDO_APRS_Mail_Notice
                AND p.callsign=m.recipient_callsign
                AND (p.aprs_mail_for_ssid='' OR p.aprs_mail_for_ssid REGEXP '^([0-9]|1[0-5])$')
                AND NOT EXISTS (SELECT 1 FROM %i s WHERE s.user_id=m.recipient_user_id
-                   AND s.meta_key IN (CONCAT('_cm_fido_personal_read_',m.id),CONCAT('_cm_fido_personal_deleted_',m.id)))
+                   AND (s.meta_key IN (CONCAT('_cm_fido_personal_read_',m.id),CONCAT('_cm_fido_personal_deleted_',m.id))
+                       OR (s.meta_value='1' AND s.meta_key=CONCAT('_cm_fido_notice_mute_aprs_',
+                           CASE WHEN m.js8_port>0 THEN 'js8' WHEN m.source_bbs='ISP' AND LEFT(m.bid_key,4)='ISP-' THEN 'internet' ELSE 'packet' END))))
                AND NOT EXISTS (SELECT 1 FROM %i q WHERE q.packet_key=SHA2(CONCAT('mail:',m.id),256))
              ORDER BY m.received_at,m.id LIMIT 1",
             $mail, $profiles, gmdate('Y-m-d H:i:s', $now - 300), $wpdb->usermeta, $queue

@@ -35,6 +35,10 @@ final class CM_FIDO_Mailbox_UI
         $review=$owner!==$actor;
         if ($review && !current_user_can('manage_options')) wp_die('Access denied.','',['response'=>403]);
         $folder=self::field('mailbox');
+        if (in_array($folder,['compose','drafts','address-book'],true)) {
+            if ($review) wp_die('Access denied.','',['response'=>403]);
+            CM_FIDO_Mail_Editor::web($folder,$actor);
+        }
         $sent=str_starts_with($folder,'sent');
         $trash=str_ends_with($folder,'trash');
         $page=min(10000,max(1,absint(self::field('mbpage'))));
@@ -90,6 +94,7 @@ final class CM_FIDO_Mailbox_UI
             if ($review && str_contains($f,'trash')) continue;
             echo '<a class="cm-fido-mail-button" href="'.esc_url(self::url(['owner'=>$owner,'mailbox'=>$f,'caller'=>$packet,'guest'=>$guest])).'">'.esc_html($label).'</a> ';
         }
+        if (!$review) CM_FIDO_Mail_Editor::navigation();
         echo '</nav><p role="status">'.esc_html($notice).'</p>';
         try {
             if ($key!=='') {
@@ -110,20 +115,14 @@ final class CM_FIDO_Mailbox_UI
                     wp_nonce_field("mailbox-$owner-$key");
                     echo '<button name="box_action" value="'.($trash?'restore':'trash').'">'.($trash?'Restore':'Move to trash').'</button></form>';
                     if (!$trash) {
-                        echo '<p>'.esc_html(CM_FIDO_Mail_Policy::WARNING).'</p><p>Text only. Forward includes the original body. Attachments stay in the source mailbox.</p>';
-                        echo '<form method="get">';
-                        foreach (['mailbox'=>$folder,'item'=>$key,'view_token'=>self::field('view_token')] as $name=>$val) echo '<input type="hidden" name="'.esc_attr($name).'" value="'.esc_attr($val).'">';
-                        echo '<label>Packet, JS8 or APRS port <input type="number" min="0" max="255" name="port" value="'.$port.'"></label> <button>Check modes</button></form>';
+                        echo '<p>';
                         foreach (['reply','forward'] as $action) {
-                            $modes=$box->modes($r,$action,$port);
-                            if (!$modes) continue;
-                            echo '<details><summary>'.esc_html(ucfirst($action)).'</summary><form method="post">';
-                            wp_nonce_field("mailbox-$owner-$key");
-                            echo '<input type="hidden" name="port" value="'.$port.'"><label>Delivery <select required name="delivery"><option value="">Choose mode</option>';
-                            foreach ($modes as $m) echo '<option '.selected($m,$r['mode'],false).'>'.esc_html($m).'</option>';
-                            echo '</select></label><p><label>Destination <input name="to" value="'.esc_attr($action==='reply'?CM_FIDO_Mailbox::destination($r):'').'"></label></p>';
-                            echo '<p>Packet CALL@BBS · FTN Name@zone:net/node · QWKnet peer/name · Local SYSOP</p><label>Message <textarea rows="6" name="text"></textarea></label><button name="box_action" value="'.esc_attr($action).'">Send '.esc_html($action).'</button></form></details>';
+                            if ($action==='reply' && $sent) continue;
+                            echo '<a class="cm-fido-mail-button" href="'.esc_url(self::url(['mailbox'=>'compose',
+                                'operation'=>$action,'source'=>$key])).'">'.esc_html(ucfirst($action)).'</a> ';
                         }
+                        echo '<a class="cm-fido-mail-button" href="'.esc_url(self::url([
+                            'mailbox'=>'address-book','source'=>$key])).'">Save address</a></p>';
                     }
                 }
             } else {
@@ -175,6 +174,11 @@ final class CM_FIDO_Mailbox_UI
         } catch (RuntimeException $e) {
             return 'Unread Inbox and pending delivery: unavailable';
         }
+        return self::formatIndicators($counts);
+    }
+
+    public static function formatIndicators(array $counts): string
+    {
         return 'Unread Inbox: '.$counts['unread'].' of '.$counts['waiting'].' · Pending delivery: '.$counts['pending'];
     }
 

@@ -8,11 +8,17 @@ BBS home, Personal Mail, interactive terminal sign-in, direct `MAIL` commands, a
 | --- | --- | --- |
 | Incoming or outgoing mail | BBS home → Personal Mail → Inbox or Sent Mail | Personal mail on the Main Menu, `GUIDE IN` or `GUIDE SENT` |
 | Search | Use the folder, mode, order and text controls | `GUIDE SEARCH` or `GUIDE FINDOUT` |
-| Write a new message | Use the originating service’s composer. For packet delivery and local JS8 pickup use Packet Station → Personal Mail → Compose. | `GUIDE WRITE` asks for port, mode, destination, subject and body. |
+| Write a new message | Choose **Compose** for a text message. For attachments or local JS8 pickup use the service’s own composer. | `GUIDE WRITE` asks for port, mode, destination, subject and body. |
 | Reply or forward | Open the message and choose an available action | Open a numbered row and type `R` or `F`. Sent messages can be forwarded. |
+| Save or reuse an address | Choose **Address book** or **Save address** from a message. Select a contact in the editor and choose **Use contact**. | `GUIDE BOOK` manages contacts. At a delivery prompt use `/BOOK`, then `/USE ID`. From an open message use `SAVE ADDRESS`. |
+| Save or resume a message | Choose **Save draft** in the editor. Open **Drafts** to resume or delete one. | Use `/SAVE` while writing. Open `GUIDE DRAFTS` and choose a draft by ID. |
 | Restore deleted mail | Open the corresponding trash folder | `GUIDE TRASH` or `GUIDE OUTTRASH`, select a row and type `RESTORE` |
 
 In the guided editor, use Enter for the original mode and port when permitted. For new Packet, APRS or JS8 traffic enter the configured port number first. A forward includes the original text. Finish the body with `/EX` on a separate line, check the route and type `SEND` to submit. Use `/ABORT` to cancel. This confirmation belongs to the editor. The direct `MAIL REPLY` and `MAIL FORWARD` commands below submit immediately.
+
+The address book and drafts belong to the signed-in, linked caller. Save a contact with its delivery mode, address and optional port. A radio contact with port 0 uses the port already selected in the editor. Drafts keep the subject and body entered so far, mode, destination, port and the original message reference for replies or forwards. In a terminal draft use `SHOW` to read the saved text, `BODY` to replace it, or `APPEND` to add to it. Mode, route and mailbox permissions are checked again when sending. If a send was interrupted and its result is uncertain, check **Sent Mail** before deleting the draft and trying again.
+
+Open **Caller Settings** for per-mode notices. Choose web, interactive terminal, both or off for unread and pending summaries by mode. On the terminal use `SETTINGS NOTIFY` to see the current choices, or `SETTINGS NOTIFY FTN OFF` to change one. The regular Inbox and pending totals remain visible. For stations that already offer Packet Mail For or APRS notices, callers can also opt out by origin mode for Packet, JS8 and Internet. The sysop’s delivery, pickup, port and transmission settings still apply.
 
 Moving a sent record to trash does not cancel delivery. Use the service’s queue controls before submission where supported.
 

@@ -137,6 +137,13 @@ final class CM_FIDO_Caller_Settings
             }
             $notice = self::save($user, 0, $changes)
                 ? __('Caller settings saved.', 'anything-goes-bbs') : __('Could not save caller settings.', 'anything-goes-bbs');
+            $notices = is_array($_POST['notices'] ?? null) ? wp_unslash($_POST['notices']) : [];
+            $radio = is_array($_POST['rf_notices'] ?? null) ? wp_unslash($_POST['rf_notices']) : [];
+            try {
+                if ($notices || $radio) CM_FIDO_Caller_Notices::save($user,0,$notices,$radio);
+            } catch (RuntimeException $error) {
+                $notice .= ' '.$error->getMessage();
+            }
         }
         $saved = self::preferences($user);
         CM_FIDO_Page_Layout::header();
@@ -152,6 +159,7 @@ final class CM_FIDO_Caller_Settings
         }
         echo '</dl><p>';
         $links = [
+            CM_FIDO_First_Login::url() => __('First-login tour', 'anything-goes-bbs'),
             CM_FIDO_BBS_URL::url('packet/profile/') => __('Edit Packet profile or request a callsign', 'anything-goes-bbs'),
             CM_FIDO_BBS_URL::url('echomail/') => __('Echomail subscriptions', 'anything-goes-bbs'),
             CM_FIDO_BBS_URL::url('packet/bulletins/') => __('Packet area preferences', 'anything-goes-bbs'),
@@ -182,6 +190,7 @@ final class CM_FIDO_Caller_Settings
             }
             echo '</select></label></p>';
         }
+        CM_FIDO_Caller_Notices::form($user);
         echo '<button class="cm-fido-mail-button" type="submit">' . esc_html__('Save caller settings', 'anything-goes-bbs')
             . '</button></form></main>';
         CM_FIDO_Page_Layout::footer();

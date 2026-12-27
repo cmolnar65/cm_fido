@@ -1681,6 +1681,10 @@ final class CM_FIDO_Messages
             CM_FIDO_Mailbox_UI::web();
         }
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Navigation only.
+        if ($route==='bbs-home' && isset($_GET['caller_tour'])) {
+            CM_FIDO_First_Login::web();
+        }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Navigation only.
         if ($route === 'bbs-home' && isset($_GET['caller_settings'])) {
             CM_FIDO_Caller_Settings::web();
         }
@@ -1858,6 +1862,8 @@ final class CM_FIDO_Messages
             echo '<p><a href="' . esc_url($contactUrl) . '">' . esc_html__('Contact Sysop', 'anything-goes-bbs') . '</a></p>';
         }
 
+        CM_FIDO_First_Login::renderInvitation(get_current_user_id());
+
         $home_page_id = absint($settings['bbs_home_page'] ?? 0);
         $page = $home_page_id > 0 ? get_post($home_page_id) : null;
         if ($page instanceof WP_Post && $page->post_type === 'page' && $page->post_status === 'publish') {
@@ -1929,11 +1935,8 @@ final class CM_FIDO_Messages
     {
         $summary = 'Inbox and Sent Mail across all modes';
         if (is_user_logged_in()) {
-            try {
-                $summary = CM_FIDO_Mailbox_UI::indicatorLine(new CM_FIDO_Mailbox(get_current_user_id()));
-            } catch (RuntimeException $error) {
-                // Users without an available personal mailbox still see the normal entry point.
-            }
+            $notice=CM_FIDO_Caller_Notices::line(get_current_user_id(),0,'web',true);
+            if ($notice!=='') $summary=$notice;
         }
         echo '<a class="cm-fido-bbs-card" href="'.esc_url(CM_FIDO_Mailbox_UI::url())
             .'"><span class="cm-fido-bbs-card-title">Personal Mail</span><span class="cm-fido-bbs-card-description">'

@@ -4,6 +4,17 @@
 
 Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. Earlier checkpoints remain below as historical evidence.
 
+## Phases 14–17 local acceptance
+
+Personal Mail and the interactive terminal share the address book and drafts for linked callers. Drafts retain reply and forward references and recheck delivery permissions. Caller Settings shares display notices and optional radio notice opt-outs across clients. The first-login tour covers display, navigation, personal mail and services available under the account’s grants. See [Personal Mail](../Unified-Mail.md) and the [Terminal User Guide](../Terminal-User-Guide.md).
+
+| Phase | Check after installing locally |
+| --- | --- |
+| 14 | Add a Packet `CALL@BBS`, Internet email address and a destination for another enabled service. Select contacts in Compose, Reply and Forward from the browser and terminal. Compare the mode, destination and configured port before sending. |
+| 15 | Save an unfinished message, reply and forward. Resume across web Personal Mail, Web Terminal, SSH and ANSI Telnet. Verify the original message, delivery fields and body survive. Confirm a second caller cannot read the draft. Revoke a test account’s send grant and confirm submission is refused. |
+| 16 | Generate unread and pending items in enabled modes. Confirm the web and terminal notice selections persist across sessions and leave ordinary mailbox totals intact. On a test station with Packet Mail For and APRS configured, verify caller opt-outs suppress only the selected source mode and that sysop limits still apply. |
+| 17 | Sign in as a new normal caller and follow the display, navigation, mail and station services topics. Finish or skip and confirm the invitation stays dismissed across clients. Replay it on request. Check that Expert and BBS-flagged accounts get their usual prompt, and that a real scripted forwarding partner exchanges its usual greeting and proposals. |
+
 ## Phases 7–13 follow-up and local acceptance
 
 Use this checkpoint for the agreed roadmap scope. The initial checkpoints below are historical. The follow-up adds filtered delivery records and native queue actions, routing and forwarding consistency checks, a wider station configuration backup, and exact personal mailbox counts. It also adds a configurable recent delivery failure window and a minimum interval across all alert email attempts. See [WordPress administration](../WordPress-Administration.md) and [Personal Mail](../Unified-Mail.md).

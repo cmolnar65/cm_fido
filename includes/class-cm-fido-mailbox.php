@@ -215,19 +215,33 @@ final class CM_FIDO_Mailbox
     }
 
     /** Stream owned rows through the same visibility and read-state rules as the mailbox. */
-    public function indicators(): array
+    public function notificationCounts(): array
     {
         require_once __DIR__.'/class-cm-fido-delivery-overview.php';
-        $unread = $waiting = $pending = 0;
-        $this->rows(false,'','','',false,0,false,static function (array $row) use (&$unread,&$waiting): void {
-            ++$waiting;
-            if (empty($row['seen'])) ++$unread;
+        $counts = array_fill_keys(CM_FIDO_Mail_Policy::MODES,['unread'=>0,'waiting'=>0,'pending'=>0]);
+        $this->rows(false,'','','',false,0,false,static function (array $row) use (&$counts): void {
+            $mode=$row['mode'];
+            ++$counts[$mode]['waiting'];
+            if (empty($row['seen'])) ++$counts[$mode]['unread'];
         });
-        $this->rows(true,'','','',false,0,false,static function (array $row) use (&$pending): void {
+        $this->rows(true,'','','',false,0,false,static function (array $row) use (&$counts): void {
+            $mode=$row['mode'];
             if (in_array(CM_FIDO_Delivery_Overview::group((string)$row['status']),
-                ['pending','active','deferred'],true)) ++$pending;
+                ['pending','active','deferred'],true)) ++$counts[$mode]['pending'];
         });
-        return ['unread'=>$unread,'waiting'=>$waiting,'pending'=>$pending];
+        return $counts;
+    }
+
+    public function indicators(): array
+    {
+        return self::indicatorTotals($this->notificationCounts());
+    }
+
+    public static function indicatorTotals(array $counts): array
+    {
+        return ['unread'=>array_sum(array_column($counts,'unread')),
+            'waiting'=>array_sum(array_column($counts,'waiting')),
+            'pending'=>array_sum(array_column($counts,'pending'))];
     }
 
     public function open(string $key,bool $mark=false,bool $trash=false): array
@@ -319,6 +333,41 @@ final class CM_FIDO_Mailbox
             if (in_array($mode,['JS8','APRS'],true)) $body=preg_replace('/[\r\n]+/',' ',$body);
         }
         return $this->deliver($key,$action,$mode,$to,$port,$subject,$body);
+    }
+
+    public function workspaceOwner(): string
+    {
+        if ($this->review || $this->radio || $this->guest!=='') throw new RuntimeException('Personal mail tools require your interactive account.');
+        $caller = CM_FIDO_QWK_State::caller($this->user,$this->caller);
+        if (!$caller) throw new RuntimeException('Personal mail tools are unavailable for this account.');
+        return $caller['key'];
+    }
+
+    public function editorModes(string $operation,string $key,int $port): array
+    {
+        $this->workspaceOwner();
+        $this->settings = CM_FIDO_Mail_Policy::settings();
+        if ($operation==='compose') return $this->composeModes($port);
+        $row = $this->open($key);
+        return $this->modes($row,$operation,$port ?: (int)$row['port']);
+    }
+
+    public function checkEditor(array $draft): void
+    {
+        $modes = $this->editorModes($draft['operation'],$draft['key'],$draft['port']);
+        $partial = $draft['operation']==='compose' && $draft['port']===0 && $draft['mode']==='';
+        if (($draft['mode']!=='' && !in_array($draft['mode'],$modes,true)) || (!$modes && !$partial)) {
+            throw new RuntimeException('Mail operation or delivery mode is not permitted.');
+        }
+    }
+
+    public function submitEditor(array $draft): string
+    {
+        $this->checkEditor($draft);
+        if ($draft['operation']==='compose') {
+            return $this->compose($draft['mode'],$draft['to'],$draft['port'],$draft['subject'],$draft['body']);
+        }
+        return $this->send($draft['key'],$draft['operation'],$draft['mode'],$draft['to'],$draft['port'],$draft['body']);
     }
 
     public function composeModes(int $port): array

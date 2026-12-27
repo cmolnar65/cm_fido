@@ -72,6 +72,7 @@ final class CM_FIDO_Terminal_Guide
         ],'any');
         $page('mailbox','Personal mail', [
             'Inbox'=>'GUIDE IN','Sent mail'=>'GUIDE SENT','Write a message'=>'GUIDE WRITE',
+            'Saved drafts'=>'GUIDE DRAFTS','Address book'=>'GUIDE BOOK',
             'Search inbox'=>'GUIDE SEARCH','Search sent'=>'GUIDE FINDOUT',
             'Deleted received'=>'GUIDE TRASH','Deleted sent'=>'GUIDE OUTTRASH',
             'Mail command reference'=>'MAIL HELP',
@@ -97,6 +98,7 @@ final class CM_FIDO_Terminal_Guide
         $page('prefs','My settings', [
             'Account and preferences'=>'SETTINGS HELP','Display and prompts'=>'@display',
             'Reading and scans'=>'@reading','File transfers'=>'@transfer','Profile help'=>'GUIDE PROFILE',
+            'Mail notifications'=>'SETTINGS NOTIFY',
         ]);
         $page('display','Display and prompts', [
             'Prompt only'=>'SETTINGS MENUS text','Automatic menus'=>'SETTINGS MENUS menu',
@@ -111,7 +113,7 @@ final class CM_FIDO_Terminal_Guide
         ]);
         $page('transfer','File transfers',['ZMODEM'=>'SETTINGS PROTOCOL zmodem','YMODEM'=>'SETTINGS PROTOCOL ymodem']);
         $page('help','Help and commands', [
-            'Getting around'=>'GUIDE HELP|approved','Node commands'=>'?',
+            'Getting around'=>'GUIDE HELP|approved','First-login tour'=>'GUIDE TOUR|approved','Node commands'=>'?',
             'Packet mail commands'=>'packet:?|approved','FidoNet commands'=>'fido:?|approved',
             'Station information'=>'INFO','Text prompts this call'=>'MENU OFF|approved',
             'Online help topics'=>'HELP TOPICS','Personal mail guide'=>'HELP mailbox',
