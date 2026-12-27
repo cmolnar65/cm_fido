@@ -599,6 +599,10 @@ function verifyBulletinToss(callable $log): void
             $wpdb->delete('bids', ['bid_key' => $bid]);
             $sendToReceiver($block, $mode);
             expect(end($replies) === "FS +\r", "{$mode} proposal is accepted in the matching reverse mode");
+            $secondPeer = 'K2BBB-8';
+            $receiver->beginFbbConversation($secondPeer);
+            $receiver->handleInformation($secondPeer, $block, sprintf('20261207190000-%016x', ++$queue), $mode);
+            expect(end($replies) === "FS =\r", "{$mode} defers a second direction during the first transfer");
             $header = "Wire fixture\0" . "000000\0";
             $wire = "\x01" . chr(strlen($header)) . $header;
             foreach (str_split($payload, 250) as $chunk) {
@@ -622,6 +626,11 @@ function verifyBulletinToss(callable $log): void
             expect(end($replies) === "FS -\r" && $wpdb->bidInsertAttempts === $before
                 && $wpdb->rows['bulletins'] === $storedRows && CM_FIDO_Packet_Bulletins::$relays === $relayRows,
                 "{$mode} rejects a stored BID without INSERT or duplicate storage/relay");
+            $receiver->handleInformation($secondPeer, $block, sprintf('20261207190000-%016x', ++$queue), $mode);
+            expect(end($replies) === "FS -\r" && $wpdb->bidInsertAttempts === $before
+                && $wpdb->rows['bulletins'] === $storedRows && CM_FIDO_Packet_Bulletins::$relays === $relayRows,
+                "{$mode} rejects the same BID from another peer without storage or another relay");
+            $receiver->handleInformation($secondPeer, "FQ\r", sprintf('20261207190000-%016x', ++$queue), $mode);
             $duplicateEvent = end($wpdb->rows['events']);
             expect(($duplicateEvent['event_type'] ?? '') === 'duplicate_rejected'
                 && ($duplicateEvent['bid_key'] ?? '') === $bid, "{$mode} records the verified duplicate");

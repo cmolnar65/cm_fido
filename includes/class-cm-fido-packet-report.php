@@ -15,6 +15,8 @@ final class CM_FIDO_Packet_Report
 
         echo '<div class="wrap"><h1>' . esc_html__('Packet Report', 'anything-goes-bbs') . '</h1>';
         self::render_port_status();
+        require_once __DIR__ . '/class-cm-fido-fbb-activity.php';
+        CM_FIDO_FBB_Activity::render();
         if (!CM_FIDO_Report_History::render_navigation('packet', 'cm-fido-packet-report')) {
             CM_FIDO_Housekeeping::render_panel();
             $day = current_datetime()->setTime(0, 0);

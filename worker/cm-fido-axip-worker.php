@@ -1195,7 +1195,9 @@ function cm_fido_axip_run(array $options): int
             },
             static function (string $id) use ($spool, &$spool_usage, $options): bool {
                 return cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool']);
-            }, $log_link_event);
+            }, $log_link_event, static function (string $peer) use (&$fbb_forwarder): void {
+                $fbb_forwarder->completeReverse($peer);
+            });
         register_shutdown_function([$fbb_service, 'shutdown']);
     }
     $fbb_receiver = $fbb_service ?? new CM_FIDO_AX25_FBB_Receiver((string) $config['nodecall'], $spool, $send_fbb_text, $log_link_event, '', null, true, bin2hex(random_bytes(16)), true);

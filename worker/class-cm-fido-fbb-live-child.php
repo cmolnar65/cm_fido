@@ -2,6 +2,7 @@
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') exit;
 
+require_once __DIR__ . '/class-cm-fido-fbb-event.php';
 require_once __DIR__ . '/class-cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/class-cm-fido-fbb-child-frame-handler.php';
 
@@ -72,7 +73,7 @@ final class CM_FIDO_FBB_Live_Child
         $log = function (array $event): void {
             $name = $event['event'] ?? '';
             if (is_string($name) && preg_match('/\A[a-z0-9_]{1,80}\z/D', $name)) {
-                $this->emit('receiver_log', $name);
+                $this->emit('receiver_log', CM_FIDO_FBB_Event::encode($event));
             }
         };
         $receiver = new CM_FIDO_AX25_FBB_Receiver($local, $spool,

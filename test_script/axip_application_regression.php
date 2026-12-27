@@ -24,11 +24,11 @@ global $wpdb;
 $table = CM_FIDO_Packet_Bulletins::outgoing_table();
 $now = gmdate('Y-m-d H:i:s');
 $peers = [fbb_test_peer(15),fbb_test_peer(8)];
-$ids = $writes = $clean = $turns = [];
+$appEvents = $ids = $writes = $clean = $turns = [];
 $sender = new CM_FIDO_AX25_FBB_Forwarder('K0BBS',static function ($peer,$bytes) use (&$writes) {
     $writes[$peer][]=$bytes;
     return true;
-},static function () {},static function ($peer) use (&$turns) { $turns[]=$peer; },
+},static function ($event) use (&$appEvents) { $appEvents[]=$event; },static function ($peer) use (&$turns) { $turns[]=$peer; },
     journal:true,environment:[$wpRoot,'localhost'],retireFrame:static function ($id) use (&$clean) { $clean[]=$id; });
 $property = new ReflectionProperty($sender,'sessions');
 if (PHP_VERSION_ID<80100) $property->setAccessible(true);
@@ -75,6 +75,10 @@ try {
     app_wait($tick,static fn()=>!$sender->applicationActive($slow));
     app_check(end($writes[$slow])==="FQ\r" && count($clean)===5,'parent finishes direct outbound turn');
     foreach ($ids as $id) app_check($wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE id=%d',$table,$id))==='sent','child committed matching delivery');
+    $confirmed = array_values(array_filter($appEvents, static fn($e)=>$e['event']==='packet_fbb_outbound_message_finished'));
+    app_check(count($confirmed)===2 && $confirmed[0]['result']==='forwarded'
+        && $confirmed[0]['bid']===$states[$fast]['message']->bid_key && $confirmed[0]['message_type']==='P'
+        && $confirmed[0]['transport']==='ax25', 'only committed deliveries report typed BID and transport');
     $terminal = new CM_FIDO_AXIP_Terminal([$wpRoot,'localhost'],['node'=>'K0BBS','bbs'=>'K0BBS','version'=>CM_FIDO_VERSION,
         'welcome'=>'test','info'=>'','port_id'=>'','port1_id'=>'','mheard'=>false,'port2_mheard'=>false,'status_path'=>'',
         'close_on_disconnect'=>false],'127.0.0.1','',$fast);

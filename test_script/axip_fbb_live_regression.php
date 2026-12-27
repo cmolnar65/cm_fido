@@ -66,7 +66,8 @@ $send = static function (string $peer, string $bytes, bool $netrom = false) use 
     if ($peer === $uncertain) throw new RuntimeException('Unknown local send result');
     return $netrom ? $forwarder->queueNetromText($peer, $bytes) : $links->sendApplication($peer, $bytes);
 };
-$service = new CM_FIDO_AXIP_FBB_Service($wpRoot, 'localhost', $spool, $node, $send, $finish, $log);
+$service = new CM_FIDO_AXIP_FBB_Service($wpRoot, 'localhost', $spool, $node, $send, $finish, $log,
+    static function ($peer) use (&$forwarder) { $forwarder->completeReverse($peer); });
 $forwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $send, $log,
     [$service, 'beginFbbConversation'], [$service, 'onLinkConnected']);
 $handled = [];
@@ -97,6 +98,10 @@ try {
     live_check(end($sent[$reverse]) === "FQ\r" && count($sent[$reverse]) === 3
         && (live_record($reverse, 'claim', $turn)['resolution'] ?? '') === 'checkpoint_committed',
         'reverse peer completes independently without a second greeting');
+    $forwarder->onLinkDisconnected($reverse, 'link_disconnected');
+    live_check(in_array('packet_fbb_reverse_completed', array_column($events,'event'), true)
+        && !in_array('packet_fbb_outbound_session_failed', array_column($events,'event'), true),
+        'checkpointed FF turn followed by disconnect is complete');
     $paused = false;
     live_wait($service, static fn() => (live_record($direct, 'claim', $id)['state'] ?? '') === 'resolved', 'direct completion');
     live_check(count($sent[$direct]) === 1 && str_contains($sent[$direct][0], '[BPQ-')

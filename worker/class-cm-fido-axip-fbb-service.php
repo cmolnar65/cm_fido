@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+require_once __DIR__ . '/class-cm-fido-fbb-event.php';
 require_once __DIR__ . '/class-cm-fido-fbb-receiver-coordinator.php';
 
 /** One bounded receiver pool for Port 1. Only this parent touches links and spool files. */
@@ -26,7 +27,7 @@ final class CM_FIDO_AXIP_FBB_Service
     }
 
     public function __construct(string $root, string $server, string $spool, private string $local,
-        private Closure $send, private Closure $finish, private Closure $log)
+        private Closure $send, private Closure $finish, private Closure $log, private ?Closure $reverseComplete = null)
     {
         $this->supervisor = new CM_FIDO_FBB_Child_Supervisor(function ($peer, $token) use ($root, $server, $spool) {
             $entry = $this->peers[$peer];
@@ -56,8 +57,9 @@ final class CM_FIDO_AXIP_FBB_Service
     private function control(string $peer, string $type, string $payload): void
     {
         $entry = &$this->peers[$peer];
-        if ($type === 'receiver_log' && preg_match('/\Apacket_[a-z0-9_]{1,73}\z/D', $payload)) {
-            ($this->log)(['event'=>$payload, 'peer'=>$peer]);
+        if ($type === 'receiver_log') {
+            ($this->log)(['peer'=>$peer, 'role'=>$entry['role'], 'transport'=>$entry['netrom'] ? 'netrom' : 'ax25']
+                + CM_FIDO_FBB_Event::decode($payload));
             return;
         }
         if ($entry['current'] === null) throw new RuntimeException('Unexpected receiver control.');
@@ -73,6 +75,11 @@ final class CM_FIDO_AXIP_FBB_Service
         $entry['current'] = null;
         $entry['phase'] = $m[2];
         $entry['last'] = hrtime(true) / 1e9;
+        // Only a completed child checkpoint and accepted responses end the reverse turn.
+        if ($m[2] === 'complete' && $entry['role'] === 'reverse' && !$entry['stopping']
+            && !$entry['queue'] && $this->reverseComplete) {
+            ($this->reverseComplete)($peer);
+        }
         if ($m[2] === 'complete' && $entry['complete'] !== null) ($entry['complete'])();
     }
 

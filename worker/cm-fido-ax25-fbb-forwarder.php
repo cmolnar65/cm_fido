@@ -8,6 +8,7 @@ if (!defined('ABSPATH')) {
     }
 }
 
+require_once __DIR__ . '/class-cm-fido-fbb-event.php';
 require_once __DIR__ . '/class-cm-fido-fbb-calling-station.php';
 
 require_once __DIR__ . '/class-cm-fido-fbb-encoder.php';
@@ -26,6 +27,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private $log;
     private $prepareIncoming;
     private $abandonIncoming;
+    private array $routeWarnings = [];
+
     private array $pollDeferrals = [];
     /** Direct polls retain ownership while an idle link is being recycled. */
     private array $pollHandoffs = [];
@@ -52,6 +55,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $this->encoder = new CM_FIDO_FBB_Encoder();
         $saved = $this->environment && $this->transport === 'pickup' ? [] : get_option($this->runtimeOption(), []);
         $this->lastAttempt = is_array($saved) ? $saved : [];
+    }
+
+    private function warnRoute(string $partner, string $reason): void
+    {
+        if ($this->transport !== 'ax25' || ($this->routeWarnings[$partner] ?? '') === $reason) return;
+        $this->routeWarnings[$partner] = $reason;
+        ($this->log)(['event'=>'packet_fbb_configuration_warning','peer'=>$partner,'reason'=>$reason]);
     }
 
     private function runtimeOption(): string
@@ -296,9 +306,22 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             $script = self::connectSteps((string) ($route['connect_script'] ?? ''));
             if ($script === null) {
+                $this->warnRoute($routePeer, 'invalid_connect_script');
                 continue;
             }
             $peer = $this->routeTransportPeer($route, $peerCalls, $script);
+            if ($this->transport === 'ax25' && $script['port'] <= 1) {
+                if ($script['peer'] === '' && $peer !== $routePeer) {
+                    $baseCounts ??= array_count_values(array_map(static fn($call)=>explode('-', $call)[0], $peerCalls));
+                }
+                if ($peer === '') $this->warnRoute($routePeer, 'no_available_map');
+                elseif ($script['peer'] === '' && $peer !== $routePeer && ($baseCounts[explode('-', $routePeer)[0]] ?? 0) > 1) {
+                    $this->warnRoute($routePeer, 'ambiguous_map_ssid');
+                }
+                elseif (!$script['mbl'] && (empty($route['allow_binary']) || (empty($route['use_b1']) && empty($route['use_b2'])))) {
+                    $this->warnRoute($routePeer, 'no_binary_mode_enabled');
+                } else unset($this->routeWarnings[$routePeer]);
+            }
             $route['script_types'] = $script['types'];
             // A different partner sharing this MAP must not steal a handoff.
             if (isset($this->pollHandoffs[$peer]) && $this->pollHandoffs[$peer] !== $routePeer) {
@@ -327,7 +350,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 continue;
             }
             if (isset($draining[$peer])) continue;
-            $lookForMail = $forwardDue || !empty($route['send_new_without_poll']);
+            // Combine near-due automatic work on the same route. Never postpone queued mail.
+            $merge = $this->transport === 'ax25' && !$manual && !$beaconPoll ? 10 : 0;
+            $forwardSoon = $merge && $now + $merge >= ($last['forward'] ?? 0) + $interval;
+            $reverseSoon = $merge && (!empty($route['request_reverse']) || str_contains($script['types'], 'R'))
+                && $now + $merge >= ($last['reverse'] ?? 0) + $reverseInterval;
+            $lookForMail = ($reverseDue && $forwardSoon) || $forwardDue || !empty($route['send_new_without_poll']);
             if ($batchQueueLookup && $lookForMail && !$forwardDue && !$reverseDue) {
                 if (!$queueBatchChecked) {
                     $queuedPartners = $queueSnapshot ?? $this->queuedImmediatePartners($routes);
@@ -385,6 +413,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 'sent_payload' => false,
                 'remote_sid' => '',
             ];
+            if (($forwardSoon && !$forwardDue) || ($reverseSoon && !$reverseDue)) {
+                $forwardDue = $forwardDue || $forwardSoon;
+                $reverseDue = $reverseDue || $reverseSoon;
+                $this->sessions[$peer]['reverse_due'] = $reverseDue;
+                $this->sessions[$peer]['merged'] = true;
+            }
             $this->releasePollHandoff($peer, 'session_started');
             if (!$links->isConnected($peer) && !$links->connectPeer($peer, $sendFrame, $this->log, empty($route['netrom_mailbox']))) {
                 if (is_object($message)) {
@@ -405,9 +439,20 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $this->lastAttempt[$peer] = $last;
                 if (!$this->environment || $this->transport==='kiss') update_option($this->runtimeOption(), $this->lastAttempt, false);
             }
-            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'transport' => empty($route['netrom_mailbox']) ? $this->transport : 'netrom', 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue, 'manual_poll' => $manual, 'mail_for_poll' => $beaconPoll && $reverseDue]);
+            ($this->log)(['event' => 'packet_fbb_outbound_session_started', 'peer' => $peer, 'transport' => empty($route['netrom_mailbox']) ? $this->transport : 'netrom', 'coalesced'=>!empty($this->sessions[$peer]['merged']), 'message_queued' => (bool) $message, 'forward_poll' => $forwardDue, 'reverse_poll' => $reverseDue, 'manual_poll' => $manual, 'mail_for_poll' => $beaconPoll && $reverseDue]);
         }
         foreach ($this->sessions as $peer => $session) {
+            if (isset($session['bbs_deadline']) && microtime(true) >= $session['bbs_deadline']) {
+                // A split SID gets one additional window, never an indefinite wait.
+                if (empty($session['sid_grace']) && preg_match('/^\s*\[[A-Za-z0-9.+_$-]{0,114}\]?$/D', $session['buffer'])) {
+                    $this->sessions[$peer]['sid_grace'] = true;
+                    $this->sessions[$peer]['bbs_deadline'] = microtime(true) + 1.5;
+                    continue;
+                }
+                unset($this->sessions[$peer]['bbs_deadline']);
+                $this->runConnectScript($peer);
+                continue;
+            }
             if ($session['phase'] === 'script_delay' && microtime(true) >= $session['script_resume']) {
                 $this->runConnectScript($peer);
                 continue;
@@ -456,7 +501,16 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return;
         }
         if (!$this->usesNetrom($peer)) {
-            $this->runConnectScript($peer);
+            $commands = $this->sessions[$peer]['script']['commands'];
+            // A standard single BBS step may actually point directly at a mailbox.
+            // Never reorder SKIPPROMPT, EXPECT, login or multi-hop commands.
+            if ($this->environment && $this->transport === 'ax25' && count($commands) === 1
+                && $commands[0][0] === 'send' && strcasecmp($commands[0][1], 'BBS') === 0) {
+                $this->sessions[$peer]['phase'] = 'waiting_prompt';
+                $this->sessions[$peer]['bbs_deadline'] = microtime(true) + 1.5;
+            } else {
+                $this->runConnectScript($peer);
+            }
         }
         if (isset($this->sessions[$peer])) {
             $this->sessions[$peer]['started_at'] = microtime(true);
@@ -483,7 +537,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $this->fail($peer, 'connect_script_send_failed');
                 return;
             }
+            $state['script_sent'] = true;
             if (strcasecmp($value, 'BBS') === 0) {
+                $state['bbs_sent'] = true;
                 ($this->log)(['event' => 'packet_fbb_outbound_bbs_requested', 'peer' => $peer, 'reason' => 'configured_connect_script']);
             }
             if ($kind !== 'send_now' && ($state['script']['commands'][0][0] ?? '') !== 'expect'
@@ -694,6 +750,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 if ($delimiter === "\r" && isset($state['buffer'][0]) && $state['buffer'][0] === "\n") {
                     $state['buffer'] = substr($state['buffer'], 1);
                 }
+            } elseif (isset($state['bbs_deadline']) && str_ends_with(rtrim($state['buffer']), '>')) {
+                $line = trim($state['buffer']);
+                $state['buffer'] = '';
             } elseif ($state['phase'] === 'script_prompt' && !empty($state['script_expect'])
                 && stripos($state['buffer'], $state['script_expect']) !== false) {
                 $line = trim($state['buffer']);
@@ -709,6 +768,44 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             if ($line === '') {
                 continue;
+            }
+            if ($this->transport === 'ax25' && in_array($state['phase'], ['waiting_prompt','waiting_idmsg','script_prompt','script_delay'], true)) {
+                $failure = match (true) {
+                    (bool)preg_match('/^(?:\*+\s*)?(?:(?:BBS|MAILBOX|SYSTEM|NODE)\s+)?BUSY(?:[.! ]|$)/i', $line) => 'remote_busy',
+                    (bool)preg_match('/^(?:\*+\s*)?(?:(?:BBS|MAILBOX|APPLICATION) (?:IS )?(?:UNAVAILABLE|NOT AVAILABLE|CLOSED|OFFLINE)|NO SUCH APPLICATION)\b/i', $line) => 'remote_mailbox_unavailable',
+                    (bool)preg_match('/^(?:\*+\s*)?(?:INVALID COMMAND|UNKNOWN COMMAND|ACCESS DENIED|COMMAND REJECTED)\b/i', $line) => 'remote_command_rejected',
+                    default => null,
+                };
+                if ($failure && empty($state['script_expect'])) {
+                    $this->fail($peer, $failure);
+                    return true;
+                }
+                // Only an unsolicited SID is evidence. A node prompt alone proves nothing.
+                if (empty($state['script_sent']) && empty($state['bbs_sent']) && empty($state['rf_bbs_requested'])
+                    && preg_match('/^\[([A-Z0-9][A-Z0-9.+_-]{0,48}-[A-Z0-9.+_-]{1,32}-([A-Z0-9]{1,32})\$?)\]$/iD', $line, $sid)
+                    && (str_contains(strtoupper($sid[2]), 'F') || str_ends_with($sid[1], '$'))) {
+                    $flags = strtoupper($sid[2]);
+                    $state['direct_mode'] = preg_match('/B(?:12|2)/', $flags) ? 'B2' : (str_contains($flags, 'B1') ? 'B1' : 'Normal');
+                    if (isset($state['bbs_deadline']) || ($state['phase'] === 'waiting_idmsg')
+                        || (in_array($state['phase'], ['script_delay','script_prompt'], true)
+                            && empty($state['script_expect']) && $state['script']['commands'] === [['send','BBS']])) {
+                        unset($state['bbs_deadline']);
+                        $state['script']['commands'] = [];
+                        $state['phase'] = 'waiting_prompt';
+                    }
+                    if ($state['phase'] === 'waiting_prompt') {
+                        $state['remote_sid'] = $sid[1];
+                        continue;
+                    }
+                }
+                if (isset($state['direct_mode']) && empty($state['script_sent']) && empty($state['bbs_sent'])
+                    && $state['phase'] === 'waiting_prompt' && str_ends_with($line, '>')) {
+                    ($this->log)(['event'=>'packet_fbb_direct_mailbox','peer'=>$peer,
+                        'advertised_mode'=>$state['direct_mode'],'bbs_sent'=>false,
+                        'transport'=>$this->usesNetrom($peer) ? 'netrom' : $this->transport]);
+                    unset($state['direct_mode']);
+                }
+                if (isset($state['bbs_deadline']) && (str_ends_with($line, '>') || str_starts_with($line, '['))) continue;
             }
             if ($state['phase'] === 'script_prompt') {
                 if (preg_match('/\b(?:BUSY|DISCONNECTED|FAILED TO CONNECT|NO CONNECTION TO|INVALID COMMAND)\b/i', $line)) {
@@ -757,7 +854,17 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 continue;
             }
             if ($state['phase'] === 'waiting_idmsg') {
-                ($this->sendText)($peer, "BBS\r");
+                if ($this->environment && $this->transport === 'ax25' && $state['script']['commands'] === [['send','BBS']]) {
+                    // NET/ROM may deliver a node banner and unsolicited SID in one block.
+                    $state['phase'] = 'waiting_prompt';
+                    $state['bbs_deadline'] = microtime(true) + 1.5;
+                    continue;
+                }
+                if (!(($this->sendText)($peer, "BBS\r"))) {
+                    $this->fail($peer, 'bbs_command_send_failed');
+                    return true;
+                }
+                $state['bbs_sent'] = true;
                 $state['phase'] = 'waiting_prompt';
                 continue;
             }
@@ -772,6 +879,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                         $this->fail($peer, 'bbs_command_send_failed');
                         return true;
                     }
+                    if (!empty($state['reverse_only']) && empty($state['script']['commands'])) $state['bbs_sent'] = true;
                     $state['rf_bbs_requested'] = true;
                     continue;
                 }
@@ -889,6 +997,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $handled = true;
         unset($state);
         return $handled;
+    }
+
+    public function completeReverse(string $peer): void
+    {
+        if (($this->sessions[$peer]['phase'] ?? '') !== 'reverse_receive') return;
+        unset($this->queuedRetry[$peer], $this->connectionRetry[$peer]);
+        $this->sessions[$peer]['phase'] = 'finished';
+        ($this->log)(['event'=>'packet_fbb_reverse_completed','peer'=>$peer,'reason'=>'receiver_complete']);
     }
 
     public function onLinkDisconnected(string $peer, string $reason): void
@@ -1050,6 +1166,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $state = &$this->sessions[$peer];
                 if ($result !== null) {
                     foreach ($result['events'] as $event) {
+                        $event['peer'] = $peer;
+                        $event['transport'] = $this->usesNetrom($peer) ? 'netrom' : $this->transport;
                         ($this->log)($event);
                         if (in_array($event['event'],['packet_fbb_outbound_message_accepted','packet_fbb_outbound_duplicate_skipped'],true)) {
                             unset($this->queuedRetry[$peer]);
@@ -1101,7 +1219,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $app->submit(['op'=>'drain']);
                 }
             } catch (Throwable $error) {
-                $this->fail($peer,'application_failed');
+                $diagnostic = match ($error->getMessage()) {
+                    'AX/IP application deadline.' => 'child_deadline',
+                    'Application exited.' => 'child_exit',
+                    'Application pipe closed.' => 'pipe_closed',
+                    'Outbound application failed.' => 'child_reported_failure',
+                    'Invalid reverse handoff.', 'No receiver for remaining input.' => 'reverse_handoff',
+                    default => 'application_error',
+                };
+                $this->fail($peer,'application_failed',['diagnostic'=>$diagnostic]);
             } finally {
                 unset($state);
             }
@@ -1816,14 +1942,21 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return (int) $wpdb->update(CM_FIDO_Packet_Bulletins::bulletin_deliveries_table(), $changes, $where);
     }
 
+    private function deliveryFields(object $row): array
+    {
+        return ['transport'=>$this->transport, 'partner'=>(string)($row->delivery_peer ?? $row->route_peer ?? '')]
+            + CM_FIDO_FBB_Event::metadata(['bid'=>$row->bid_key ?? '', 'message_type'=>$row->message_type ?? '',
+                'area'=>$row->area_tag ?? '']);
+    }
+
     private function markRemoteDuplicate(string $peer, object $row): void
     {
         if (isset($row->attempt)) {
             if ($row->attempt->finish('sent','remote_duplicate')) {
                 unset($this->queuedRetry[$peer]);
-                ($this->log)(['event'=>'packet_fbb_outbound_duplicate_skipped','peer'=>$peer,'bid'=>$row->bid_key]);
+                ($this->log)(['event'=>'packet_fbb_outbound_duplicate_skipped','peer'=>$peer] + $this->deliveryFields($row));
             }
-            else ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer]);
+            else ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer,'reason'=>'duplicate_update_failed'] + $this->deliveryFields($row));
             return;
         }
         global $wpdb;
@@ -1839,7 +1972,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             ]);
         }
         unset($this->queuedRetry[$peer]);
-        ($this->log)(['event' => 'packet_fbb_outbound_duplicate_skipped', 'peer' => $peer, 'bid' => (string) $row->bid_key]);
+        ($this->log)(['event' => 'packet_fbb_outbound_duplicate_skipped', 'peer' => $peer] + $this->deliveryFields($row));
     }
 
     private function reserveOffer(string $peer, object $row): bool
@@ -1882,11 +2015,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (isset($row->attempt)) {
             if ($row->attempt->finish('sent',$detail)) {
                 unset($this->queuedRetry[$peer]);
-                if ($this->transport === 'kiss') {
-                    ($this->log)(['event'=>'packet_fbb_outbound_message_finished','peer'=>$peer,'result'=>$detail]);
-                }
+                ($this->log)(['event'=>'packet_fbb_outbound_message_finished','peer'=>$peer,'result'=>$detail]
+                    + $this->deliveryFields($row));
             } else {
-                ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer]);
+                ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer,'reason'=>'delivery_update_failed'] + $this->deliveryFields($row));
             }
             return;
         }
@@ -1906,7 +2038,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if ($updated === 1 && $detail === 'forwarded') {
             unset($this->queuedRetry[$peer]);
         }
-        ($this->log)(['event' => 'packet_fbb_outbound_message_finished', 'peer' => $peer, 'result' => $detail]);
+        if ($updated === 1) {
+            ($this->log)(['event'=>'packet_fbb_outbound_message_finished','peer'=>$peer,'result'=>$detail]
+                + $this->deliveryFields($row));
+        } else {
+            ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer,'reason'=>'delivery_update_failed']);
+        }
     }
 
     private function deferMessage(object $row, string $reason): void
@@ -1965,7 +2102,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         if (isset($state['application'])) {
             $state['application']->close();
-            ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer,'reason'=>$reason]);
+            ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer,'reason'=>$reason,
+                'phase'=>'application','diagnostic'=>$details['diagnostic'] ?? $reason,'mode'=>$state['mode'] ?? '', 'last_payload_sent'=>!empty($state['sent_payload']),
+                'await_link'=>!empty($state['await_link']), 'transport'=>$this->usesNetrom($peer) ? 'netrom' : $this->transport]
+                + CM_FIDO_FBB_Event::metadata(['bid'=>$state['message']->bid_key ?? '']));
         }
         if ($this->journal) {
             $attempt = $state['message']->attempt ?? null;
@@ -1997,7 +2137,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         ($this->log)(['event' => 'packet_fbb_outbound_session_failed', 'peer' => $peer, 'reason' => $reason,
             'phase' => $state['phase'] ?? 'unknown', 'port' => $this->transportPort,
             'transport' => !empty($state['partner']['netrom_mailbox']) ? 'netrom' : $this->transport,
-            'remote_sid_received' => !empty($state['remote_sid']), 'payload_sent' => !empty($state['sent_payload'])] + $details);
+            'bbs_sent'=>!empty($state['bbs_sent']), 'remote_sid_received' => !empty($state['remote_sid']), 'payload_sent' => !empty($state['sent_payload'])] + $details);
     }
 
     private function withinTimes(string $windows, int $timestamp): bool

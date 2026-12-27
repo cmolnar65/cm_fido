@@ -1035,7 +1035,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             if ($wpdb->query('COMMIT') === false) {
                 throw new RuntimeException('Could not commit FBB storage transaction.');
             }
-            ($this->log)(['event' => 'packet_fbb_inbound_message_committed', 'peer' => $peerCall]);
+            ($this->log)(['event' => 'packet_fbb_inbound_message_committed', 'peer' => $peerCall, 'bid'=>$bidKey, 'message_type'=>$type]);
             if ($wpCounts !== null) {
                 ($this->log)(['event' => 'packet_white_pages_processed', 'peer' => $peerCall, 'bid' => $bidKey] + $wpCounts);
             }
@@ -1363,7 +1363,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             if ($adjustedColumns !== []) {
                 ($this->log)(['event' => 'packet_fbb_bulletin_display_text_adjusted', 'peer' => $peerCall, 'bid' => $bidKey, 'columns' => $adjustedColumns]);
             }
-            ($this->log)(['event' => 'packet_fbb_bulletin_tossed', 'peer' => $peerCall, 'bid' => $bidKey, 'area' => $areaTag, 'message_number' => $messageNumber]);
+            ($this->log)(['event' => 'packet_fbb_bulletin_tossed', 'message_type'=>'B', 'peer' => $peerCall, 'bid' => $bidKey, 'area' => $areaTag, 'message_number' => $messageNumber]);
             return true;
         } catch (Throwable $error) {
             $databaseError = (string) $wpdb->last_error;
