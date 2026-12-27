@@ -35,6 +35,8 @@ final class CM_FIDO_JS8Net_Port implements CM_FIDO_JS8_RF_Backend
     private ?string $stationCall = null;
     private bool $rigOnline = false;
     private ?string $lastDecode = null;
+    /** Live normalized frames since this worker instance started. */
+    private int $receivedFrames = 0;
     private string $generation;
     private int $sequence = 0;
     private array $events = [];
@@ -251,6 +253,7 @@ final class CM_FIDO_JS8Net_Port implements CM_FIDO_JS8_RF_Backend
                 'offset'=>$p['OFFSET'],'speed'=>$p['SPEED'],'snr'=>$p['SNR']??null], true);
             // Only live slots can affect receive protection or passive observations.
             if (!isset($p['UTC'])) { return; }
+            ++$this->receivedFrames;
             if (($p['BITS'] & 1) && !($p['BITS'] & 4)
                 && preg_match('~\A([A-Z0-9/]+):? +([A-Z0-9/@]+)(?: +|$)~D', $text,$m)
                 && CM_FIDO_JS8_Received::hearingCall($m[1])) {
@@ -329,6 +332,7 @@ final class CM_FIDO_JS8Net_Port implements CM_FIDO_JS8_RF_Backend
             'station_call' => $this->stationCall, 'station_grid' => $this->grid, 'rig_online' => $this->rigOnline,
             'dial'=>$this->dialTime >= time()-45 ? $this->dial : null,'dial_time'=>$this->dialTime,'ptt'=>$this->dialTime >= time()-45 ? $this->ptt : null,'last_error'=>$this->connectError ?: $this->lastError,
             'rx_protection'=>$this->rxProtection->status(time()),'rx_buffers'=>$this->receiver->count(time()),
+            'received_frames'=>$this->receivedFrames,
             'beacon_types'=>[], 'groups'=>null, 'groups_time'=>0, 'last_decode' => $this->lastDecode, 'radio_archive' => $this->archive->status(),
         ];
     }

@@ -2318,7 +2318,12 @@ final class CM_FIDO_Messages
                                 </a></th>
                                 <td><?php echo esc_html(!empty($port['listen_only']) ? __('Listen only', 'anything-goes-bbs') : __('Receive and transmit', 'anything-goes-bbs')); ?></td>
                                 <td><?php echo esc_html(CM_FIDO_KISS_Port_Status::stateLabel($port, $running)); ?></td>
-                                <td><?php echo esc_html((string) ($running['received_frames'] ?? '—')); ?></td>
+                                <td><?php
+                                    $js8 = in_array($port['driver'] ?? '', ['js8', 'js8modem', 'js8net'], true);
+                                    $received = $js8 && (($running['connection_state'] ?? '') !== 'connected'
+                                        || empty($running['endpoint_enabled'])) ? '—' : ($running['received_frames'] ?? '—');
+                                    echo esc_html((string) $received);
+                                ?></td>
                                 <td><?php echo esc_html($running === [] ? '—' : (string) count($running['links'] ?? [])); ?></td>
                             </tr>
                         <?php endforeach; ?>

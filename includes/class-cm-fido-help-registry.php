@@ -141,6 +141,7 @@ final class CM_FIDO_Help_Registry
                     __('BBS AUTO and Respond to @ALLCALL default on. Set them per port to comply with local rules. Keep native automatic replies separate to avoid two responders. The per-requester cooldown defaults to 30 minutes on each port.', 'anything-goes-bbs'),
                     __('Receiving @ALLCALL does not guarantee a reply. QUERY CALL needs a target and a matching heard station. QUERY MSGS requires eligible mail. Incomplete reception alone does not establish a complete query.', 'anything-goes-bbs'),
                     __('For JS8Modem compare Worker Status with the console. Check sample age, last poll, connection attempts, failure streak and cleanup errors. Treat stale or missing PTT as unknown. Check the modem and Hamlib before retrying.', 'anything-goes-bbs'),
+                    __('Packet Station Radio Ports shows received JS8 frame observations for each connected port. The count starts at zero and resets when the worker restarts. A dash means no current matching worker status; it does not mean zero. Frames do not confirm mail delivery.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
                     'GUIDE JS8' => __('Choose the actual port, regardless of its number.', 'anything-goes-bbs'),

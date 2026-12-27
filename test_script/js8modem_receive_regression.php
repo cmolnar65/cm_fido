@@ -149,6 +149,10 @@ $buffer=fixture_payload($now,'HEARING?',3,'');
 $buffer['frame_count']=2;
 $progress=fixture_events($api,'RX.BUFFER',$buffer,$now);
 (new ReflectionMethod($worker,'modemEvent'))->invoke($worker,$progress[0],$now);
+fixture_check($worker->status()['received_frames']===0, 'buffer progress does not count as a received frame');
+$frame=fixture_events($api,'RX.FRAME',$buffer,$now);
+foreach ($frame as $event) { (new ReflectionMethod($worker,'modemEvent'))->invoke($worker,$event,$now); }
+fixture_check($worker->status()['received_frames']===1, 'one modem frame observation counts once');
 $buffers=$worker->status()['tx_queue']['buffers'];
 fixture_check(count($buffers)===1 && ($buffers[0][4] ?? null)===2 && ($buffers[0][5] ?? '')==='frames observed', 'modem buffer progress is reported in frames');
 $incomplete=$buffer; $incomplete['reason']='missing_slot'; $incomplete['structurally_complete']=false;

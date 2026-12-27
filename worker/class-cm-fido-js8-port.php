@@ -53,6 +53,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
     /** Recent modem assembly progress; these are observations, not a live inventory. */
     private array $modemBuffers = [];
     private ?string $lastDecode = null;
+    /** Physical receive observations since this worker instance started. */
+    private int $receivedFrames = 0;
     private array $checks = [];
     private array $preflightIds = [];
     private ?array $job = null;
@@ -408,6 +410,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             return;
         }
         if ($type==='JS8MODEM.OBSERVATION') {
+            if (($params['OBS_TYPE'] ?? '') === 'RX.FRAME') { ++$this->receivedFrames; }
             if (($params['OBS_TYPE'] ?? '') === 'RX.FRAME' && is_int($params['OFFSET'] ?? null)
                 && is_int($params['DIAL'] ?? null) && $params['DIAL'] === $this->dial) {
                 $this->heartbeatOffsets[] = ['offset'=>$params['OFFSET'], 'dial'=>$params['DIAL'], 'time'=>$now];
@@ -526,6 +529,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->handleRadioEvent($message, $now, $relay);
         $spot = $this->observePassive($message, $now);
         $type = $message['type'] ?? '';
+        if ($this->modem === null && $type === 'RX.ACTIVITY'
+            && is_string($message['value'] ?? null) && trim($message['value']) !== '') {
+            ++$this->receivedFrames;
+        }
         if (!in_array($type, ['RX.ACTIVITY', 'RX.DIRECTED'], true) || !is_string($message['value'] ?? null)) {
             return;
         }
@@ -3268,6 +3275,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             'rig_status'=>$this->rigStatus, 'rig_time'=>$this->rigTime,
             'last_error'=>$this->connectError ?: $this->modemError,
             'last_decode' => $this->lastDecode, 'dial' => $this->dial, 'dial_time' => $this->dialTime,
+            'received_frames' => $this->receivedFrames,
             'tx_queue' => $this->queueStatus(time()),
             'radio_archive' => $this->archive->status(), 'offset' => $this->offset,
             'groups' => $this->subscriptions, 'groups_time' => $this->groupsTime,

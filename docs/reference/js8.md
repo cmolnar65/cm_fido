@@ -7,6 +7,8 @@
 3. From the terminal enter `JS8 CONSOLE 7` using the actual port. As sysop, use `RIG STATUS` for a fresh request and `TXQUEUE` for outstanding work. **Ports & Radio → JS8 diagnostics** shows the worker snapshot.
 4. On JS8Modem with `RIG.GET_HEALTH` support, compare sample age, connection duration, successes and attempts, PTT, failure streak, cleanup errors and transient reads over time. An unavailable health sample is inconclusive. A reported busy transmitter should be checked at the radio before resuming transmission.
 
+**Packet Station → Radio Ports → Received** shows an in-memory count for each connected JS8 port, starting at zero when its worker starts and resetting on worker restart. JS8Call counts nonempty `RX.ACTIVITY` events, not additional `RX.DIRECTED` or `RX.SPOT` representations. JS8Modem counts `RX.FRAME` observations, not buffer or assembly updates. JS8Net counts normalized live decoded frames, not imported history or assembled messages. Counts are independent per logical port and are not message-delivery confirmations. Waiting, disabled, stale or mismatched ports show a dash.
+
 See the [console command reference](../Anything_Goes_BBS_JS8_Console_Command_Reference.docx), [response settings](../Web-Sysop-Guide.md#js8-port-settings-and-verification) and [radio archive](radio-activity-log.md).
 
 These upstream repositories are read-only references. Source links for the core JS8 projects pin the revisions reviewed. Anything Goes BBS continues to use PHP for installed plugin code.
