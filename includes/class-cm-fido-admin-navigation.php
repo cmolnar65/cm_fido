@@ -489,24 +489,9 @@ final class CM_FIDO_Admin_Navigation
 
     private static function mail(): void
     {
-        global $wpdb;
-        $queues = [
-            'Packet'=>[CM_FIDO_Packet_Bulletins::outgoing_table(),'state'],
-            'Netmail'=>[$wpdb->prefix.'cm_fido_outbox','status'],
-            'Echomail'=>[$wpdb->prefix.'cm_fido_echo_deliveries','status'],
-        ];
-        if (get_option('cm_fido_isp_version')==='2') $queues['Internet']=[CM_FIDO_ISP_Mail::table(),'state'];
-        if (get_option('cm_fido_winlink_schema')==='3') $queues['Winlink']=[$wpdb->prefix.'cm_fido_winlink_outbox','state'];
-        echo '<h2>Outgoing records by current state</h2><ul>';
-        foreach ($queues as $label=>[$table,$column]) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live queue totals without addresses or payloads.
-            $states = $wpdb->get_results($wpdb->prepare('SELECT %i AS queue_state, COUNT(*) AS total FROM %i GROUP BY %i',$column,$table,$column));
-            echo '<li><strong>'.esc_html($label).'</strong>';
-            if (!$states) echo $wpdb->last_error?' Counts unavailable.':' No outgoing records.';
-            foreach ($states as $row) echo '<span>'.esc_html($row->queue_state.' · '.$row->total).'</span>';
-            echo '</li>';
-        }
-        echo '</ul><p>'.self::link(admin_url('admin.php?page=cm-fido-packet-report#bbs-delivery-report'),'Stored personal mail');
+        require_once __DIR__.'/class-cm-fido-delivery-overview.php';
+        CM_FIDO_Delivery_Overview::render();
+        echo '<p>'.self::link(admin_url('admin.php?page=cm-fido-packet-report#bbs-delivery-report'),'Stored personal mail');
         echo '</p><p>'.self::link(self::url('reports'),'Delivery and forwarding reports').' · '
             .self::link(self::url('maintenance'),'Troubleshoot delivery').'</p>';
     }

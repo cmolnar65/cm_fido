@@ -46,22 +46,7 @@ final class CM_FIDO_Station_Health
 
     public static function queueTotals(): array
     {
-        global $wpdb;
-        $tables = [
-            [CM_FIDO_Packet_Bulletins::outgoing_table(), 'state'],
-            [$wpdb->prefix.'cm_fido_outbox', 'status'],
-        ];
-        $totals = ['pending'=>0, 'failed'=>0, 'unknown'=>false];
-        foreach ($tables as [$table, $column]) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live status without message content.
-            $rows = $wpdb->get_results($wpdb->prepare('SELECT %i AS state, COUNT(*) AS total FROM %i GROUP BY %i', $column, $table, $column));
-            if ($wpdb->last_error) { $totals['unknown'] = true; continue; }
-            foreach ($rows as $row) {
-                $state = strtolower((string)$row->state);
-                if (in_array($state, ['failed', 'error'], true)) $totals['failed'] += (int)$row->total;
-                elseif (!in_array($state, ['sent', 'delivered', 'complete', 'completed', 'cancelled'], true)) $totals['pending'] += (int)$row->total;
-            }
-        }
-        return $totals;
+        require_once __DIR__.'/class-cm-fido-delivery-overview.php';
+        return CM_FIDO_Delivery_Overview::totals(CM_FIDO_Delivery_Overview::snapshot());
     }
 }

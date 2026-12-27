@@ -8,6 +8,8 @@ The Dashboard **Station health** summary combines worker service state, enabled 
 
 Expand **Operational alerts** on the Dashboard to opt in to administrator email. Set pending queue and failed delivery thresholds and a minimum repeat interval. Alerts include enabled worker failures, unavailable radio workers, disconnected modems and stale AX/IP heartbeat. Identical alert sets are suppressed until the repeat interval passes. WordPress cron runs the digest hourly when site traffic or a host cron triggers it; it is not a real-time monitor. Alerts are off by default.
 
+Under **Mail & Forwarding → Delivery and forwarding queues**, filter current stored states by transport and state group. Packet delivery across RF and AX/IP, FBB recovery claims and intents, FTN netmail, echomail, APRS, enabled Internet and Winlink queues, and the bounded JS8 relay status index appear together. The overview shows counts and no message bodies. **Open controls** leads to the relevant transport screen for review or supported recovery actions; the overview itself never retries a delivery. FBB recovery counts require a recent worker snapshot. Unavailable counts mean the storage or status index could not be read.
+
 Compare the build above the BBS navigation with the WordPress Plugins row and the BBS page footer. The label shows the version, build type, revision and abbreviated package fingerprint. See [build identification](INSTALL.md#choose-the-build-and-verify-the-first-login) for release checks and asset caching.
 
 | I need to… | Open under Anything Goes BBS |
