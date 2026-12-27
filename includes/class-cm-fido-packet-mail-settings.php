@@ -1042,6 +1042,7 @@ final class CM_FIDO_Packet_Mail_Settings
             $value = self::bounded_integer($port_input[$key], $min, $max);
             if ($value === null) {
                 add_settings_error(self::OPTION_NAME, 'invalid_' . $key, sprintf(
+                    /* translators: 1: port setting name, 2: minimum value, 3: maximum value. */
                     __('Invalid %1$s. Enter %2$d to %3$d. The previous value was kept.', 'anything-goes-bbs'), $key, $min, $max
                 ));
             } else {

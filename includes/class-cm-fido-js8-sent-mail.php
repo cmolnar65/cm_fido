@@ -78,6 +78,7 @@ final class CM_FIDO_JS8_Sent_Mail
         if ($existing) {
             return true;
         }
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Send operational failure or recovery status to the worker journal without message content.
         error_log('JS8 sent-mail storage failed for request ' . $id);
         return false;
     }

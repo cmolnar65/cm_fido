@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
 
 require_once __DIR__ . '/class-cm-fido-fbb-event.php';
 require_once __DIR__ . '/class-cm-fido-ax25-fbb-receiver.php';
@@ -23,6 +26,7 @@ final class CM_FIDO_FBB_Live_Child
     private function read(): ?array
     {
         while (($message = $this->codec->next()) === null) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Use the supervised receiver descriptor for bounded frame delivery.
             $data = fread(STDIN, 8192);
             if ($data === false) throw new RuntimeException('FBB read failed.');
             if ($data === '' && feof(STDIN)) {
@@ -38,6 +42,7 @@ final class CM_FIDO_FBB_Live_Child
     {
         $wire = $this->codec->encode($type, $payload);
         while ($wire !== '') {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the supervised receiver descriptor for bounded frame delivery.
             $n = fwrite(STDOUT, $wire);
             if (!$n) throw new RuntimeException('FBB write failed.');
             $wire = substr($wire, $n);

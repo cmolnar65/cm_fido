@@ -63,7 +63,9 @@ final class CM_FIDO_FBB_Recovery_Admin
 
     private static function controls(): void
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         if (isset($_GET['queued'])) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
             echo '<p>' . esc_html(!empty($_GET['queued']) ? __('Requested. Refresh for the worker result.', 'anything-goes-bbs')
                 : __('Request rejected. Check sysop access, callsign, pending actions and restart policy.', 'anything-goes-bbs')) . '</p>';
         }
@@ -85,11 +87,14 @@ final class CM_FIDO_FBB_Recovery_Admin
     {
         global $pagenow;
         // Redirect former Tools bookmarks before WordPress checks the old page hook.
-        if ($pagenow === 'tools.php' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
-            && ($_GET['page'] ?? '') === 'cm-fido-fbb-recovery' && current_user_can('manage_options')) {
+        if ($pagenow === 'tools.php' && sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')) === 'GET'
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
+            && sanitize_text_field(wp_unslash($_GET['page'] ?? '')) === 'cm-fido-fbb-recovery' && current_user_can('manage_options')) {
             $args = ['page' => 'cm-fido-fbb-recovery'];
             foreach (['peer', 'bid', 'pending', 'paged', 'queued', 'resolved'] as $key) {
+                // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
                 if (isset($_GET[$key]) && is_string($_GET[$key])) {
+                    // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
                     $args[$key] = rawurlencode(sanitize_text_field(wp_unslash($_GET[$key])));
                 }
             }
@@ -97,10 +102,13 @@ final class CM_FIDO_FBB_Recovery_Admin
             exit;
         }
 
-        if ($pagenow === 'tools.php' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
-            && ($_GET['page'] ?? '') === 'cm-fido-axip-spool' && current_user_can('manage_options')) {
+        if ($pagenow === 'tools.php' && sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')) === 'GET'
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
+            && sanitize_text_field(wp_unslash($_GET['page'] ?? '')) === 'cm-fido-axip-spool' && current_user_can('manage_options')) {
             wp_safe_redirect(CM_FIDO_Packet_Bulletins::spool_url([
+                // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
                 'archived' => (int) !empty($_GET['archived']),
+                // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
                 'cm_fido_axip_page' => max(1, absint($_GET['paged'] ?? 1)),
             ]));
             exit;
@@ -114,7 +122,7 @@ final class CM_FIDO_FBB_Recovery_Admin
         if (!current_user_can('manage_options')) wp_die(esc_html__('Administrator access required.', 'anything-goes-bbs'));
         $id=sanitize_text_field(wp_unslash($_POST['frame'] ?? ''));
         $digest=sanitize_text_field(wp_unslash($_POST['digest'] ?? ''));
-        $restore=($_POST['operation'] ?? '')==='restore';
+        $restore=sanitize_key(wp_unslash($_POST['operation'] ?? ''))==='restore';
         check_admin_referer('cm_fido_spool_'.$id.$digest.(int)$restore);
         try {
             $ok=CM_FIDO_AXIP_Inventory::move(CM_FIDO_AXIP_Inventory::ROOT,$id,$digest,$restore,get_current_user_id());
@@ -130,10 +138,10 @@ final class CM_FIDO_FBB_Recovery_Admin
     {
         if (!current_user_can('manage_options')) wp_die(esc_html__('You are not authorized to resolve FBB recovery state.', 'anything-goes-bbs'));
         check_admin_referer('cm_fido_fbb_recovery_resolve');
-        $id = sanitize_text_field((string) ($_POST['record_id'] ?? ''));
+        $id = sanitize_text_field(wp_unslash($_POST['record_id'] ?? ''));
         $version = absint($_POST['record_version'] ?? 0);
         $resolution = sanitize_key((string) ($_POST['resolution'] ?? ''));
-        $note = sanitize_textarea_field((string) ($_POST['resolution_note'] ?? ''));
+        $note = sanitize_textarea_field(wp_unslash($_POST['resolution_note'] ?? ''));
         $ok = false;
         try {
             $ok = CM_FIDO_FBB_Recovery_DB::resolve($id, $version, $resolution, $note, get_current_user_id());
@@ -149,10 +157,10 @@ final class CM_FIDO_FBB_Recovery_Admin
     {
         if (!current_user_can('manage_options')) wp_die(esc_html__('You are not authorized to resolve FBB BID state.', 'anything-goes-bbs'));
         check_admin_referer('cm_fido_fbb_bid_resolve');
-        $peer = strtoupper(sanitize_text_field((string) ($_POST['peer'] ?? '')));
-        $bid = strtoupper(sanitize_text_field((string) ($_POST['bid'] ?? '')));
+        $peer = strtoupper(sanitize_text_field(wp_unslash($_POST['peer'] ?? '')));
+        $bid = strtoupper(sanitize_text_field(wp_unslash($_POST['bid'] ?? '')));
         $decision = sanitize_key((string) ($_POST['bid_decision'] ?? ''));
-        $note = sanitize_textarea_field((string) ($_POST['resolution_note'] ?? ''));
+        $note = sanitize_textarea_field(wp_unslash($_POST['resolution_note'] ?? ''));
         try { $ok = CM_FIDO_FBB_Recovery_DB::resolveReceivingBid($peer, $bid, $decision, $note, get_current_user_id()); }
         catch (Throwable $error) { $ok = false; }
         $target = add_query_arg(['page'=>'cm-fido-fbb-recovery','resolved'=>$ok ? '1' : '0'], admin_url('admin.php'));
@@ -243,15 +251,21 @@ final class CM_FIDO_FBB_Recovery_Admin
     {
         if (!current_user_can('manage_options')) return;
         echo '<div class="wrap"><h1>' . esc_html__('FBB Recovery Review', 'anything-goes-bbs') . '</h1>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         if (isset($_GET['resolved'])) {
-            echo (string) $_GET['resolved'] === '1'
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
+            echo sanitize_key(wp_unslash($_GET['resolved'])) === '1'
                 ? '<div class="notice notice-success"><p>' . esc_html__('The reviewed record was resolved.', 'anything-goes-bbs') . '</p></div>'
                 : '<div class="notice notice-error"><p>' . esc_html__('The record changed, is active, or could not be resolved. Refresh the review and inspect it again.', 'anything-goes-bbs') . '</p></div>';
         }
         self::health();
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $page = max(1,min(100000,absint($_GET['paged'] ?? 1)));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $peer = strtoupper(sanitize_text_field(wp_unslash($_GET['peer'] ?? '')));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $bid = strtoupper(sanitize_text_field(wp_unslash($_GET['bid'] ?? '')));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $pending = !empty($_GET['pending']);
         echo '<form method="get"><input type="hidden" name="page" value="cm-fido-fbb-recovery"><label>Peer <input name="peer" value="' . esc_attr($peer) . '"></label> '
             . '<label>BID <input name="bid" value="' . esc_attr($bid) . '"></label> <label><input type="checkbox" name="pending" value="1" '

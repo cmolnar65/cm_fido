@@ -44,6 +44,7 @@ final class CM_FIDO_QWK_Mail
         }
         global $wpdb;
         return CM_FIDO_Messages::offline_netmail_mark($caller, $number - self::FTN_OFFSET)
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Insert an offline message once using the database uniqueness constraint.
             && $wpdb->query($wpdb->prepare('INSERT IGNORE INTO %i (caller_key,conference_no,message_id) VALUES (%s,%d,%d)',
                 $wpdb->prefix . 'cm_fido_qwk_delivered', $caller['key'], 65536, $number)) !== false;
     }

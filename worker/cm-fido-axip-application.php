@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli' || count($argv)!==3) exit(2);
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
+if (count($argv)!==3) exit(2);
 require_once __DIR__.'/cm-fido-axip-worker.php';
 
 function cm_fido_application_read(): ?array
@@ -15,6 +19,7 @@ function cm_fido_application_reply(array $result): void
 {
     $line = CM_FIDO_AXIP_Application::encode($result);
     for ($offset=0;$offset<strlen($line);$offset+=$written) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Bound the child IPC exchange so the parent can continue servicing radio timers.
         $written = @fwrite(STDOUT,substr($line,$offset));
         if (!$written) throw new RuntimeException('Parent unavailable.');
     }
@@ -48,6 +53,7 @@ try {
             if ($request['role']==='kiss-receiver') {
                 $peer = $request['peer'];
                 $spool = $request['spool'];
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Bound the child IPC exchange so the parent can continue servicing radio timers.
                 $lock = fopen($spool.'/.receiver.lock','c');
                 if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) throw new RuntimeException('RF receiver busy');
                 $rfReceiver = new CM_FIDO_AX25_FBB_Receiver($request['local'],$spool,

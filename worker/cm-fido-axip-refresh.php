@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli' || !in_array(count($argv),[5,7],true)) exit(2);
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
+if (!in_array(count($argv),[5,7],true)) exit(2);
 $started = hrtime(true);
 require_once __DIR__ . '/cm-fido-axip-worker.php';
 cm_fido_axip_load_wordpress($argv[1], $argv[2]);
@@ -81,6 +85,7 @@ if ($argv[3] === '1') {
     $queued = $reader->queuedImmediatePartners($routes);
 }
 $table = CM_FIDO_FBB_Recovery_DB::table();
+// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Publish current queue counts from the isolated AX/IP refresh process.
 $counts = $wpdb->get_results($wpdb->prepare(
     "SELECT record_type,COUNT(*) AS total FROM %i WHERE state IN ('claimed','uncertain','offered','payload','queued','link_ack','remote_ack','corrupt','unclaimed') OR resolution='do_not_retry' GROUP BY record_type", $table), ARRAY_A);
 if ($wpdb->last_error !== '') exit(1);

@@ -1,0 +1,28 @@
+# Plugin Check for Anything Goes BBS
+
+Run on request against the unpacked output of `bash scripts/build-plugin.sh` in disposable WordPress. Keep Plugin Check separate from routine lint and regressions. Use a fresh plugin directory so obsolete files cannot affect results. With WordPress CLI in the test installation and Plugin Check installed and activated, run
+
+```sh
+wp plugin check anything-goes-bbs --require="$PWD/wp-content/plugins/plugin-check/cli.php" --format=strict-json --severity=1
+```
+
+Include runtime checks and inspect both warnings and errors even when the process exits successfully. Run `bash scripts/check-plugin.sh` separately in the configured test checkout. Never run the disposable database fixtures on a live site.
+
+## Baseline and remediation
+
+At 63702481e392, Plugin Check 2.2.0 reported 214 errors and 329 warnings across 66 package files. These included 115 direct query and 109 cache findings, 130 native file operations and 36 entry point guards. A single line can trigger multiple findings.
+
+Worker entry points retain standalone CLI access. Web entry points require WordPress. Use literal SQL templates with bound identifiers and values, unslash and validate request fields at input, escape output for its destination and document translation placeholders. The offline mail regression checks recipient boundaries and immediate visibility of message flags in MariaDB.
+
+## How to review exceptions
+
+Each new PHPCS exception names the affected rule on one line and gives the local reason after `--`. Review the operation again if its inputs, caller, ownership or transport change. Keep the scope limited to that line. A clean report includes these exceptions and does not imply directory approval.
+
+* RF, AX/IP and FBB workers need nonblocking descriptor access, bounded reads and writes, EOF and explicit close. The parent owns the link and must service timers while children work. WordPress filesystem methods cannot stand in for sockets and process pipes.
+* Spool, recovery and file transfer code relies on local exclusive creation, locking, permissions, flush and sync, and same-filesystem rename where used. Preserve atomic publication and recovery ordering. Stream large payloads in bounded chunks. Do not add credential prompts or remote filesystem transports to worker loops.
+* Database transactions, advisory locks, reservations, duplicate checks, mailbox state and live queues require current connection or committed state. Cached results could permit a duplicate offer or a stale recovery decision. Keep prepared ownership predicates restricted to internal helpers. Do not interpolate request data.
+* Read-only filters, page selection and notices use no action nonce. Retain permission and nonce checks on administrative mutations. Machine exchanges use protocol authentication. Preserve exact bytes for protocol payloads and credentials where text normalization would change their meaning.
+* CLI diagnostics belong on the error stream or in the service journal. Displaying PHP errors on a child protocol stream can corrupt frames. Keep process invocation confined to controlled executables and arguments. Review diagnostics for sensitive content.
+* Validate binary download authorization and headers before streaming. HTML escaping would alter binary data. Escape HTML separately when rendering administrative views.
+
+Local regressions exercise behavior. They do not measure on-air latency or replace live monitoring.

@@ -70,6 +70,7 @@ PHP;
                 continue;
             }
             $pipes = [];
+            // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Launch a bounded DNS helper without a shell to keep radio timers responsive.
             $process = function_exists('proc_open') ? @proc_open(
                 [PHP_BINARY, '-r', self::CHILD, $host, $ipv6 ? '1' : '0'],
                 [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']],
@@ -117,6 +118,7 @@ PHP;
             if (is_string($part)) {
                 $job['bytes'] .= $part;
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the resolver pipe to avoid blocking AX/IP timers on DNS.
             fclose($job['output']);
             proc_close($job['process']);
             $addresses = strlen($job['bytes']) <= 16384 ? json_decode($job['bytes'], true) : null;
@@ -167,6 +169,7 @@ PHP;
     {
         foreach ($this->jobs as $job) {
             proc_terminate($job['process'], 9);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the resolver pipe to avoid blocking AX/IP timers on DNS.
             fclose($job['output']);
             proc_close($job['process']);
         }

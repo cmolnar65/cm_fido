@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI!=='cli') exit(2);
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
 require_once __DIR__.'/cm-fido-axip-worker.php';
 $options=getopt('',['wp-path:','spool:','server-name:']);
 cm_fido_axip_load_wordpress($options['wp-path'] ?? null,$options['server-name'] ?? 'localhost');

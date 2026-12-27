@@ -147,10 +147,12 @@ final class CM_FIDO_File_Hatch
         $kind = $job['delivery_kind'] ?? 'hatch';
         // Legacy installations can still queue a manual hatch until the new schema is installed.
         if (get_option('cm_fido_files_schema') !== '5') {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate the live per-peer delivery queue with concurrent transfer workers.
             return $kind === 'hatch' && 1 === $wpdb->query($wpdb->prepare(
                 'INSERT INTO %i (identity_key,file_id,area_id,peer,area_tag,payload_name,payload_bytes,payload_sha,tic_name,tic_body,wire_time) VALUES (%s,%d,%d,%s,%s,%s,%d,%s,%s,%s,%d) ON DUPLICATE KEY UPDATE id=id',
                 self::table(), $job['identity_key'], $job['file_id'], $job['area_id'], $job['peer'], $job['area_tag'], $job['payload_name'], $job['payload_bytes'], $job['payload_sha'], $job['tic_name'], $job['tic_body'], $job['wire_time']));
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate the live per-peer delivery queue with concurrent transfer workers.
         return 1 === $wpdb->query($wpdb->prepare(
             'INSERT INTO %i (identity_key,file_id,area_id,peer,area_tag,payload_name,payload_bytes,payload_sha,tic_name,tic_body,wire_time,delivery_kind)
             VALUES (%s,%d,%d,%s,%s,%s,%d,%s,%s,%s,%d,%s) ON DUPLICATE KEY UPDATE id = id',
@@ -162,6 +164,7 @@ final class CM_FIDO_File_Hatch
     public static function ensure(array $job): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate the live per-peer delivery queue with concurrent transfer workers.
         return self::enqueue($job) || (bool) $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE identity_key=%s', self::table(), $job['identity_key']));
     }
 
@@ -176,14 +179,25 @@ final class CM_FIDO_File_Hatch
         $policies = get_option('cm_fido_files_schema') === '5' ? ['hatch' => $areas, 'relay' => $downstream] : ['' => $areas];
         foreach ($policies as $kind => $mappings) {
             foreach ($mappings as $tag => $area) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Select the oldest eligible delivery for this mapping from the live queue.
-            $candidate = $wpdb->get_row($wpdb->prepare(
-                "SELECT queue.* FROM %i queue WHERE peer = %s AND cancelled = 0 AND (payload_sent = 0 OR tic_sent = 0)
-                AND retry_after <= %d AND claim_until <= %d
-                AND NOT EXISTS (SELECT 1 FROM %i active WHERE active.peer = queue.peer AND active.claim_until > %d)
-                AND area_tag = %s AND area_id = %d " . ($kind === '' ? '' : $wpdb->prepare('AND delivery_kind = %s ', $kind)) . "ORDER BY id LIMIT 1",
-                self::table(), $peer, $now, $now, self::table(), $now, $tag, $area
-            ), ARRAY_A);
+                if ($kind === '') {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current file delivery claims and retry deadlines before selecting work.
+                    $candidate = $wpdb->get_row($wpdb->prepare(
+                        "SELECT queue.* FROM %i queue WHERE peer = %s AND cancelled = 0 AND (payload_sent = 0 OR tic_sent = 0)
+                        AND retry_after <= %d AND claim_until <= %d
+                        AND NOT EXISTS (SELECT 1 FROM %i active WHERE active.peer = queue.peer AND active.claim_until > %d)
+                        AND area_tag = %s AND area_id = %d ORDER BY id LIMIT 1",
+                        self::table(), $peer, $now, $now, self::table(), $now, $tag, $area
+                    ), ARRAY_A);
+                } else {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current file delivery claims and retry deadlines before selecting work.
+                    $candidate = $wpdb->get_row($wpdb->prepare(
+                        "SELECT queue.* FROM %i queue WHERE peer = %s AND cancelled = 0 AND (payload_sent = 0 OR tic_sent = 0)
+                        AND retry_after <= %d AND claim_until <= %d
+                        AND NOT EXISTS (SELECT 1 FROM %i active WHERE active.peer = queue.peer AND active.claim_until > %d)
+                        AND area_tag = %s AND area_id = %d AND delivery_kind = %s ORDER BY id LIMIT 1",
+                        self::table(), $peer, $now, $now, self::table(), $now, $tag, $area, $kind
+                    ), ARRAY_A);
+                }
             if ($candidate && (!$job || (int) $candidate['id'] < (int) $job['id'])) {
                 $job = $candidate;
             }

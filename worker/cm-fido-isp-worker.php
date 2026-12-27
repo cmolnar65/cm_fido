@@ -79,6 +79,7 @@ function cm_fido_isp_collect(array $config): string
             if ($message === null || $recipient === null) {
                 // Unmapped messages are retried hourly, without holding up later deliveries.
                 $next = $message === null ? 0 : time() + HOUR_IN_SECONDS;
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Perform conditional delivery transitions against the shared mail queue without stale state.
                 if ($wpdb->query($wpdb->prepare(
                     'INSERT INTO %i (bid_key, recipient_id, retry_after) VALUES (%s,0,%d)
                      ON DUPLICATE KEY UPDATE retry_after=IF(recipient_id=0,VALUES(retry_after),retry_after)',
@@ -106,6 +107,7 @@ function cm_fido_isp_collect(array $config): string
                 throw new RuntimeException('Could not save ISP mail to the packet mailbox.');
             }
             // Keep bytes and owner in the durable receipt before issuing DELE.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Perform conditional delivery transitions against the shared mail queue without stale state.
             if ($wpdb->query($wpdb->prepare(
                 'INSERT INTO %i (bid_key,recipient_id,retry_after,attachments) VALUES (%s,%d,0,NULLIF(%s,\'[]\'))
                  ON DUPLICATE KEY UPDATE attachments=IF(recipient_id=0,VALUES(attachments),attachments),
@@ -123,6 +125,7 @@ function cm_fido_isp_collect(array $config): string
         }
     }
     $pop->quit();
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Perform conditional delivery transitions against the shared mail queue without stale state.
     $wpdb->query($wpdb->prepare(
         "UPDATE %i r SET attachments=NULL WHERE r.attachments IS NOT NULL AND r.recipient_id>0
          AND NOT EXISTS (SELECT 1 FROM %i m WHERE m.bid_key=r.bid_key AND m.source_bbs='ISP') LIMIT 100",
@@ -202,6 +205,7 @@ function cm_fido_isp_send(array $config): string
             $mailer->Body = $row->body;
             $files = CM_FIDO_ISP_Mail::unpack($row->attachments ?? null);
             if ($files === null) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Perform conditional delivery transitions against the shared mail queue without stale state.
                 $wpdb->update($table, ['state' => 'failed'], $where);
                 $hadDeliveryErrors = true;
                 continue;

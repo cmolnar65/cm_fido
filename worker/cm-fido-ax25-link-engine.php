@@ -403,6 +403,7 @@ final class CM_FIDO_AX25_Link_Engine
         }
         if ($this->portNumber === 1 && function_exists('cm_fido_axip_atomic_write')) {
             if (!cm_fido_axip_atomic_write($this->statusPath, $json . "\n")) {
+                // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Send operational failure or recovery status to the worker journal without message content.
                 error_log('AX/IP status publication failed.');
             }
             return;

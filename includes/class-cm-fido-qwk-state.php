@@ -196,6 +196,7 @@ final class CM_FIDO_QWK_State
         }
         global $wpdb;
         // Workers must see preference changes made in the web session.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check the latest per-user transfer state before committing offline mail progress.
         return $wpdb->get_var($wpdb->prepare('SELECT meta_value FROM %i WHERE user_id=%d AND meta_key=%s ORDER BY umeta_id DESC LIMIT 1',
             $wpdb->usermeta, $caller['user_id'], '_cm_fido_qwk_private')) === '1';
     }

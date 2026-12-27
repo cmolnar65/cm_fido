@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 require_once dirname(__DIR__).'/worker/cm-fido-ax25-frame.php';
 require_once dirname(__DIR__).'/worker/class-cm-fido-fbb-recovery-db.php';
 require_once __DIR__.'/class-cm-fido-axip-spool-control.php';
@@ -43,6 +45,7 @@ final class CM_FIDO_AXIP_Inventory
     /** A directory lock excludes the running worker from offline maintenance. */
     public static function lock(string $root, bool $worker = false)
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Hold the native spool lock during recovery checks and same-filesystem archive or restore.
         $handle = @fopen($root,'r');
         if (!$handle || !flock($handle,($worker ? LOCK_SH : LOCK_EX)|LOCK_NB)) {
             throw new RuntimeException('Stop the AX/IP worker before moving spool files.');
@@ -65,6 +68,7 @@ final class CM_FIDO_AXIP_Inventory
         $counts = ['present'=>0,'archive_verified'=>0,'missing'=>0,'review'=>0];
         $after = '';
         do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
             $rows = $wpdb->get_results($wpdb->prepare(
                 "SELECT record_id,peer,frame_id,payload,state,version FROM %i WHERE record_type='spool'
                  AND state IN ('unclaimed','corrupt') AND record_id>%s ORDER BY record_id LIMIT 256",
@@ -102,6 +106,7 @@ final class CM_FIDO_AXIP_Inventory
                         catch (Throwable $error) { continue; }
                         if ($verified['block'] || $verified['peer']!==$peer || $verified['digest']!==$digest
                             || !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) continue;
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
                         if ($wpdb->update($table,['state'=>'resolved','resolution'=>'archive_verified',
                             'version'=>(int)$row['version']+1,'updated_at'=>gmdate('Y-m-d H:i:s')],
                             ['record_id'=>$after,'version'=>$row['version'],'state'=>'unclaimed','resolution'=>''])===1) {
@@ -176,22 +181,26 @@ final class CM_FIDO_AXIP_Inventory
         if (isset($this->barriers[$peer])) return $this->barriers[$peer];
         $lock = CM_FIDO_FBB_Recovery_DB::ownerLockName($peer);
         if (!$held) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock ownership is connection-specific and must be checked on the live connection.
             $free = $wpdb->get_var($wpdb->prepare('SELECT IS_FREE_LOCK(%s)',$lock));
             self::dbCheck();
             if ((int)$free!==1) return $this->barriers[$peer]='active owner';
         }
         // Do not run schema installation from the read-only CLI or admin view.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
         $json=$wpdb->get_var($wpdb->prepare("SELECT payload FROM %i WHERE peer=%s AND record_type='checkpoint' AND state<>'resolved' LIMIT 1",
             CM_FIDO_FBB_Recovery_DB::table(),$peer));
         self::dbCheck();
         $checkpoint=$json===null ? null : json_decode($json,true,64,JSON_THROW_ON_ERROR);
         if ($json!==null && (!is_array($checkpoint) || ($checkpoint['peer'] ?? '')!==$peer)) return 'invalid checkpoint';
         if ($checkpoint && self::incomplete($checkpoint)) return $this->barriers[$peer]='database checkpoint';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
         $blocked = $wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE peer=%s AND
             ((record_type='claim' AND state='claimed') OR (record_type='intent' AND (state='uncertain' OR resolution='do_not_retry'))
             OR (record_type IN ('outbound','restart') AND state<>'resolved')) LIMIT 1",CM_FIDO_FBB_Recovery_DB::table(),$peer));
         self::dbCheck();
         if ($blocked) return $this->barriers[$peer]='pending recovery';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
         $pending = $wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE source_map_peer=%s AND state='receiving' LIMIT 1",
             CM_FIDO_Packet_Bulletins::bids_table(),$peer));
         self::dbCheck();
@@ -201,6 +210,7 @@ final class CM_FIDO_AXIP_Inventory
     private static function stored(string $bid,string $peer): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
         $row = $wpdb->get_row($wpdb->prepare('SELECT storage_type,storage_id,source_map_peer FROM %i WHERE bid_key=%s',
             CM_FIDO_Packet_Bulletins::bids_table(),$bid),ARRAY_A);
         self::dbCheck();
@@ -214,6 +224,7 @@ final class CM_FIDO_AXIP_Inventory
         };
         if (!$table) return false;
         $field = $row['storage_type']==='quarantine' ? 'bid' : 'bid_key';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
         $found = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE id=%d AND %i=%s',$table,$row['storage_id'],$field,$bid));
         self::dbCheck();
         return (bool)$found;
@@ -236,6 +247,7 @@ final class CM_FIDO_AXIP_Inventory
         $digest = hash('sha256',$bytes);
         $age = max(0,time()-(strtotime($record['received_at'] ?? '') ?: time()));
         $block = isset($this->references[$id]) ? 'pending frame' : $this->barrier($peer,$held);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
         $claim = $wpdb->get_row($wpdb->prepare("SELECT state,resolution FROM %i WHERE record_type='claim' AND frame_id=%s",
             CM_FIDO_FBB_Recovery_DB::table(),$id),ARRAY_A);
         self::dbCheck();
@@ -243,6 +255,7 @@ final class CM_FIDO_AXIP_Inventory
         $stored = 0;
         foreach ($bids as $bid) if (self::stored($bid,$peer)) ++$stored;
         $status = $block ?: ($archived ? 'archived' : 'review');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
         $restored = $wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE record_type='audit' AND frame_id=%s AND resolution='restored' LIMIT 1",
             CM_FIDO_FBB_Recovery_DB::table(),$id));
         self::dbCheck();
@@ -312,18 +325,21 @@ final class CM_FIDO_AXIP_Inventory
     private static function relocate(string $root,string $id,bool $restore,string $digest): bool
     {
         $archive="$root/.quarantine";
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Hold the native spool lock during recovery checks and same-filesystem archive or restore.
         if (is_link($archive) || (!is_dir($archive) && !@mkdir($archive,0700)) || (fileperms($archive)&0077)) return false;
         $from="$root/$id.json";
         $to="$archive/$id.json";
         if ($restore) [$from,$to]=[$to,$from];
         clearstatcache();
         return !is_link($from) && is_file($from) && !is_link($to) && !file_exists($to)
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Hold the native spool lock during recovery checks and same-filesystem archive or restore.
             && @hash_file('sha256',$from)===$digest && @rename($from,$to);
     }
 
     public static function audited(string $frame,string $digest,bool $restore,string $job): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
         $done=$wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE record_type='audit' AND frame_id=%s
             AND payload=%s AND resolution=%s AND resolution_note=%s LIMIT 1",CM_FIDO_FBB_Recovery_DB::table(),
             $frame,$digest,$restore ? 'restored' : 'archived','AX/IP spool maintenance '.$job));
@@ -354,17 +370,21 @@ final class CM_FIDO_AXIP_Inventory
             $table=CM_FIDO_FBB_Recovery_DB::table();
             $key=hash('sha256',"spool:$root:$id:$digest");
             $action=$restore ? 'restored' : 'archived';
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
             if ($wpdb->query('START TRANSACTION')===false) return false;
             $transaction=true;
             $now=gmdate('Y-m-d H:i:s');
             // Supersede earlier startup archive decisions so a restore survives restart.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck live claims, storage and recovery holds before allowing a spool move.
             if ($wpdb->query($wpdb->prepare("UPDATE %i SET state='resolved',resolution=%s,version=version+1,
                 resolved_by=%d,updated_at=%s WHERE record_id=%s AND record_type='spool' AND payload=%s",
                 $table,$action,$actor,$now,$key,$digest))===false) return false;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Recheck live claims, storage and recovery holds before allowing a spool move.
             if ($wpdb->insert($table,['record_id'=>bin2hex(random_bytes(32)),'record_type'=>'audit','state'=>'resolved',
                 'peer'=>$peer,'frame_id'=>$id,'resolution'=>$action,'resolution_note'=>trim('AX/IP spool maintenance '.$job),
                 'payload'=>$digest,'resolved_by'=>$actor,'created_at'=>$now,'updated_at'=>$now])!==1
                 || !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer) || !self::relocate($root,$id,$restore,$digest)) return false;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
             if ($wpdb->query('COMMIT')===false) {
                 self::relocate($root,$id,!$restore,$digest);
                 return false;
@@ -372,8 +392,10 @@ final class CM_FIDO_AXIP_Inventory
             $transaction=false;
             return true;
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
             if ($transaction) $wpdb->query('ROLLBACK');
             CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Hold the native spool lock during recovery checks and same-filesystem archive or restore.
             if ($parentLock===null) fclose($lock);
         }
     }

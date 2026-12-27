@@ -400,9 +400,11 @@ final class CM_FIDO_Packet_Report
             return sprintf(__('%s FBB command', 'anything-goes-bbs'), $transport);
         }
         if (preg_match('/^(?:\[BPQChatServer-|ERCHAT\s)/i',$payload)) {
+            /* translators: %s: transport name. */
             return sprintf(__('%s Chat traffic', 'anything-goes-bbs'), $transport);
         }
         if (preg_match('/^(?:i|\?|ro)\r$/iD',$payload)) {
+            /* translators: %s: transport name. */
             return sprintf(__('%s terminal command or fragment', 'anything-goes-bbs'), $transport);
         }
         if (preg_match('/(?:^|[\r\n])(?:\[[^\]\r\n]+-[A-Z0-9]+\$?\](?=[\r\n]|$)|(?:Welcome|Hello)\b|de [A-Z0-9-]+>)/i', $payload)) {

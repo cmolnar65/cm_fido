@@ -235,6 +235,7 @@ final class CM_FIDO_Terminal_Download
             || !is_int($file['length'] ?? null) || $file['length'] < 0 || $file['length'] > 0x7fffffff
             || empty(stream_get_meta_data($file['stream'])['seekable'])) {
             if (is_array($file) && is_resource($file['stream'] ?? null)) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the active terminal transfer stream on completion or cancellation.
                 fclose($file['stream']);
             }
             $this->cancel();

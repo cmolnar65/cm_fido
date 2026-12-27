@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
 
 /** The worker lock is the single writer. Only a matching conversation can retire a frame. */
 final class CM_FIDO_KISS_Spool
@@ -48,12 +51,17 @@ final class CM_FIDO_KISS_Spool
             'session'=>$this->sessions[$peer],'sequence'=>++$this->sequence,'phase'=>$phase,
             'information_base64'=>base64_encode($bytes)];
         $data = json_encode($row, JSON_THROW_ON_ERROR);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
         $file = @fopen($path . '.tmp', 'xb');
         if (!$file) throw new RuntimeException('Cannot create RF frame.');
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
         $ok = fwrite($file,$data) === strlen($data) && fflush($file)
             && (!function_exists('fsync') || fsync($file));
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
         fclose($file);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
         if (!$ok || !rename($path . '.tmp', $path)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
             @unlink($path . '.tmp');
             throw new RuntimeException('Cannot stage RF frame.');
         }
@@ -69,6 +77,7 @@ final class CM_FIDO_KISS_Spool
         if (!$entry || !isset($this->sessions[$peer]) || $entry[0] !== $peer || ($this->sessions[$peer] ?? null) !== $entry[1]) return;
         $path = $this->directory . '/' . $id . '.json';
         $digest = $this->receipts[$peer][$id] ?? null;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
         if (!$digest || ($this->read($path)[3] ?? null) !== $digest || !@unlink($path)) {
             throw new RuntimeException('RF frame changed or retirement failed.');
         }
@@ -155,12 +164,14 @@ final class CM_FIDO_KISS_Spool
     public function startup(CM_FIDO_AX25_FBB_Receiver $receiver): void
     {
         if (!$this->interrupted || $this->unsafe) return;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
         $lock = @fopen($this->directory.'/.receiver.lock','c');
         if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) return;
         try {
             foreach ($this->interrupted as $peer=>$_) $receiver->onLinkConnected((string)$peer);
             $this->scan();
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
             fclose($lock);
         }
     }
@@ -169,11 +180,13 @@ final class CM_FIDO_KISS_Spool
     public function move(string $peer, bool $restore): int
     {
         if (isset($this->sessions[$peer]) || $peer==='?') return 0;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
         $lock = @fopen($this->directory.'/.receiver.lock','c');
         if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) return 0;
         $this->scan();
         if ($this->unsafe || isset($this->interrupted[$peer])) return 0;
         $archive = $this->directory . '/archive';
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
         if (is_link($archive) || (!is_dir($archive) && !@mkdir($archive,0700))) return 0;
         $count = 0;
         foreach (($restore ? $this->archived : $this->index) as $id=>$entry) {
@@ -185,6 +198,7 @@ final class CM_FIDO_KISS_Spool
                 [$from,$to] = [$to,$from];
             }
             if (is_link($from) || file_exists($to) || is_link($to) || $this->read($from)[0] !== $peer) continue;
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Keep spool ownership and atomic frame transitions synchronized with the KISS receiver.
             if (@rename($from,$to)) ++$count;
             if ($count >= 100) break;
         }

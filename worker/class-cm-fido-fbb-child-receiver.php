@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 
 require_once __DIR__ . '/cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/class-cm-fido-fbb-recovery-db.php';
@@ -77,6 +79,7 @@ final class CM_FIDO_FBB_Child_Receiver
     {
         $checkpoint = CM_FIDO_FBB_Recovery_DB::loadCheckpoint($this->peer, true);
         if ($checkpoint === null) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Restore or remove the local session checkpoint under peer ownership with atomic replacement and restricted permissions.
             if (is_file($path) && !@unlink($path)) {
                 throw new RuntimeException('Cannot reset stale FBB session file.');
             }
@@ -87,14 +90,18 @@ final class CM_FIDO_FBB_Child_Receiver
         }
         $json = json_encode($checkpoint, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         $directory = dirname($path);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Restore or remove the local session checkpoint under peer ownership with atomic replacement and restricted permissions.
         if (!is_string($json) || (!is_dir($directory) && !@mkdir($directory, 0750, true))) {
             throw new RuntimeException('Cannot prepare FBB session checkpoint.');
         }
         $temporary = $path . '.tmp.' . getmypid();
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Restore or remove the local session checkpoint under peer ownership with atomic replacement and restricted permissions.
         if (@file_put_contents($temporary, $json . "\n", LOCK_EX) === false || !@rename($temporary, $path)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Restore or remove the local session checkpoint under peer ownership with atomic replacement and restricted permissions.
             @unlink($temporary);
             throw new RuntimeException('Cannot restore FBB session checkpoint.');
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod -- Restore or remove the local session checkpoint under peer ownership with atomic replacement and restricted permissions.
         @chmod($path, 0640);
     }
 

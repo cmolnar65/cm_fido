@@ -73,6 +73,7 @@ final class CM_FIDO_ISP_Mail
             return [];
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or conditionally change current mail state shared with the delivery worker.
         $json = $wpdb->get_var($wpdb->prepare(
             'SELECT attachments FROM %i WHERE bid_key=%s AND recipient_id=%d',
             self::receipts_table(), $message->bid_key, (int) $message->recipient_user_id
@@ -172,6 +173,7 @@ final class CM_FIDO_ISP_Mail
         }
         // Version 1 recorded attachments and all other unsupported messages as owner zero.
         // Reconsider those retained upstream once using the expanded decoder; successful receipts are untouched.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or conditionally change current mail state shared with the delivery worker.
         if ($previous === '1' && $wpdb->query($wpdb->prepare(
             'UPDATE %i SET retry_after=1 WHERE recipient_id=0 AND retry_after=0', $receipts
         )) === false) {

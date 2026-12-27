@@ -573,14 +573,21 @@ final class CM_FIDO_Packet_Users
             return [];
         }
         global $wpdb;
-        $visible = self::without_personal_flag($user, 'deleted');
-        $unread = self::without_personal_flag($user, 'read');
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Offline pickup must see the latest per-user read and deletion flags before confirming transfer.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id,id AS message_number,from_field AS sender,to_field AS recipient,subject,
              LEFT(raw_message,131072) AS raw_message,received_at AS posted_at,0 AS reply_number
              FROM %i WHERE message_type='P' AND recipient_user_id=%d AND recipient_status='approved'
-             AND id>%d AND {$visible} AND {$unread} ORDER BY id LIMIT 32",
-            CM_FIDO_Packet_Bulletins::deferred_table(), $user, $after
+             AND id>%d
+             AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state
+                 WHERE mailbox_state.user_id=%d AND mailbox_state.meta_key=CONCAT(%s, %i.id))
+             AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state
+                 WHERE mailbox_state.user_id=%d AND mailbox_state.meta_key=CONCAT(%s, %i.id))
+             ORDER BY id LIMIT 32",
+            $table, $user, $after,
+            $wpdb->usermeta, $user, '_cm_fido_personal_deleted_', $table,
+            $wpdb->usermeta, $user, '_cm_fido_personal_read_', $table
         ));
         if ($wpdb->last_error !== '') {
             return null;
@@ -600,11 +607,15 @@ final class CM_FIDO_Packet_Users
             return false;
         }
         global $wpdb;
-        $visible = self::without_personal_flag($user, 'deleted');
+        $table = CM_FIDO_Packet_Bulletins::deferred_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Offline pickup must see the latest per-user read and deletion flags before confirming transfer.
         return (int) $wpdb->get_var($wpdb->prepare(
             "SELECT id FROM %i WHERE id=%d AND message_type='P' AND recipient_user_id=%d
-             AND recipient_status='approved' AND {$visible}",
-            CM_FIDO_Packet_Bulletins::deferred_table(), $id, $user
+             AND recipient_status='approved'
+             AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state
+                 WHERE mailbox_state.user_id=%d AND mailbox_state.meta_key=CONCAT(%s, %i.id))",
+            $table, $id, $user,
+            $wpdb->usermeta, $user, '_cm_fido_personal_deleted_', $table
         )) === $id && $id > 0;
     }
 
@@ -988,7 +999,7 @@ final class CM_FIDO_Packet_Users
             exit;
         }
         $id = is_scalar($_GET['id'] ?? null) ? absint($_GET['id']) : 0;
-        $part = filter_var($_GET['part'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        $part = filter_var(wp_unslash($_GET['part'] ?? null), FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
         check_admin_referer('cm_fido_isp_attachment_' . $id);
         $user = get_current_user_id();
         $row = self::terminal_profile($user) ? self::personal_message_for_user($id, $user) : null;
@@ -1002,12 +1013,14 @@ final class CM_FIDO_Packet_Users
         header('X-Content-Type-Options: nosniff');
         header('Content-Disposition: attachment; filename="' . CM_FIDO_ISP_Mail::filename($file['name']) . '"');
         header('Content-Length: ' . strlen($file['data']));
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Binary attachment or QWK response with a fixed byte length. HTML escaping corrupts the payload.
         echo $file['data'];
         exit;
     }
 
     private static function isp_uploads(): array|WP_Error
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- send_personal verifies the compose nonce first. Validate upload origin, limits and names below without rewriting PHP temporary paths.
         $input = $_FILES['isp_attachments'] ?? null;
         if ($input === null) {
             return [];
@@ -1129,7 +1142,7 @@ final class CM_FIDO_Packet_Users
         } elseif ($files && ((isset($_POST['js8_delivery']) && $_POST['js8_delivery'] !== 'normal')
             || (!isset($_POST['js8_delivery']) && isset($_POST['js8_port']))
             || isset($_POST['js8_pickup']) || !is_string($_POST['to_callsign'] ?? null)
-            || !str_starts_with(strtoupper(trim(wp_unslash($_POST['to_callsign']))), 'SMTP:'))) {
+            || !str_starts_with(strtoupper(sanitize_text_field(wp_unslash($_POST['to_callsign']))), 'SMTP:'))) {
             $result = new WP_Error('isp_attachment_route', __('Attachments require normal SMTP Internet mail delivery.', 'anything-goes-bbs'));
         } elseif ((isset($_POST['js8_delivery']) && $_POST['js8_delivery'] !== 'normal')
             || (!isset($_POST['js8_delivery']) && isset($_POST['js8_port']))) {

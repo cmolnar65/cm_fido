@@ -172,6 +172,7 @@ final class CM_FIDO_QWK_Codec
                 }
                 return $members;
             } finally { $zip->close(); }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the private temporary ZIP immediately after closing ZipArchive, including on decode failure.
         } finally { unlink($path); }
     }
 

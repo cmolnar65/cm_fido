@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 require_once __DIR__ . '/class-cm-fido-fbb-event.php';
 require_once __DIR__ . '/class-cm-fido-fbb-receiver-coordinator.php';
 

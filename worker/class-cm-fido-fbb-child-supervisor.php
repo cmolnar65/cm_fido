@@ -52,11 +52,13 @@ final class CM_FIDO_FBB_Native_Child implements CM_FIDO_FBB_Child_Transport
             }
         }
         $pipes = [];
+        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Start the supervised receiver with an argument array and dedicated IPC pipes.
         $process = @proc_open(array_merge(array_values($command), [$peer, $session]),
             [0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']],
             $pipes, null, null, ['bypass_shell' => true]);
         if (!is_resource($process) || !isset($pipes[0], $pipes[1])) {
             foreach ($pipes as $pipe) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Manage nonblocking child pipes and EOF directly to preserve parent control of the session.
                 if (is_resource($pipe)) fclose($pipe);
             }
             if (is_resource($process)) {
@@ -68,7 +70,9 @@ final class CM_FIDO_FBB_Native_Child implements CM_FIDO_FBB_Child_Transport
         $inputNonblocking = @stream_set_blocking($pipes[0], false);
         $outputNonblocking = @stream_set_blocking($pipes[1], false);
         if (!$inputNonblocking || !$outputNonblocking) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Manage nonblocking child pipes and EOF directly to preserve parent control of the session.
             fclose($pipes[0]);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Manage nonblocking child pipes and EOF directly to preserve parent control of the session.
             fclose($pipes[1]);
             proc_terminate($process, 9);
             proc_close($process);
@@ -91,6 +95,7 @@ final class CM_FIDO_FBB_Native_Child implements CM_FIDO_FBB_Child_Transport
         $ready = @stream_select($read, $write, $except, 0, 0);
         if ($ready === false) return false;
         if ($ready === 0) return '';
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Manage nonblocking child pipes and EOF directly to preserve parent control of the session.
         return @fread($this->output, $limit);
     }
 
@@ -103,6 +108,7 @@ final class CM_FIDO_FBB_Native_Child implements CM_FIDO_FBB_Child_Transport
         $ready = @stream_select($read, $write, $except, 0, 0);
         if ($ready === false) return false;
         if ($ready === 0) return 0;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Manage nonblocking child pipes and EOF directly to preserve parent control of the session.
         return @fwrite($this->input, $bytes);
     }
 
@@ -127,12 +133,14 @@ final class CM_FIDO_FBB_Native_Child implements CM_FIDO_FBB_Child_Transport
 
     public function closeInput(): void
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Manage nonblocking child pipes and EOF directly to preserve parent control of the session.
         if (is_resource($this->input)) fclose($this->input);
         $this->input = null;
     }
 
     public function closeOutput(): void
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Manage nonblocking child pipes and EOF directly to preserve parent control of the session.
         if (is_resource($this->output)) fclose($this->output);
         $this->output = null;
     }

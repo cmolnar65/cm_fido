@@ -356,7 +356,9 @@ final class CM_FIDO_Winlink_Poll
                 } elseif ($fieldCount === 6 && $fields[5] !== '0') {
                     $detail = 'restart_field';
                 }
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- CLI protocol diagnostic contains only classified reasons and counts, not raw message content.
                 throw new RuntimeException('Winlink polling: invalid FC proposal (reason=' . $detail
+                    // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- CLI protocol diagnostic contains only classified reasons and counts, not raw message content.
                     . ', fields=' . $fieldCount . ', accepted_proposals=' . count($proposals) . ').');
             }
             if (strncasecmp($line, 'F>', 2) === 0) {
@@ -389,7 +391,9 @@ final class CM_FIDO_Winlink_Poll
                         $notice .= ', tokens=' . ($tokens === [] ? 'none' : implode('|', $tokens));
                     }
                 }
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- CLI protocol diagnostic contains only classified reasons and counts, not raw message content.
                 throw new RuntimeException('Winlink polling: unexpected protocol line (type=' . $lineType
+                    // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- CLI protocol diagnostic contains only classified reasons and counts, not raw message content.
                     . $notice . ', accepted_proposals=' . count($proposals) . ').');
             }
             $accept = [];

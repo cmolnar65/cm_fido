@@ -107,6 +107,7 @@ final class CM_FIDO_QWKNet_Exchange
     private static function removed(string $peer, string $id): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the durable exchange result before retrying the operation.
         return $wpdb->get_var($wpdb->prepare('SELECT result FROM %i WHERE caller_key=%s AND fingerprint=%s',
             $wpdb->prefix . 'cm_fido_qwk_receipts', 'qnetx:' . $peer, $id)) === 'posted';
     }

@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
-if (!defined('ABSPATH') && PHP_SAPI!=='cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 require_once __DIR__.'/class-cm-fido-axip-history.php';
 
 /** One private maintenance queue per spool. Preview has no authority to apply changes. */
@@ -13,6 +15,7 @@ final class CM_FIDO_AXIP_Maintenance
     {
         $this->dir=$root.'/.maintenance';
         if (!is_dir($root) || is_link($root) || is_link($this->dir)
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Use the private maintenance directory for exclusive locking and atomic batch publication.
             || (!is_dir($this->dir) && !@mkdir($this->dir,0700)) || (fileperms($this->dir)&0077)) {
             throw new RuntimeException('Private maintenance directory unavailable.');
         }
@@ -29,7 +32,9 @@ final class CM_FIDO_AXIP_Maintenance
     {
         $temp=$this->dir.'/'.bin2hex(random_bytes(16)).'.tmp';
         $bytes=json_encode($data,JSON_THROW_ON_ERROR);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Use the private maintenance directory for exclusive locking and atomic batch publication.
         if (file_put_contents($temp,$bytes)!==strlen($bytes) || !rename($temp,$this->dir.'/'.$name)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Use the private maintenance directory for exclusive locking and atomic batch publication.
             @unlink($temp);
             throw new RuntimeException('Cannot persist maintenance record.');
         }
@@ -37,6 +42,7 @@ final class CM_FIDO_AXIP_Maintenance
 
     private function lock()
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Use the private maintenance directory for exclusive locking and atomic batch publication.
         $lock=fopen($this->dir,'r');
         if (!$lock || !flock($lock,LOCK_EX|LOCK_NB)) throw new RuntimeException('Maintenance busy. Retry shortly.');
         return $lock;

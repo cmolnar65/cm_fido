@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') {
-    exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
 }
 
 /** Child-side validation and durable-ID replies for one FBB frame stream. */
@@ -48,6 +48,7 @@ final class CM_FIDO_FBB_Child_Frame_Handler
             return $this->process($event);
         } catch (Throwable $error) {
             $this->failed = true;
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal protocol exception, not HTML. Preserve the original failure for the CLI supervisor.
             throw new RuntimeException('FBB child frame processing failed.', 0, $error);
         }
     }

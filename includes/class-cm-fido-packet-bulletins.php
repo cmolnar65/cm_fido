@@ -667,9 +667,12 @@ final class CM_FIDO_Packet_Bulletins
         echo '<hr><h2 id="axip-spool">AX/IP inbound spool</h2>';
         CM_FIDO_AXIP_Maintenance_Admin::controls();
         echo '<h2>Offline manual controls</h2><p>Preview while the worker runs. Stop the AX/IP worker before moving files or cleaning debug records. Archive preserves the file. Restore returns it for review without replaying it.</p>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $debug = !empty($_GET['axip_debug']);
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $archive = !$debug && !empty($_GET['archived']);
         $view = $debug ? ['axip_debug' => 1] : ['archived' => (int) $archive];
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $page = max(1, min(100000, absint($_GET['cm_fido_axip_page'] ?? 1)));
         echo '<nav class="subsubsub" style="float:none">';
         foreach (['Pending' => ['archived' => 0], 'Archive' => ['archived' => 1], 'Debug and temporary files' => ['axip_debug' => 1]] as $label => $args) {
@@ -677,6 +680,7 @@ final class CM_FIDO_Packet_Bulletins
             echo '<a href="' . esc_url(self::spool_url($args)) . '"' . ($args === $view ? ' class="current" aria-current="page"' : '') . '>' . esc_html($label) . '</a>';
         }
         echo '</nav>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         if (isset($_GET['moved'])) echo !empty($_GET['moved']) ? '<p>Frame moved.</p>' : '<p>Move refused. Check worker, recovery holds, file changes and permissions.</p>';
         if (!is_dir($directory) || is_link($directory) || !is_readable($directory)) {
             echo '<div class="notice notice-warning inline"><p>' . esc_html__('The default AX/IP inbound spool is unavailable to WordPress. Confirm the worker spool path and directory permissions.', 'anything-goes-bbs') . '</p></div>';
@@ -687,10 +691,12 @@ final class CM_FIDO_Packet_Bulletins
             echo '<div class="notice notice-warning inline"><p>' . esc_html__('The AX/IP inbound spool path could not be resolved safely.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         if (isset($_GET['decode_axip']) && is_string($_GET['decode_axip'])) {
             $source = $resolved_directory . ($archive ? '/.quarantine' : '');
             if (is_dir($source) && !is_link($source)) {
-                self::render_decoded_axip_record($source, wp_unslash($_GET['decode_axip']), $view);
+                // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
+                self::render_decoded_axip_record($source, sanitize_text_field(wp_unslash($_GET['decode_axip'])), $view);
             }
         }
         if ($debug) {
@@ -1089,6 +1095,7 @@ final class CM_FIDO_Packet_Bulletins
         }
         $frame = base64_decode((string) $record['frame_base64'], true);
         $decoded = is_string($frame) ? self::decode_ax25_frame($frame) : null;
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $back_url = self::spool_url($view + ['cm_fido_axip_page' => max(1, absint($_GET['cm_fido_axip_page'] ?? 1))]);
         echo '<p><a class="button" href="' . esc_url($back_url) . '">← ' . esc_html__('Back to AX/IP inbound spool', 'anything-goes-bbs') . '</a></p>';
         echo '<dl class="cm-fido-axip-record-summary">';

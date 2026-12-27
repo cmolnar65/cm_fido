@@ -1618,6 +1618,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         } catch (Throwable $error) {
             ($this->log)(['event'=>'packet_fbb_send_outcome_uncertain','peer'=>$peerCall]);
             $this->disconnectFallback($peerCall);
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal protocol exception, not HTML. Preserve the original failure for the CLI supervisor.
             throw new RuntimeException('FBB send outcome uncertain.',0,$error);
         }
         if (!$accepted) {

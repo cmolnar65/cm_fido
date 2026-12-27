@@ -331,6 +331,7 @@ final class CM_FIDO_Messages
                                 $local = self::canonical_aka((string) ($packet_destination));
                                 $remote = self::canonical_aka($peer);
                                 $serial = $local ? CM_FIDO_BinkP_Client::allocate_msgid($local) : null;
+                                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Queue a unique FileFix response directly in the FTN outbox.
                                 if (!$serial || !$remote || !$wpdb->insert(self::outbox_table_name(), [
                                     'sender_user_id' => (int) $owner['user_id'], 'recipient_address' => $remote,
                                     'next_hop_address' => $remote, 'remote_address' => $remote, 'route_id' => 'filefix-direct',
@@ -1470,10 +1471,10 @@ final class CM_FIDO_Messages
     {
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- owner_where prepares mailbox identifiers and IDs or returns a fixed deny predicate. Always use current read state.
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id,from_name AS sender,to_name AS recipient,subject,LEFT(body,65537) AS body,
-             received_at AS posted_at,origin_address,0 AS reply_number FROM %i
-             WHERE {$where} AND terminal_read=0 AND id>%d ORDER BY id LIMIT %d",
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- owner_where prepares mailbox identifiers and IDs or returns a fixed deny predicate. Always use current read state.
+            "SELECT id,from_name AS sender,to_name AS recipient,subject,LEFT(body,65537) AS body, received_at AS posted_at,origin_address,0 AS reply_number FROM %i WHERE {$where} AND terminal_read=0 AND id>%d ORDER BY id LIMIT %d",
             self::table_name(), $after, $limit));
         return $wpdb->last_error === '' ? (array) $rows : null;
     }
@@ -1483,6 +1484,7 @@ final class CM_FIDO_Messages
         global $wpdb;
         if (!self::terminal_message($owner, $id)) { return false; }
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- owner_where prepares mailbox identifiers and IDs or returns a fixed deny predicate. Always use current read state.
         return $wpdb->query($wpdb->prepare("UPDATE %i SET terminal_read=1 WHERE {$where} AND id=%d",
             self::table_name(), $id)) !== false;
     }
@@ -1748,7 +1750,7 @@ final class CM_FIDO_Messages
         if ($route === 'packet-js8-received') {
             // Same login and Packet Mail gates as the map. Read-only POST keeps
             // the potentially large station version list out of URLs and logs.
-            if (($_SERVER['HTTP_X_JS8_REFRESH'] ?? '') === '1' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+            if (sanitize_text_field(wp_unslash($_SERVER['HTTP_X_JS8_REFRESH'] ?? '')) === '1' && sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? '')) === 'POST') {
                 $raw = file_get_contents('php://input', false, null, 0, 524289);
                 $versions = is_string($raw) && strlen($raw) <= 524288 ? json_decode($raw, true, 3) : [];
                 header('Content-Type: text/html; charset=UTF-8');
@@ -2082,8 +2084,11 @@ final class CM_FIDO_Messages
                 if ($direction !== '') {
                     $direction_label = ucfirst($direction);
                     $direction_display = match ($state) {
+                        /* translators: %s: link direction. */
                         'connected' => sprintf(__('Current: %s', 'anything-goes-bbs'), $direction_label),
+                        /* translators: %s: link direction. */
                         'connecting' => sprintf(__('Attempt: %s', 'anything-goes-bbs'), $direction_label),
+                        /* translators: %s: link direction. */
                         default => sprintf(__('Last: %s', 'anything-goes-bbs'), $direction_label),
                     };
                 }
@@ -2095,7 +2100,11 @@ final class CM_FIDO_Messages
                     $evidence[] = __('NET/ROM TX acknowledged', 'anything-goes-bbs');
                 }
                 $evidence_display = $evidence === [] ? '—' : sprintf(
-                    $state === 'connected' ? __('Current: %s', 'anything-goes-bbs') : __('Last: %s', 'anything-goes-bbs'),
+                    $state === 'connected'
+                        /* translators: %s: evidence for the current connection. */
+                        ? __('Current: %s', 'anything-goes-bbs')
+                        /* translators: %s: evidence for the last connection. */
+                        : __('Last: %s', 'anything-goes-bbs'),
                     implode('; ', $evidence)
                 );
                 $last_nodes_heard = $fresh ? (string) ($peer['last_nodes_heard'] ?? '') : '';
@@ -2114,7 +2123,7 @@ final class CM_FIDO_Messages
                 $srtt = $fresh ? ($peer['srtt'] ?? null) : null;
                 $remote_srtt = $fresh ? ($peer['remote_srtt'] ?? null) : null;
                 $control_tx = $peer_available ? (string) max(0, (int) ($peer['control_frames_sent'] ?? 0)) : 'N/A';
-                echo '<tr><td>' . esc_html($runtime_port) . '</td><th scope="row">' . esc_html((string) $callsign) . '</th><td>' . esc_html($transport) . '</td><td>' . self::nodes_tx_details($tx['peers'][$callsign] ?? null, $now) . '</td><td><span class="cm-fido-packet-link-state cm-fido-packet-link-state-' . esc_attr(sanitize_html_class($state)) . '">' . esc_html($state_label) . '</span></td><td>' . esc_html($activity) . '</td><td>' . esc_html($link_type !== '' ? $link_type : '—') . '</td><td>' . esc_html($direction_display) . '</td><td>' . esc_html($evidence_display) . '</td><td>' . esc_html($format_metric($route_quality)) . '</td><td>' . esc_html($format_metric($routed_nodes)) . '</td><td>' . esc_html($rx) . '</td><td>' . esc_html($accepted_rx) . '</td><td>' . esc_html($format_metric($retry_count)) . '</td><td>' . esc_html($format_metric($retry_percent)) . '</td><td>' . esc_html($format_metric($maxframe)) . '</td><td>' . esc_html($format_metric($frack)) . '</td><td>' . esc_html($last_display) . '</td><td>' . esc_html($format_metric($queued)) . '</td><td>' . esc_html($format_metric($remote_quality)) . '</td><td>' . esc_html($format_rtt($srtt)) . '</td><td>' . esc_html($format_rtt($remote_srtt)) . '</td><td>' . esc_html($nodes_display) . '</td><td>' . esc_html($control_tx) . '</td></tr>';
+                echo '<tr><td>' . esc_html($runtime_port) . '</td><th scope="row">' . esc_html((string) $callsign) . '</th><td>' . esc_html($transport) . '</td><td>' . wp_kses_post(self::nodes_tx_details($tx['peers'][$callsign] ?? null, $now)) . '</td><td><span class="cm-fido-packet-link-state cm-fido-packet-link-state-' . esc_attr(sanitize_html_class($state)) . '">' . esc_html($state_label) . '</span></td><td>' . esc_html($activity) . '</td><td>' . esc_html($link_type !== '' ? $link_type : '—') . '</td><td>' . esc_html($direction_display) . '</td><td>' . esc_html($evidence_display) . '</td><td>' . esc_html($format_metric($route_quality)) . '</td><td>' . esc_html($format_metric($routed_nodes)) . '</td><td>' . esc_html($rx) . '</td><td>' . esc_html($accepted_rx) . '</td><td>' . esc_html($format_metric($retry_count)) . '</td><td>' . esc_html($format_metric($retry_percent)) . '</td><td>' . esc_html($format_metric($maxframe)) . '</td><td>' . esc_html($format_metric($frack)) . '</td><td>' . esc_html($last_display) . '</td><td>' . esc_html($format_metric($queued)) . '</td><td>' . esc_html($format_metric($remote_quality)) . '</td><td>' . esc_html($format_rtt($srtt)) . '</td><td>' . esc_html($format_rtt($remote_srtt)) . '</td><td>' . esc_html($nodes_display) . '</td><td>' . esc_html($control_tx) . '</td></tr>';
             }
         }
         echo '</tbody></table></div>';

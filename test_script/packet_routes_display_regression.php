@@ -5,6 +5,7 @@ function __(string $text, string $domain): string { return $text; }
 function esc_html__(string $text, string $domain): string { return htmlspecialchars($text, ENT_QUOTES); }
 function esc_html($value): string { return htmlspecialchars((string) $value, ENT_QUOTES); }
 function esc_attr($value): string { return htmlspecialchars((string) $value, ENT_QUOTES); }
+function wp_kses_post(string $html): string { return strip_tags($html, "<details><summary><dl><dt><dd>"); }
 function esc_url($value): string { return htmlspecialchars((string) $value, ENT_QUOTES); }
 function sanitize_html_class($value): string { return preg_replace('/[^A-Za-z0-9_-]/', '', (string) $value); }
 function get_option($key, $default = false) { global $maps; return ['port1' => ['maps' => $maps]]; }

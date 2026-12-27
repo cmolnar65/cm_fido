@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') { exit; }
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 
 /** Presentation only: all native actions still go through the terminal dispatcher. */
 final class CM_FIDO_Menu_Trees

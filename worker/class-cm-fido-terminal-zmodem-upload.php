@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') { exit; }
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 
 /** Single-file receive-only ZMODEM state machine, sharing the caller upload completion gate. */
 final class CM_FIDO_Terminal_Zmodem_Upload
@@ -42,6 +44,7 @@ final class CM_FIDO_Terminal_Zmodem_Upload
     public function output(): string { $out = $this->out; $this->out = ''; return $out; }
     public function close(): void
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Write and close the active ZMODEM stream before acknowledging progress.
         if (is_resource($this->stream)) { fclose($this->stream); }
         $this->stream = null;
         $this->success ??= false;
@@ -222,6 +225,7 @@ final class CM_FIDO_Terminal_Zmodem_Upload
             $this->state = 'await_data'; $this->out .= self::hex(9);
         } else {
             if (strlen($data) > $this->length - $this->received || !is_resource($this->stream)
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write and close the active ZMODEM stream before acknowledging progress.
                 || fwrite($this->stream, $data) !== strlen($data)) { $this->cancel(); return; }
             $this->received += strlen($data);
             if ($end === 'j' || $end === 'k') { $this->out .= self::hex(3, $this->received); }

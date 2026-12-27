@@ -102,6 +102,7 @@ function cm_fido_js8_run(): void
             $wasValid = $valid;
             $valid = empty($wpdb->last_error) && CM_FIDO_JS8_Worker_State::valid($settings, $cards, $packet);
             if ($valid !== $wasValid) {
+                // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Send operational failure or recovery status to the worker journal without message content.
                 error_log($valid ? 'JS8 settings restored' : 'JS8 settings unavailable or invalid. Ports suspended, relay work retained.');
             }
             $saved = $valid && !empty($settings['enable_packet_mail']) ? $cards : [];
@@ -117,6 +118,7 @@ function cm_fido_js8_run(): void
                 foreach (array_keys($ports) as $number) {
                     if (!CM_FIDO_File_Retention::prune_log($state . '/mheard-port-' . (int) $number . '.jsonl',
                         (int) ($settings['log_retention_days'] ?? 0), ['received_at'], (int) $now)) {
+                        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Send operational failure or recovery status to the worker journal without message content.
                         error_log('JS8 MHEARD retention failed on port ' . (int) $number);
                     }
                 }

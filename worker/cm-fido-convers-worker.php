@@ -3,7 +3,8 @@
 declare(strict_types=1);
 
 if (PHP_SAPI !== 'cli') {
-    exit;
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
 }
 require_once __DIR__ . '/class-cm-fido-convers-codec.php';
 $options = getopt('', ['wp-path:', 'help']);
@@ -13,6 +14,7 @@ if (isset($options['help'])) {
 }
 $root = $options['wp-path'] ?? getenv('WP_ROOT');
 if (!is_string($root) || !is_file(rtrim($root, '/') . '/wp-load.php')) {
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Send diagnostics only to the CLI error stream.
     fwrite(STDERR, "Set WP_ROOT or pass --wp-path.\n");
     exit(1);
 }
@@ -30,6 +32,7 @@ try {
     $finishBootstrap();
 }
 if (!class_exists('CM_FIDO_Packet_Chat') || !class_exists('CM_FIDO_Packet_Mail_Settings')) {
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Send diagnostics only to the CLI error stream.
     fwrite(STDERR, "Anything Goes BBS Packet Chat is unavailable.\n");
     exit(1);
 }
@@ -42,6 +45,7 @@ $peers = CM_FIDO_Packet_Mail_Settings::convers_peers((string) $config['convers_p
 $channels = CM_FIDO_Packet_Mail_Settings::convers_channels((string) $config['convers_channels']);
 $host = strtolower((string) $config['convers_host']);
 if (!$peers || !$channels || !CM_FIDO_Convers_Codec::validName($host)) {
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Send diagnostics only to the CLI error stream.
     fwrite(STDERR, "Invalid Convers configuration.\n");
     exit(1);
 }
@@ -80,6 +84,7 @@ while (true) {
         }
         try {
             $sock = $link['socket'];
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Use nonblocking Convers sockets and preserve partial sends.
             $data = @fread($sock, 8192);
             if ($data === false || feof($sock)) {
                 throw new RuntimeException('disconnected');
@@ -155,6 +160,7 @@ while (true) {
                             continue;
                         }
                         if (CM_FIDO_Packet_Chat::send($sender['actor'], strtoupper($sender['name']), $sender['topic'], $body, $recipient) !== null) {
+                            // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Send operational failure or recovery status to the worker journal without message content.
                             error_log('Convers message was not accepted by Packet Chat.');
                         }
                     }
@@ -208,6 +214,7 @@ while (true) {
                         continue;
                     }
                     if (strlen($msg['body']) > 200 || preg_match('/[\x00-\x1f\x7f]/', $msg['body'])) {
+                        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Send operational failure or recovery status to the worker journal without message content.
                         error_log('Convers message exceeds the supported wire limit.');
                         continue;
                     }
@@ -231,6 +238,7 @@ while (true) {
                 throw new RuntimeException('output limit exceeded');
             }
             if ($link['output'] !== '') {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use nonblocking Convers sockets and preserve partial sends.
                 $sent = @fwrite($sock, $link['output']);
                 if ($sent === false) {
                     throw new RuntimeException('socket write failed');
@@ -239,10 +247,12 @@ while (true) {
             }
         } catch (Throwable $e) {
             $link['failure'] = $e->getMessage();
+            // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Send operational failure or recovery status to the worker journal without message content.
             error_log('Convers peer ' . $key . ': ' . $link['failure']);
             foreach ($link['users'] as $user) {
                 CM_FIDO_Packet_Chat::leave($user['session']);
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use nonblocking Convers sockets and preserve partial sends.
             fclose($link['socket']);
             $link['socket'] = null;
             $link['users'] = $link['local'] = [];
@@ -263,6 +273,7 @@ while (true) {
         }
         $temp = $statusPath . '.' . getmypid();
         if (@file_put_contents($temp, json_encode(['updated_at' => gmdate('c'), 'peers' => $status])) !== false) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Publish the complete local status snapshot with an atomic rename.
             @rename($temp, $statusPath);
         }
         $nextStatus = $now + 15;

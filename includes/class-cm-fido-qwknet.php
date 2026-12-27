@@ -74,13 +74,14 @@ final class CM_FIDO_QWKNet
 
     private static function field(string $name): string
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- exchange_action verifies the nonce first. Each field is validated by its consumer, including raw Synchronet voting records.
         return is_string($_POST[$name] ?? null) ? wp_unslash($_POST[$name]) : '';
     }
 
     public static function exchange_action(): void
     {
         if (!current_user_can('read')) { return; }
-        $admin = current_user_can('manage_options') && ($_GET['page'] ?? '') === 'cm-fido-qwknet-exchange';
+        $admin = current_user_can('manage_options') && sanitize_text_field(wp_unslash($_GET['page'] ?? '')) === 'cm-fido-qwknet-exchange';
         $user = get_current_user_id();
         $keys = self::peers();
         $notice = '';
@@ -106,6 +107,7 @@ final class CM_FIDO_QWKNet
                         'msgid' => '<' . bin2hex(random_bytes(16)) . '@' . strtolower($config['node']) . '>']);
                     $notice = 'Private message queued for the next packet.';
                 } elseif ($op === 'file' && $admin && $config['exchange_files']) {
+                    // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Check the original PHP upload path with is_uploaded_file and validate the network filename and size below.
                     $upload = $_FILES['network_file'] ?? [];
                     $path = $upload['tmp_name'] ?? ''; $name = $upload['name'] ?? '';
                     if (!is_string($path) || !is_uploaded_file($path) || !is_string($name)
@@ -138,6 +140,7 @@ final class CM_FIDO_QWKNet
                     nocache_headers(); header('Content-Type: application/octet-stream');
                     header('X-Content-Type-Options: nosniff');
                     header('Content-Disposition: attachment; filename="' . $item['name'] . '"');
+                    // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Binary attachment or QWK response with a fixed byte length. HTML escaping corrupts the payload.
                     header('Content-Length: ' . strlen($bytes)); echo $bytes; exit;
                 } else { throw new RuntimeException('Exchange action is not authorized.'); }
             } catch (RuntimeException $error) { $notice = $error->getMessage(); }
@@ -154,7 +157,8 @@ final class CM_FIDO_QWKNet
     public static function exchange_page(): void
     {
         if (!current_user_can('read')) { return; }
-        $admin = current_user_can('manage_options') && ($_GET['page'] ?? '') === 'cm-fido-qwknet-exchange';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
+        $admin = current_user_can('manage_options') && sanitize_text_field(wp_unslash($_GET['page'] ?? '')) === 'cm-fido-qwknet-exchange';
         $user = get_current_user_id(); $keys = self::peers();
         $notice = (string) get_transient('cm_fido_qnet_notice_' . $user);
         delete_transient('cm_fido_qnet_notice_' . $user);
@@ -303,6 +307,7 @@ final class CM_FIDO_QWKNet
             if (!is_int($conference) || $conference < 1 || $conference > 65535 || !is_string($tag) || $tag === '') {
                 throw new RuntimeException('Invalid QWKnet conference mapping.');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use current peer mappings, traffic and duplicate state shared by the QWKnet exchange.
             $area = $wpdb->get_row($wpdb->prepare('SELECT id,area_tag FROM %i WHERE area_tag=%s AND enabled=1 AND uplink_address=%s',
                 CM_FIDO_EchoMail::areas_table(), $tag, ''));
             if (!$area || in_array((int) $area->id, $areas, true)) {
@@ -363,6 +368,7 @@ final class CM_FIDO_QWKNet
     {
         global $wpdb;
         $lock = 'cmf-qnet-' . substr(hash('sha256', $wpdb->prefix . ':' . $peer), 0, 40);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock ownership is connection-specific and must be checked on the live connection.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== 1) {
             throw new RuntimeException('This QWKnet peer is busy.');
         }
@@ -372,6 +378,7 @@ final class CM_FIDO_QWKNet
     private static function unlock(string $lock): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock ownership is connection-specific and must be checked on the live connection.
         $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
     }
 
@@ -402,6 +409,7 @@ final class CM_FIDO_QWKNet
         $count = 0;
         $full = false;
         foreach ($config['areas'] as $conference => $areaId) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use current peer mappings, traffic and duplicate state shared by the QWKnet exchange.
             $rows = $wpdb->get_results($wpdb->prepare(
                 "SELECT m.id,m.author_name AS sender,m.subject,LEFT(m.body,65537) AS body,m.created_at AS posted_at,m.source_type,m.msgid,m.reply_msgid,m.control_data,m.message_number
                  FROM %i m JOIN %i a ON a.id=m.area_id WHERE a.id=%d AND a.enabled=1 AND a.uplink_address=''
@@ -517,13 +525,16 @@ final class CM_FIDO_QWKNet
     /** HTTPS-only Synchronet endpoint, disabled unless the sysop defines a server and nodes. */
     public static function serve(): void
     {
-        if (!self::server() || parse_url($_SERVER['REQUEST_URI'] ?? '', PHP_URL_PATH) !== '/qwk.ssjs') { return; }
+        if (!self::server() || wp_parse_url(esc_url_raw(wp_unslash($_SERVER['REQUEST_URI'] ?? '')), PHP_URL_PATH) !== '/qwk.ssjs') { return; }
         nocache_headers();
         header('X-Content-Type-Options: nosniff');
         if (!is_ssl()) { status_header(403); exit; }
-        $peer = strtoupper((string) ($_SERVER['PHP_AUTH_USER'] ?? ''));
-        $password = (string) ($_SERVER['PHP_AUTH_PW'] ?? '');
-        if ($peer === '' && preg_match('/^Basic ([A-Za-z0-9+\/=]+)$/iD', (string) ($_SERVER['HTTP_AUTHORIZATION'] ?? ''), $m)) {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Preserve credential bytes for exact comparison. Validate peer syntax and compare the password with hash_equals.
+        $peer = strtoupper(wp_unslash($_SERVER['PHP_AUTH_USER'] ?? ''));
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Preserve credential bytes for exact comparison. Validate peer syntax and compare the password with hash_equals.
+        $password = wp_unslash($_SERVER['PHP_AUTH_PW'] ?? '');
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Preserve credential bytes for exact comparison. Validate peer syntax and compare the password with hash_equals.
+        if ($peer === '' && preg_match('/^Basic ([A-Za-z0-9+\/=]+)$/iD', wp_unslash($_SERVER['HTTP_AUTHORIZATION'] ?? ''), $m)) {
             $decoded = base64_decode($m[1], true);
             if (is_string($decoded) && str_contains($decoded, ':')) {
                 [$peer, $password] = explode(':', $decoded, 2); $peer = strtoupper($peer);
@@ -544,10 +555,11 @@ final class CM_FIDO_QWKNet
             if ($pending !== null && ($pending['configuration'] ?? '') !== self::fingerprint($config)) {
                 throw new RuntimeException('Pending hub packet configuration changed.');
             }
-            $method = $_SERVER['REQUEST_METHOD'] ?? '';
+            $method = sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD'] ?? ''));
             if ($pending && !empty($pending['accepted'])) {
                 self::record_delivery($key, $pending);
                 if (!delete_option($option)) { throw new RuntimeException('Could not recover hub receipt.'); }
+                // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The QWKnet peer uses HTTPS Basic authentication and an exact pending archive length, not a browser session.
                 if ($method === 'POST' && isset($_GET['received'])) { $code = 204; }
                 $pending = null;
             }
@@ -569,8 +581,10 @@ final class CM_FIDO_QWKNet
                     header('Content-Type: application/octet-stream');
                     header('Content-Disposition: attachment; filename="' . $config['node'] . '.QWK"');
                 }
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The QWKnet peer uses HTTPS Basic authentication and an exact pending archive length, not a browser session.
             } elseif ($method === 'POST' && isset($_GET['received'])) {
-                $length = $_GET['received'];
+                // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The QWKnet peer uses HTTPS Basic authentication and an exact pending archive length, not a browser session. Require decimal digits and match the exact archive length before confirming pickup.
+                $length = wp_unslash($_GET['received']);
                 if (!is_string($length) || !ctype_digit($length) || !$pending
                     || strlen(base64_decode($pending['archive'], true) ?: '') !== (int) $length) { $code = 400; }
                 else {
@@ -590,6 +604,7 @@ final class CM_FIDO_QWKNet
             $response = ''; $code = 503;
         } finally { if ($lock !== null) { self::unlock($lock); } }
         status_header($code);
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Binary attachment or QWK response with a fixed byte length. HTML escaping corrupts the payload.
         if ($response !== '') { header('Content-Length: ' . strlen($response)); echo $response; }
         exit;
     }
@@ -599,6 +614,7 @@ final class CM_FIDO_QWKNet
         global $wpdb;
         foreach ($pending['manifest'] as $conference => $ids) {
             foreach ($ids as $id) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use current peer mappings, traffic and duplicate state shared by the QWKnet exchange.
                 $row = $wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE id=%d AND area_id=%d AND status='published'
                     AND (source_type='local' OR (%d=1 AND source_type='qwknet'))",
                     CM_FIDO_EchoMail::messages_table(), $id, $config['areas'][$conference] ?? 0, (int) !empty($config['server'])));
@@ -628,6 +644,7 @@ final class CM_FIDO_QWKNet
         global $wpdb;
         foreach ($pending['manifest'] as $conference => $ids) {
             foreach ($ids as $id) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use current peer mappings, traffic and duplicate state shared by the QWKnet exchange.
                 if ($wpdb->query($wpdb->prepare('INSERT IGNORE INTO %i (caller_key,conference_no,message_id) VALUES (%s,%d,%d)',
                     $wpdb->prefix . 'cm_fido_qwk_delivered', 'qnet:' . $key, $conference, $id)) === false) {
                     throw new RuntimeException('Could not save QWKnet delivery receipt.');
@@ -646,6 +663,7 @@ final class CM_FIDO_QWKNet
         $config = self::configuration($hub);
         global $wpdb;
         $lock = 'cmf-qnet-' . substr(hash('sha256', $wpdb->prefix . ':' . $hub), 0, 40);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock ownership is connection-specific and must be checked on the live connection.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== 1) {
             throw new RuntimeException('This hub is already being polled.');
         }
@@ -697,6 +715,7 @@ final class CM_FIDO_QWKNet
                 }
                 foreach ($pending['manifest'] as $conference => $ids) {
                     foreach ($ids as $id) {
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use current peer mappings, traffic and duplicate state shared by the QWKnet exchange.
                         $result = $wpdb->query($wpdb->prepare(
                             'INSERT IGNORE INTO %i (caller_key,conference_no,message_id) VALUES (%s,%d,%d)',
                             $wpdb->prefix . 'cm_fido_qwk_delivered', 'qnet:' . $hub, $conference, $id));
@@ -725,6 +744,7 @@ final class CM_FIDO_QWKNet
             }
             return 'Hub poll complete. Outbound: ' . $sent . '; inbound: ' . $stored . '; duplicates or loops: ' . $duplicates . '.';
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock ownership is connection-specific and must be checked on the live connection.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
     }

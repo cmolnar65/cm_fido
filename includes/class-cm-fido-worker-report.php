@@ -76,6 +76,7 @@ final class CM_FIDO_Worker_Report
         $path = self::DIRECTORY . '/manual-request';
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Check local PHP process access to the fixed systemd marker.
         return !in_array(self::restartHelperState(), ['missing', 'not_executable'], true)
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Check the effective local web user permission on the preinstalled systemd request marker.
             && ($units[self::MANUAL]['ActiveState'] ?? '') === 'active' && is_file($path) && is_writable($path);
     }
 

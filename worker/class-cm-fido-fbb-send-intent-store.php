@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 
 /** begin() must durably record an intent before returning; never store payloads. */
 interface CM_FIDO_FBB_Send_Intent_Store
@@ -27,6 +29,7 @@ final class CM_FIDO_FBB_File_Send_Intent_Store implements CM_FIDO_FBB_Send_Inten
     {
         $resolved = realpath($directory);
         if (!function_exists('fsync') || $resolved === false || is_link($directory)
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
             || !is_dir($resolved) || !is_writable($resolved) || (($permissions = @fileperms($resolved)) === false)
             || ($permissions & 0077) !== 0) {
             throw new RuntimeException('A writable private FBB journal directory and PHP fsync support are required.');
@@ -59,19 +62,23 @@ final class CM_FIDO_FBB_File_Send_Intent_Store implements CM_FIDO_FBB_Send_Inten
             }
             $path = $this->path($peer, $session, $sequence);
             $oldMask = umask(0077);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
             try { $file = @fopen($path, 'x+b'); }
             finally { umask($oldMask); }
             if (!is_resource($file)) throw new RuntimeException('FBB send intent already exists or cannot be created.');
             try {
                 $remaining = $record . "\n";
                 while ($remaining !== '') {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
                     $written = @fwrite($file, $remaining);
                     if ($written === false || $written === 0) throw new RuntimeException('Cannot write FBB send intent.');
                     $remaining = (string) substr($remaining, $written);
                 }
                 if (!@fflush($file) || !@fsync($file)) throw new RuntimeException('Cannot sync FBB send intent.');
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
             } finally { fclose($file); }
             $this->syncDirectory();
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
         } finally { flock($lock, LOCK_UN); fclose($lock); }
     }
 
@@ -104,6 +111,7 @@ final class CM_FIDO_FBB_File_Send_Intent_Store implements CM_FIDO_FBB_Send_Inten
                     'valid'=>(bool) $valid, 'outstanding'=>$valid ? $data['outstanding'] : []];
             }
             return $records;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
         } finally { flock($lock, LOCK_UN); fclose($lock); }
     }
 
@@ -114,8 +122,10 @@ final class CM_FIDO_FBB_File_Send_Intent_Store implements CM_FIDO_FBB_Send_Inten
         $lock = $this->peerLock($peer);
         try {
             $path = $this->path($peer, $session, $sequence);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
             if (is_link($path) || !is_file($path) || !@unlink($path)) throw new RuntimeException('Cannot resolve FBB send intent.');
             $this->syncDirectory();
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
         } finally { flock($lock, LOCK_UN); fclose($lock); }
     }
 
@@ -144,17 +154,21 @@ final class CM_FIDO_FBB_File_Send_Intent_Store implements CM_FIDO_FBB_Send_Inten
         $path = $this->directory . '/.fbb-' . $peer . '.lock';
         if (is_link($path)) throw new RuntimeException('Invalid FBB peer journal lock.');
         $oldMask = umask(0077);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
         try { $lock = @fopen($path, 'c+b'); }
         finally { umask($oldMask); }
         if (!is_resource($lock)) throw new RuntimeException('Cannot open FBB peer journal lock.');
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
         if (!@flock($lock, LOCK_EX | LOCK_NB)) { fclose($lock); throw new RuntimeException('FBB peer journal is busy.'); }
         return $lock;
     }
     private function syncDirectory(): void
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
         $dir = @fopen($this->directory, 'r');
         if (!is_resource($dir)) throw new RuntimeException('Cannot open FBB journal directory for sync.');
         try { if (!@fsync($dir)) throw new RuntimeException('Cannot sync FBB journal directory.'); }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive creation and atomic intent publication before transmitting an FBB frame.
         finally { fclose($dir); }
     }
     private static function validatePeer(string $peer): void

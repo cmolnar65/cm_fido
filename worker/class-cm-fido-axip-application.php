@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
 
 /**
  * One application per pipe pair. Only one request may be in flight. A child
@@ -27,6 +30,7 @@ final class CM_FIDO_AXIP_Application
         self::reap();
         if (self::$count >= 64) throw new RuntimeException('AX/IP application limit.');
         [$root,$server] = $environment;
+        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Isolate application work in a supervised PHP child using an argument array.
         $this->process = @proc_open([PHP_BINARY,__DIR__.'/cm-fido-axip-application.php',$root,$server],
             [['pipe','r'],['pipe','w'],['file','/dev/null','a']],$this->pipes);
         if (!$this->process) throw new RuntimeException('Cannot start AX/IP application.');
@@ -76,10 +80,12 @@ final class CM_FIDO_AXIP_Application
             throw new RuntimeException('AX/IP application deadline.');
         }
         if ($this->output !== '') {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Bound the child IPC exchange so the parent can continue servicing radio timers.
             $n = @fwrite($this->pipes[0],$this->output,131072);
             if ($n === false) throw new RuntimeException('Application pipe closed.');
             $this->output = substr($this->output,$n);
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Bound the child IPC exchange so the parent can continue servicing radio timers.
         $bytes = @fread($this->pipes[1],131072);
         if ($bytes === false || ($bytes === '' && feof($this->pipes[1]))) throw new RuntimeException('Application exited.');
         $this->input .= $bytes;
@@ -114,6 +120,7 @@ final class CM_FIDO_AXIP_Application
     {
         if (!$this->process) return;
         if ($this->deadline !== null) --self::$busy;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Bound the child IPC exchange so the parent can continue servicing radio timers.
         foreach ($this->pipes as $pipe) fclose($pipe);
         self::$retiring[] = [$this->process,hrtime(true)/1e9+2];
         $this->process = null;

@@ -197,6 +197,7 @@ final class CM_FIDO_FBB_IPC_Codec
     {
         $this->failed = true;
         $this->buffer = '';
+        // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal protocol exception, not HTML. Preserve the original failure for the CLI supervisor.
         throw new CM_FIDO_FBB_IPC_Protocol_Error($message);
     }
 }

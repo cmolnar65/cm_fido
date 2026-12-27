@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 
 /** Read the retained AX/IP JSONL only when an administrator requests a window. */
 final class CM_FIDO_FBB_Activity
@@ -27,6 +29,7 @@ final class CM_FIDO_FBB_Activity
 
     public static function read(string $path, int $minutes, int $now): array
     {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Read a bounded section of the live journal through a seekable local descriptor.
         $stream = @fopen($path, 'rb');
         if (!$stream) throw new RuntimeException('AX/IP log unavailable. Check the worker log path and permissions.');
         $size = fstat($stream)['size'];
@@ -78,6 +81,7 @@ final class CM_FIDO_FBB_Activity
                 $e['transport'] ?? '', $e['phase'] ?? '', $e['diagnostic'] ?? $e['sid_reason'] ?? $e['reason'] ?? $e['advertised_mode'] ?? ''];
             if (count($recent) > 100) array_shift($recent);
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Read a bounded section of the live journal through a seekable local descriptor.
         fclose($stream);
         ksort($rows);
         return compact('rows','recent','first','limited');
@@ -90,7 +94,8 @@ final class CM_FIDO_FBB_Activity
             echo '<a class="button" href="'.esc_url(admin_url('admin.php?page=cm-fido-packet-report&fbb_minutes='.$value)).'">'.esc_html($label).'</a> ';
         }
         echo '</p>';
-        $minutes = (int)($_GET['fbb_minutes'] ?? 0);
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
+        $minutes = (int)sanitize_text_field(wp_unslash($_GET['fbb_minutes'] ?? '0'));
         if (!isset(self::WINDOWS[$minutes])) return;
         $now = time();
         $path = getenv('CM_FIDO_PORT1_LOG') ?: (defined('CM_FIDO_PORT1_LOG') ? CM_FIDO_PORT1_LOG : '/var/lib/cm-fido-packet/axip.jsonl');

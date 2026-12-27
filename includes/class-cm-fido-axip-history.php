@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
-if (!defined('ABSPATH') && PHP_SAPI!=='cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 require_once __DIR__.'/class-cm-fido-axip-inventory.php';
 
 /** Historical analysis never feeds bytes back through a live link. */
@@ -65,6 +67,7 @@ final class CM_FIDO_AXIP_History
     private static function reconcile(array $proposal,string $body,string $peer): string
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Correlate current BID and message storage state across independently running receivers.
         $bid=$wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE bid_key=%s',
             CM_FIDO_Packet_Bulletins::bids_table(),$proposal['bid_key']),ARRAY_A);
         if ($wpdb->last_error!=='') return 'lookup failed';
@@ -77,6 +80,7 @@ final class CM_FIDO_AXIP_History
             default=>null
         };
         if (!$table) return 'unverified BID';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Correlate current BID and message storage state across independently running receivers.
         $stored=$wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d',$table,$bid['storage_id']),ARRAY_A);
         if (!$stored || $wpdb->last_error!=='' || $stored['bid_key']!==$proposal['bid_key']
             || $stored['source_map_peer']!==$peer || $stored['message_type']!==$proposal['type']

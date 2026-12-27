@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 
 /** Shared allowlist for the private operator export and CLI report. */
 final class CM_FIDO_AXIP_Partners
@@ -48,6 +50,7 @@ final class CM_FIDO_AXIP_Partners
         $sql = "SELECT peer,record_type,state,resolution,COUNT(*) AS records,MIN(created_at) AS oldest_utc,MAX(updated_at) AS latest_utc
             FROM %i WHERE SUBSTRING_INDEX(peer,'-',1) IN (".implode(',',array_fill(0,count($bases),'%s')).")
             GROUP BY peer,record_type,state,resolution ORDER BY latest_utc DESC";
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Report current recovery for validated callsigns. Only the number of %s placeholders varies and wpdb prepares every value.
         $report['recovery'] = $wpdb->get_results($wpdb->prepare($sql, $table, ...$bases), ARRAY_A);
         if ($wpdb->last_error) {
             $report['recovery'] = 'Recovery table unavailable';
@@ -55,6 +58,7 @@ final class CM_FIDO_AXIP_Partners
             $sql = "SELECT peer,record_type,state,CASE WHEN record_type='outbound' THEN frame_id ELSE '' END AS outbound_bid,
                 created_at,updated_at FROM %i WHERE state<>'resolved' AND SUBSTRING_INDEX(peer,'-',1) IN ("
                 .implode(',',array_fill(0,count($bases),'%s')).") ORDER BY updated_at DESC LIMIT 50";
+            // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Report current recovery for validated callsigns. Only the number of %s placeholders varies and wpdb prepares every value.
             $report['unresolved_latest_50'] = $wpdb->get_results($wpdb->prepare($sql, $table, ...$bases), ARRAY_A);
         }
         $wpdb->suppress_errors($previous);
@@ -76,8 +80,8 @@ final class CM_FIDO_AXIP_Partners
     {
         if (!current_user_can('manage_options')) wp_die('Administrator access required.', '', ['response'=>403]);
         check_admin_referer('cm_fido_axip_partners');
-        $input = $_POST['calls'] ?? '';
-        $calls = is_string($input) ? preg_split('/[\s,]+/',trim(wp_unslash($input)),-1,PREG_SPLIT_NO_EMPTY) : [];
+        $input = sanitize_textarea_field(wp_unslash($_POST['calls'] ?? ''));
+        $calls = is_string($input) ? preg_split('/[\s,]+/',trim($input),-1,PREG_SPLIT_NO_EMPTY) : [];
         try {
             $data = self::collect($calls);
         } catch (InvalidArgumentException $error) {

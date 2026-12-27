@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
 
 /** Schedule expensive initial message searches without sharing DB connections.
  * Selection is read-only. The sender reserves the row and the parent owns link writes.

@@ -43,6 +43,7 @@ final class CM_FIDO_KISS_Port_Settings
     {
         global $wpdb;
         $lock = 'cm_fido_radio_ports_' . md5($wpdb->options);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock ownership is connection-specific and must be checked on the live connection.
         if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)', $lock)) !== '1') {
             return 'Radio port settings are busy; try again';
         }
@@ -88,6 +89,7 @@ final class CM_FIDO_KISS_Port_Settings
             }
             return 'BBS JS8Modem groups saved: ' . ($groups ? implode(' ', $groups) : '(none)');
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- MySQL advisory lock ownership is connection-specific and must be checked on the live connection.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
     }
@@ -1016,7 +1018,7 @@ final class CM_FIDO_KISS_Port_Settings
         check_admin_referer('cm_fido_kiss_recovery_' . $port);
         $card = self::ports()[$port] ?? [];
         $action = sanitize_key($_POST['operation'] ?? '');
-        $peer = strtoupper(trim(wp_unslash((string) ($_POST['peer'] ?? ''))));
+        $peer = strtoupper(sanitize_text_field(wp_unslash($_POST['peer'] ?? '')));
         if (empty($card['enabled']) || !in_array($card['driver'] ?? 'kiss', ['kiss','agw'], true)
             || !in_array($action, ['scan','retry','archive','restore'], true)
             || ($action !== 'scan' && !preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $peer))
@@ -1026,13 +1028,16 @@ final class CM_FIDO_KISS_Port_Settings
 
         // Single mailbox shared with the CLI worker. Never replace an unexpired request.
         $key = 'cm_fido_kiss_recovery_request';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate a single recovery request with the KISS worker using live option state.
         $old = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, $key));
         if ($old !== null && (maybe_unserialize($old)['expires'] ?? 0) < time()) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate a single recovery request with the KISS worker using live option state.
             $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE option_name=%s AND BINARY option_value=%s',
                 $wpdb->options, $key, $old));
         }
         $request = compact('port','peer','action') + ['user'=>get_current_user_id(),
             'endpoint'=>CM_FIDO_RF_Beacon::endpoint($card), 'expires'=>time()+30];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate a single recovery request with the KISS worker using live option state.
         if ($wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",
             $wpdb->options, $key, maybe_serialize($request))) !== 1) {
             wp_die('Recovery request busy or unavailable. Try again in 30 seconds.');
@@ -1103,7 +1108,7 @@ final class CM_FIDO_KISS_Port_Settings
             <?php if (($port['driver'] ?? '') === 'js8modem'): ?>
                 <p class="description"><?php esc_html_e('SPEED changes BBS TX only. All supported A/B/E receive modes are enabled and verified on connection. TX defaults to Normal on worker start; reconnects retain the selection.', 'anything-goes-bbs'); ?></p>
                 <?php if ($connected && isset($status['tx_speed']) && is_array($status['rx_modes'] ?? null)): ?>
-                    <p><?php echo esc_html(sprintf(__('TX speed: %1$s; confirmed RX modes: %2$s', 'anything-goes-bbs'),
+                    <p><?php /* translators: 1: transmit speed, 2: active receive modes. */ echo esc_html(sprintf(__('TX speed: %1$s; confirmed RX modes: %2$s', 'anything-goes-bbs'),
                         [0=>'Normal (A)',1=>'Fast (B)',4=>'Slow (E)'][$status['tx_speed']] ?? '?', implode(', ', $status['rx_modes']))); ?></p>
                 <?php endif; ?>
             <?php endif; ?>
@@ -1264,7 +1269,7 @@ final class CM_FIDO_KISS_Port_Settings
                 __('JS8Net station: %1$s. Rig: %2$s.', 'anything-goes-bbs'),
                 $status['station_call'] ?: '—', $status['rig_online'] ? __('Online', 'anything-goes-bbs') : __('Offline', 'anything-goes-bbs')
             )); ?></p>
-            <p><?php echo esc_html(sprintf(__('Dial: %1$s Hz. PTT: %2$s. RX protection: %3$s.', 'anything-goes-bbs'),
+            <p><?php /* translators: 1: dial frequency in Hz, 2: transmitter state, 3: receive protection state. */ echo esc_html(sprintf(__('Dial: %1$s Hz. PTT: %2$s. RX protection: %3$s.', 'anything-goes-bbs'),
                 $status['dial'] ?? '—', isset($status['ptt']) ? ($status['ptt'] ? 'ON' : 'OFF') : 'unknown',
                 $status['rx_protection'] ?? 'unknown')); ?></p>
         <?php endif; ?>

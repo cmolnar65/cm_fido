@@ -48,11 +48,14 @@ final class CM_FIDO_AX25_Terminal_Bridge
     public function suspendKiss(): void
     {
         if (!$this->directKiss) return;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the live AX.25 terminal socket with partial reads and writes.
         foreach ($this->clients as $client) fclose($client['socket']);
         $this->clients = $this->owners = [];
         $socket = @stream_socket_accept($this->listener,0);
         if ($socket) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the live AX.25 terminal socket with partial reads and writes.
             @fwrite($socket,"ERR Radio port suspended\n");
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the live AX.25 terminal socket with partial reads and writes.
             fclose($socket);
         }
     }

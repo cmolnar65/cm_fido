@@ -1,6 +1,10 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli') exit(1);
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
+// phpcs:ignore PluginCheck.CodeAnalysis.PHPErrorReporting.IniDirectiveDisplay_errors, Squiz.PHP.DiscouragedFunctions.Discouraged -- Disable display only in this CLI child so PHP diagnostics cannot corrupt framed stdout.
 ini_set('display_errors', '0');
 require_once __DIR__ . '/wordpress-bootstrap-guard.php';
 require_once __DIR__ . '/class-cm-fido-fbb-ipc-codec.php';
@@ -28,6 +32,7 @@ try {
     if (!isset($wpdb) || !($wpdb instanceof wpdb) || !CM_FIDO_FBB_Recovery_DB::install()) throw new RuntimeException('FBB recovery database unavailable.');
     $codec = new CM_FIDO_FBB_IPC_Codec($peer, $channel);
     while (true) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Exchange length-bounded journal records on the supervised CLI pipes.
         $bytes = fread(STDIN, 8192);
         if ($bytes === false) throw new RuntimeException('Journal IPC read failed.');
         if ($bytes === '' && feof(STDIN)) { $codec->finishInput(); exit(0); }
@@ -58,6 +63,7 @@ try {
             if (!is_string($reply)) throw new RuntimeException('Cannot encode journal response.');
             $wire = $codec->encode($intent ? 'intent_result' : 'claim_result', $reply);
             while ($wire !== '') {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Exchange length-bounded journal records on the supervised CLI pipes.
                 $written = fwrite(STDOUT, $wire);
                 if ($written === false || $written === 0) throw new RuntimeException('Journal IPC write failed.');
                 $wire = (string) substr($wire, $written);
@@ -67,6 +73,7 @@ try {
         }
     }
 } catch (Throwable $error) {
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Send diagnostics only to the CLI error stream.
     fwrite(STDERR, "FBB journal child stopped.\\n");
     exit(1);
 }

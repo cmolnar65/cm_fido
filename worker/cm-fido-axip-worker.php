@@ -561,21 +561,28 @@ function cm_fido_axip_spool_usage(string $spool): array
 function cm_fido_axip_atomic_write(string $path, string $bytes): bool
 {
     $tmp = $path . '.' . bin2hex(random_bytes(8)) . '.tmp';
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
     $stream = @fopen($tmp, 'xb');
     if (!$stream) return false;
     try {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod, WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
         if (!@chmod($tmp, 0640) || @fwrite($stream, $bytes) !== strlen($bytes) || !@fflush($stream)
             || (function_exists('fsync') && !@fsync($stream))) return false;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose, WordPress.WP.AlternativeFunctions.rename_rename -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
         if (!@fclose($stream) || !@rename($tmp, $path)) return false;
         if (function_exists('fsync')) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
             $directory = @fopen(dirname($path), 'r');
             if (!$directory) return false;
             try { return @fsync($directory); }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
             finally { fclose($directory); }
         }
         return true;
     } finally {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
         if (is_resource($stream)) fclose($stream);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
         if (file_exists($tmp)) @unlink($tmp);
     }
 }
@@ -596,6 +603,7 @@ function cm_fido_axip_resources(array $sockets): array
         if (!empty($stat['ino'])) $inodes[$stat['ino']] = true;
     }
     foreach (['/proc/net/udp','/proc/net/udp6'] as $path) {
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
         $file = @fopen($path,'r');
         if (!$file) continue;
         while (($line = fgets($file)) !== false) {
@@ -604,6 +612,7 @@ function cm_fido_axip_resources(array $sockets): array
                 $drops = ($drops ?? 0) + (int)$fields[12];
             }
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Preserve exclusive local staging, flush, fsync and atomic rename for crash-safe AX/IP state.
         fclose($file);
     }
     return ['cpu_seconds'=>$cpu === null ? null : round($cpu,2),'udp_drops'=>$drops];
@@ -2727,6 +2736,7 @@ function cm_fido_axip_run(array $options): int
 }
 
 // Loading the worker's protocol functions for offline tests must not open listeners.
+// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Before WordPress bootstrap the CLI script path is unslashed and checked by realpath against this file.
 if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__) return;
 
 try {

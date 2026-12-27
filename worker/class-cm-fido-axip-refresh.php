@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
 
 /** One bounded, disposable reader. Never pass a WordPress connection across processes. */
 final class CM_FIDO_AXIP_Refresh
@@ -32,6 +35,7 @@ final class CM_FIDO_AXIP_Refresh
         if (!$this->process) {
             if ($now < $this->next) return null;
             $this->next = $now + ($this->publisher ? 2 : 10);
+            // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- Isolate blocking database refreshes in a PHP subprocess with nonblocking parent pipes.
             $this->process = function_exists('proc_open') ? @proc_open($this->command,
                 [0=>$this->publisher ? ['pipe','r'] : ['file','/dev/null','r'],1=>['pipe','w'],2=>['file','/dev/null','a']], $pipes) : false;
             if (!$this->process) return ['error'=>'reader_unavailable'];
@@ -50,10 +54,12 @@ final class CM_FIDO_AXIP_Refresh
         }
         if (is_resource($this->input)) {
             if ($this->writing !== '') {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Service local pipes and sockets outside the link loop without blocking other ports.
                 $written = @fwrite($this->input,$this->writing,131072);
                 if ($written === false) $this->aborted = true;
                 else $this->writing = substr($this->writing,$written);
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Service local pipes and sockets outside the link loop without blocking other ports.
             if ($this->aborted || $this->writing === '') fclose($this->input);
         }
         $this->bytes .= (string) stream_get_contents($this->output, 131072);
@@ -81,7 +87,9 @@ final class CM_FIDO_AXIP_Refresh
     {
         if (!$this->process) return;
         if (proc_get_status($this->process)['running']) proc_terminate($this->process, 9);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Service local pipes and sockets outside the link loop without blocking other ports.
         if (is_resource($this->input)) fclose($this->input);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Service local pipes and sockets outside the link loop without blocking other ports.
         fclose($this->output);
         proc_close($this->process);
         $this->process = null;
@@ -128,6 +136,7 @@ final class CM_FIDO_AXIP_Refresh
         }
         $opened = cm_fido_axip_open_sockets($add);
         $sockets = array_merge($keep, $opened);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Service local pipes and sockets outside the link loop without blocking other ports.
         foreach ($old as $socket) fclose($socket['socket']);
     }
 
@@ -170,9 +179,11 @@ final class CM_FIDO_AXIP_Refresh
                     if ($map['tcp_mode'] !== 'slave' || in_array($map['port'],$oldTcp,true)) continue;
                     $socket = @stream_socket_server('tcp://0.0.0.0:' . $map['port']);
                     if (!$socket) return 'bind_failed';
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Service local pipes and sockets outside the link loop without blocking other ports.
                     fclose($socket);
                 }
             } catch (Throwable $error) { return 'bind_failed'; }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Service local pipes and sockets outside the link loop without blocking other ports.
             finally { foreach ($ports as $port) fclose($port['socket']); }
             return 'restart_ready';
         }

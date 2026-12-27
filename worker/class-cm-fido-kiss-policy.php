@@ -1,6 +1,9 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
 
 /** Read a coherent option snapshot outside the long-running WordPress cache. */
 final class CM_FIDO_KISS_Policy
@@ -11,9 +14,10 @@ final class CM_FIDO_KISS_Policy
         $keys = [CM_FIDO_Settings::OPTION_NAME,CM_FIDO_KISS_Port_Settings::OPTION_NAME,
             CM_FIDO_Packet_Mail_Settings::OPTION_NAME,CM_FIDO_Packet_Mail_Settings::FORWARDING_OPTION,
             CM_FIDO_APRS::OPTION_NAME,'cm_fido_kiss_recovery_request'];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The CLI worker must see concurrent option changes and consume recovery requests once.
         $rows = $wpdb->get_results($wpdb->prepare(
             'SELECT option_name,option_value FROM %i WHERE option_name IN (%s,%s,%s,%s,%s,%s)',
-            $wpdb->options,...$keys),ARRAY_A);
+            $wpdb->options, $keys[0], $keys[1], $keys[2], $keys[3], $keys[4], $keys[5]),ARRAY_A);
         if (!is_array($rows) || $wpdb->last_error) return [];
         $raw = array_column($rows,'option_value','option_name');
         $values = [];
@@ -50,6 +54,7 @@ final class CM_FIDO_KISS_Policy
         global $wpdb;
         if (($request['expires'] ?? 0)<time() || ($request['endpoint'] ?? null)!==CM_FIDO_RF_Beacon::endpoint($card)
             || !user_can((int)($request['user'] ?? 0),'manage_options')) return false;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The CLI worker must see concurrent option changes and consume recovery requests once.
         return $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE option_name=%s AND BINARY option_value=%s',
             $wpdb->options,'cm_fido_kiss_recovery_request',maybe_serialize($request)))===1;
     }

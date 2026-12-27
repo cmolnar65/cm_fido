@@ -2,7 +2,11 @@
 declare(strict_types=1);
 
 // Standalone supervised child; STDOUT is reserved exclusively for framed IPC.
-if (PHP_SAPI !== 'cli') exit(1);
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    return; // Never start a CLI worker from a WordPress web request.
+}
+// phpcs:ignore PluginCheck.CodeAnalysis.PHPErrorReporting.IniDirectiveDisplay_errors, Squiz.PHP.DiscouragedFunctions.Discouraged -- Disable display only in this CLI child so PHP diagnostics cannot corrupt framed stdout.
 ini_set('display_errors', '0');
 require_once __DIR__ . '/wordpress-bootstrap-guard.php';
 
@@ -28,6 +32,7 @@ try {
     }
     $root = cm_fido_worker_wp_root($options['wp-path']);
     $spool = realpath($options['spool']);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Use the framed CLI channel without buffering or mixing diagnostics into protocol output.
     if ($root === null || $spool === false || !is_dir($spool) || !is_writable($spool)) {
         throw new RuntimeException('Child WordPress or spool path is unavailable.');
     }
@@ -58,6 +63,7 @@ try {
     $log = static function (array $event) use ($peer): void {
         $name = $event['event'] ?? '';
         if (is_string($name) && preg_match('/\A[a-z0-9_]{1,80}\z/D', $name)) {
+            // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Send operational failure or recovery status to the worker journal without message content.
             error_log('FBB receiver child ' . strtoupper($peer) . ' ' . $name);
         }
     };
@@ -77,6 +83,7 @@ try {
             if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) throw new RuntimeException('FBB peer ownership was lost.');
             $processed = $runtime->pump();
             while (($bytes = $runtime->output(8192)) !== '') {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the framed CLI channel without buffering or mixing diagnostics into protocol output.
                 $written = fwrite(STDOUT, $bytes);
                 if ($written === false || $written === 0) throw new RuntimeException('IPC write failed.');
                 $runtime->consumeOutput($written);
@@ -90,6 +97,7 @@ try {
         }
         $limit = min(8192, $runtime->availableInput());
         if ($limit <= 0) throw new RuntimeException('IPC input limit reached.');
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Use the framed CLI channel without buffering or mixing diagnostics into protocol output.
         $bytes = fread(STDIN, $limit);
         if ($bytes === false) throw new RuntimeException('IPC read failed.');
         if ($bytes === '' && feof(STDIN)) $runtime->endInput();
@@ -100,6 +108,7 @@ try {
         try { CM_FIDO_FBB_Recovery_DB::releaseOwner($peer); } catch (Throwable $ignored) {}
     }
     // Avoid exposing payloads, exception chains, paths, or credentials in logs.
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Send diagnostics only to the CLI error stream.
     fwrite(STDERR, "FBB receiver child stopped.\n");
     exit(1);
 }

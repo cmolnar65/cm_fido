@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 require_once __DIR__ . '/class-cm-fido-fbb-frame-handoff.php';
 require_once __DIR__ . '/class-cm-fido-fbb-send-intent-store.php';
 
@@ -106,6 +108,7 @@ final class CM_FIDO_FBB_Parent_Dispatch
             }
         } catch (Throwable $error) {
             $this->failed = true;
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Internal protocol exception, not HTML. Preserve the original failure for the CLI supervisor.
             throw new RuntimeException('FBB parent dispatch failed; send outcome may be unknown.', 0, $error);
         }
         return $processed;

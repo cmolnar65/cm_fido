@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') {
-    exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
 }
 
 /** Single-file YMODEM CRC receiver for bounded REP or caller file uploads. No filesystem paths are accepted. */
@@ -63,6 +63,7 @@ final class CM_FIDO_Terminal_Upload
     public function close(): void
     {
         if (is_resource($this->stream)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the live upload stream for bounded chunks and immediate transfer acknowledgements.
             fclose($this->stream);
         }
         $this->stream = null;
@@ -74,6 +75,7 @@ final class CM_FIDO_Terminal_Upload
     {
         $this->success = false;
         if (is_resource($this->stream)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use the live upload stream for bounded chunks and immediate transfer acknowledgements.
             fclose($this->stream);
         }
         $this->stream = null;
@@ -171,6 +173,7 @@ final class CM_FIDO_Terminal_Upload
                 return;
             } else {
                 $chunk = substr($data, 0, $this->length - $this->received);
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Use the live upload stream for bounded chunks and immediate transfer acknowledgements.
                 if (!is_resource($this->stream) || fwrite($this->stream, $chunk) !== strlen($chunk)) {
                     $this->cancel();
                     return;

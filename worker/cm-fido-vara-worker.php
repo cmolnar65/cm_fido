@@ -88,6 +88,7 @@ function cm_fido_vara_run(): void
                 $ports[$number] = new CM_FIDO_VARA_Port($port, cm_fido_vara_station($config),
                     CM_FIDO_KISS_Port_Settings::varaSocketPath((int) $number));
                 $spool = $state . '/mail-port-' . $number;
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir, WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Create the modem spool with local group permissions and check worker write access.
                 if (empty($port['listen_only']) && (is_dir($spool) || @mkdir($spool, 0750)) && !is_link($spool) && is_writable($spool)) {
                     $ports[$number]->enableForwarding($spool, static function (array $event) use ($number): void {
                         cm_fido_vara_log($event['event'], json_encode(['port' => $number] + $event));

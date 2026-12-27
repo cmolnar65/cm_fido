@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 require_once __DIR__ . '/class-cm-fido-fbb-ipc-codec.php';
 require_once __DIR__ . '/class-cm-fido-axip-outbound.php';
 
@@ -180,6 +182,7 @@ final class CM_FIDO_FBB_Recovery_DB
         if (!self::ownerIsHeld($peer)) return false;
         $digest = self::spoolDigest($spool, $id);
         if ($digest === null) return false;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
         return $wpdb->query($wpdb->prepare(
             "UPDATE %i SET resolution='cleanup_ready',payload=%s,version=version+1,updated_at=UTC_TIMESTAMP()
              WHERE record_id=%s AND owner_session=%s AND peer=%s AND state='claimed' AND resolution=''
@@ -226,9 +229,11 @@ final class CM_FIDO_FBB_Recovery_DB
             if (($claim && $claim['state'] !== 'resolved') || !self::canStartReceiver($peer)
                 || in_array($id,(array)($checkpoint['pending_queue_ids'] ?? []),true)) return false;
             $archive = "$spool/.quarantine";
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Quarantine the verified frame by atomic rename into a private local directory while the peer lock is held.
             if (is_link($archive) || (!is_dir($archive) && !@mkdir($archive,0700))
                 || (fileperms($archive) & 0077) || file_exists("$archive/$id.json") || is_link("$archive/$id.json")
                 || is_link($path) || @hash_file('sha256',$path) !== $digest || !self::ownerIsHeld($peer)) return false;
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Quarantine the verified frame by atomic rename into a private local directory while the peer lock is held.
             return @rename($path,"$archive/$id.json");
         } finally {
             self::releaseOwner($peer);
@@ -238,6 +243,7 @@ final class CM_FIDO_FBB_Recovery_DB
     public static function frameInventory(bool $includeSpool = true): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
         $ids = $wpdb->get_col($wpdb->prepare(
             "SELECT frame_id FROM %i WHERE (record_type='claim' AND state='claimed') OR (%d=1 AND record_type='spool')", self::table(),(int)$includeSpool));
         if ($wpdb->last_error !== '') throw new RuntimeException('Cannot list pending frames.');
@@ -259,6 +265,7 @@ final class CM_FIDO_FBB_Recovery_DB
                 else ++$summary['review'];
             } catch (Throwable $e) { ++$summary['review']; }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT peer,owner_session,frame_id,payload,resolution FROM %i WHERE record_type='claim' AND state='claimed'
              ORDER BY (resolution='cleanup_ready') DESC,updated_at", $table), ARRAY_A);
@@ -275,6 +282,7 @@ final class CM_FIDO_FBB_Recovery_DB
                 $fresh = self::get(hash('sha256','claim:' . $id));
                 $proof = json_decode($row['payload'], true);
                 $checkpoint = self::loadCheckpoint($peer, true);
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
                 $blocked = $wpdb->get_var($wpdb->prepare(
                     "SELECT record_id FROM %i WHERE peer=%s AND record_type='intent' AND (state='uncertain' OR resolution='do_not_retry') LIMIT 1", $table, $peer));
                 if ($wpdb->last_error !== '' || $blocked !== null || ($checkpoint['peer'] ?? null) !== $peer
@@ -287,6 +295,7 @@ final class CM_FIDO_FBB_Recovery_DB
                     ++$summary['review'];
                     continue;
                 }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
                 $pendingBid = $wpdb->get_var($wpdb->prepare(
                     "SELECT bid_key FROM %i WHERE source_map_peer=%s AND state='receiving' LIMIT 1",
                     CM_FIDO_Packet_Bulletins::bids_table(), $peer));
@@ -440,6 +449,7 @@ final class CM_FIDO_FBB_Recovery_DB
         if (($data['key'] ?? null) !== $key || !is_string($data['bytes'] ?? null)) return '';
         $bytes = base64_decode($data['bytes'],true);
         if ($bytes === false || hash('sha256',$bytes) !== ($data['digest'] ?? null)) return '';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
         if ($consume && $wpdb->delete(self::table(),['record_id'=>$id,'version'=>$row['version']]) !== 1) {
             throw new RuntimeException('Cannot retire restart prefix.');
         }
@@ -460,6 +470,7 @@ final class CM_FIDO_FBB_Recovery_DB
         $payload = json_encode(['key'=>hash('sha256',serialize($proposal)), 'bytes'=>base64_encode($bytes),
             'digest'=>hash('sha256',$bytes)], JSON_THROW_ON_ERROR);
         $id = hash('sha256','restart:'.$row['peer']);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
         if ($wpdb->delete(self::table(),['record_id'=>$id,'state'=>'resolved']) === false) return false;
         return self::insert($id,'restart',$row['peer'],'',0,'','available',$payload);
     }
@@ -568,6 +579,7 @@ final class CM_FIDO_FBB_Recovery_DB
         $auditId = hash('sha256', 'bid:' . $bid);
         $started = false;
         try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
             if ($wpdb->query('START TRANSACTION') === false) return false;
             $started = true;
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lock the BID row during operator reconciliation.
@@ -583,7 +595,7 @@ final class CM_FIDO_FBB_Recovery_DB
             foreach ($tables as $item) {
                 $storageTable = $item['table'];
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verify whether a completed storage transaction already wrote this BID.
-                $storage = $wpdb->get_row($wpdb->prepare('SELECT id FROM %i WHERE ' . $item['column'] . '=%s LIMIT 1', $storageTable, $bid), ARRAY_A);
+                $storage = $wpdb->get_row($wpdb->prepare('SELECT id FROM %i WHERE %i=%s LIMIT 1', $storageTable, $item['column'], $bid), ARRAY_A);
                 if ($wpdb->last_error !== '') return false;
                 if (is_array($storage)) { $stored = ['type'=>$item['type'],'id'=>(int) $storage['id']]; break; }
             }
@@ -614,10 +626,12 @@ final class CM_FIDO_FBB_Recovery_DB
                 $changed = $wpdb->query($wpdb->prepare("DELETE FROM %i WHERE bid_key=%s AND state='receiving' AND source_map_peer=%s AND storage_id IS NULL", $bidTable, $bid, $peer));
             }
             if ($changed !== 1) return false;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
             if ($wpdb->query('COMMIT') === false) return false;
             $started = false;
             return true;
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
             if ($started) $wpdb->query('ROLLBACK');
             self::releaseOwner($peer);
         }
@@ -653,6 +667,7 @@ final class CM_FIDO_FBB_Recovery_DB
                 if ($wpdb->last_error !== '' || $pendingBid !== null) return false;
             }
             if (in_array($row['record_type'], ['claim','checkpoint','spool'], true)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
                 $blocked = $wpdb->get_var($wpdb->prepare(
                     "SELECT 1 FROM %i WHERE peer=%s AND record_type='intent' AND (state='uncertain' OR resolution='do_not_retry') LIMIT 1",
                     self::table(), $row['peer']));
@@ -675,12 +690,15 @@ final class CM_FIDO_FBB_Recovery_DB
                 foreach ($ids as $id) if (!is_string($id) || !preg_match('/\A[0-9]{14}-[a-f0-9]{16}\z/D', $id)) return false;
             }
             $table = self::table();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
             if (!self::ownerIsHeld($row['peer']) || $wpdb->query('START TRANSACTION') === false) return false;
             $started = true;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
             $resolved = $wpdb->query($wpdb->prepare("UPDATE %i SET state='resolved',resolution=%s,resolution_note=%s,resolved_by=%d,version=version+1,updated_at=UTC_TIMESTAMP() WHERE record_id=%s AND version=%d AND (state<>'resolved' OR resolution IN ('do_not_retry','accepted_by_link_queue'))", $table, $resolution, sanitize_textarea_field($note), $userId, $recordId, $expectedVersion)) === 1;
             if ($resolved && $resolution === 'keep_prefix' && !self::preservePrefix($row)) return false;
             if (!$resolved || !self::ownerIsHeld($row['peer'])) return false;
             $audit = array_intersect_key($row, array_flip(['peer','owner_session','sequence_no','frame_id']));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Recovery decisions require committed ownership, pending claim and message state across processes.
             if ($wpdb->insert($table, $audit + [
                 'record_id'=>hash('sha256', "audit:$recordId:$expectedVersion"), 'record_type'=>'audit',
                 'state'=>'resolved','payload'=>$recordId,'resolution'=>$resolution,'resolution_note'=>$note,
@@ -689,6 +707,7 @@ final class CM_FIDO_FBB_Recovery_DB
             $started = false;
             return true;
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
             if (!empty($started)) $wpdb->query('ROLLBACK');
             self::releaseOwner((string) $row['peer']);
         }

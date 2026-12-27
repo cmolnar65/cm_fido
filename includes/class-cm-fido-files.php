@@ -348,6 +348,7 @@ final class CM_FIDO_Files
     public static function hatch_payload(int $id, bool $relay = false): ?string
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
         $file = $relay && self::relay_ready() ? $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND status IN ('published','transit','superseded')", self::table('entries'), $id), ARRAY_A) : self::published_file($id);
         if (!$file || (int) $file['byte_count'] > CM_FIDO_File_Hatch::MAX_BYTES) {
             return null;
@@ -442,6 +443,7 @@ final class CM_FIDO_Files
         }
         if (self::relay_ready()) {
             global $wpdb;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
             $pending = $wpdb->get_results($wpdb->prepare('SELECT id,filename FROM %i WHERE forward_pending=1 ORDER BY id LIMIT 50', self::table('entries')), ARRAY_A) ?: [];
             foreach ($pending as $item) { echo '<p>' . esc_html('Downstream queue creation pending or retrying: #' . $item['id'] . ' ' . $item['filename']) . '</p>'; }
         }
@@ -581,6 +583,7 @@ final class CM_FIDO_Files
                 $row['status'] = 'transit'; $row['forward_pending'] = 1; $row['reviewed_at'] = current_time('mysql', true);
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Record a newly staged file directly in the plugin catalog.
         if (!$wpdb->insert($entries, $row)) { throw new RuntimeException('Could not record the staged file.'); }
         $id = (int) $wpdb->insert_id;
         if (!empty($row['forward_pending'])) { self::flush_forwarding($id); }
@@ -631,6 +634,7 @@ final class CM_FIDO_Files
         if (empty($node['enabled']) || empty($node['binkp_password'])) { return []; }
         global $wpdb;
         $feed = self::tic_feed($peer);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
         $disabled = $wpdb->get_col($wpdb->prepare('SELECT area_tag FROM %i WHERE peer=%s AND active=0', self::table('subscriptions'), $peer));
         if ($wpdb->last_error !== '') { return []; }
         return array_diff_key($feed['downstream'] ?? [], array_fill_keys($disabled ?: [], true));
@@ -675,6 +679,7 @@ final class CM_FIDO_Files
     {
         if (!self::relay_ready() || !self::enabled()) { return; }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
         $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE forward_pending=1 AND status IN ('published','transit') AND (%d=0 OR id=%d) AND forward_after<=%d ORDER BY id LIMIT 20", self::table('entries'), $fileId, $fileId, time()), ARRAY_A) ?: [];
         foreach ($rows as $file) {
             $ok = true;
@@ -685,6 +690,7 @@ final class CM_FIDO_Files
                     if ((int) $area === (int) $file['area_id'] && !self::relay_job($file, $peer, $tag)) { $ok = false; }
                 }
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
             $wpdb->update(self::table('entries'), ['forward_pending' => $ok ? 0 : 1, 'forward_after' => $ok ? 0 : time() + 300], ['id' => $file['id']]);
         }
     }
@@ -705,12 +711,26 @@ final class CM_FIDO_Files
         if ($pattern === null) { return []; }
         global $wpdb;
         if (!strpbrk($pattern, '*?')) {
-            $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE area_id=%d AND LOWER(filename)=%s AND status IN ('published','transit')" . ($lock ? ' FOR UPDATE' : ''),
-                self::table('entries'), $area, $pattern), ARRAY_A);
+            if ($lock) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Match current published and transit filenames during replacement checks.
+                $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE area_id=%d AND LOWER(filename)=%s AND status IN ('published','transit') FOR UPDATE",
+                    self::table('entries'), $area, $pattern), ARRAY_A);
+            } else {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Match current published and transit filenames during replacement checks.
+                $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE area_id=%d AND LOWER(filename)=%s AND status IN ('published','transit')",
+                    self::table('entries'), $area, $pattern), ARRAY_A);
+            }
         } else {
             $like = str_replace(['*', '?'], ['%', '_'], $wpdb->esc_like($pattern));
-            $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE area_id=%d AND LOWER(filename) LIKE %s AND status IN ('published','transit') ORDER BY id LIMIT 2" . ($lock ? ' FOR UPDATE' : ''),
-                self::table('entries'), $area, $like), ARRAY_A);
+            if ($lock) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Match current published and transit filenames during replacement checks.
+                $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE area_id=%d AND LOWER(filename) LIKE %s AND status IN ('published','transit') ORDER BY id LIMIT 2 FOR UPDATE",
+                    self::table('entries'), $area, $like), ARRAY_A);
+            } else {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Match current published and transit filenames during replacement checks.
+                $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE area_id=%d AND LOWER(filename) LIKE %s AND status IN ('published','transit') ORDER BY id LIMIT 2",
+                    self::table('entries'), $area, $like), ARRAY_A);
+            }
         }
         return $wpdb->last_error === '' && is_array($rows) ? $rows : [];
     }
@@ -721,6 +741,7 @@ final class CM_FIDO_Files
         if (!self::relay_ready() || !self::enabled() || !$id) { return __('File echo storage is unavailable.', 'anything-goes-bbs'); }
         global $wpdb;
         $table = self::table('entries');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
         $file = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND status IN ('published','transit') AND tic_meta IS NULL", $table, $id), ARRAY_A);
         if (!$file || !str_starts_with($file['caller_key'], 'tic:')) { return __('Select a legacy received TIC file without retained provenance.', 'anything-goes-bbs'); }
         $bytes = self::hatch_payload($id, true);
@@ -748,6 +769,7 @@ final class CM_FIDO_Files
         } catch (Throwable $error) { return __('Private TIC receipts could not be read.', 'anything-goes-bbs'); }
         if (count($matches) !== 1) { return __('No unique matching retained TIC receipt; provenance was not invented or changed.', 'anything-goes-bbs'); }
         $meta = wp_json_encode(reset($matches));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check and update the live file replacement transaction under row locks.
         if (!$meta || 1 !== $wpdb->update($table, ['tic_meta' => $meta, 'forward_pending' => $queue ? 1 : 0, 'forward_after' => 0],
             ['id' => $id, 'tic_meta' => null, 'status' => $file['status'], 'object_key' => $file['object_key']])) {
             return __('The legacy file changed or provenance could not be saved.', 'anything-goes-bbs');
@@ -762,8 +784,10 @@ final class CM_FIDO_Files
     {
         global $wpdb;
         $table = self::table('entries');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
         $wpdb->query('START TRANSACTION');
         try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check and update the live file replacement transaction under row locks.
             $file = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND status='pending' FOR UPDATE", $table, $id), ARRAY_A);
             if (!$file) { throw new RuntimeException('Already reviewed.'); }
             $area = self::area((int) $file['area_id']);
@@ -772,11 +796,13 @@ final class CM_FIDO_Files
             $replacement = (int) $file['replaces_id'];
             if ($decision !== 'reject' && ($replacement > 0 || !empty($tic['replaces']))) {
                 if ($decision !== 'replace' || !$replacement || !$tic) { throw new RuntimeException('Explicit replacement approval is required.'); }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check and update the live file replacement transaction under row locks.
                 $old = $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE id=%d AND area_id=%d AND status IN ('published','transit') FOR UPDATE", $table, $replacement, $file['area_id']), ARRAY_A);
                 $old_tic = json_decode((string) ($old['tic_meta'] ?? ''), true);
                 $targets = self::replacement_targets((int) $file['area_id'], (string) $tic['replaces'], true);
                 if (!$old || !$old_tic || count($targets) !== 1 || (int) $targets[0]['id'] !== $replacement
                     || self::feed_key($old_tic['origin'] ?? '') === '' || self::feed_key($old_tic['origin']) !== self::feed_key($tic['origin'])) { throw new RuntimeException('Replacement target changed.'); }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check and update the live file replacement transaction under row locks.
                 if (1 !== $wpdb->update($table, ['status' => 'superseded', 'forward_pending' => 0], ['id' => $replacement])) { throw new RuntimeException('Could not supersede old file.'); }
                 $tic['approved_replaces'] = $old['filename'];
             } elseif ($decision === 'replace') { throw new RuntimeException('No replacement to approve.'); }
@@ -784,8 +810,10 @@ final class CM_FIDO_Files
             $status = !$accepted ? 'rejected' : (!empty($area['transit_only']) && $tic ? 'transit' : 'published');
             $values = ['status' => $status, 'description' => $description, 'reviewed_at' => current_time('mysql', true), 'reviewer' => get_current_user_id()];
             if ($accepted && $tic) { $values['tic_meta'] = wp_json_encode($tic); $values['forward_pending'] = 1; }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check and update the live file replacement transaction under row locks.
             if (1 !== $wpdb->update($table, $values, ['id' => $id, 'status' => 'pending']) || $wpdb->query('COMMIT') === false) { throw new RuntimeException('Could not save decision.'); }
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.
             $wpdb->query('ROLLBACK');
             return __('Review could not be saved; check the current file and replacement target.', 'anything-goes-bbs');
         }
@@ -806,6 +834,7 @@ final class CM_FIDO_Files
         global $wpdb;
         $requests = self::table('fix_requests');
         $request = hash('sha256', $peer . ':' . $key);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
         $insert = $wpdb->query($wpdb->prepare('INSERT INTO %i (request_key,received_at) VALUES (%s,%s) ON DUPLICATE KEY UPDATE request_key=request_key', $requests, $request, current_time('mysql', true)));
         if ($insert === false) { throw new RuntimeException('FileFix receipt failed.'); }
         if ($insert === 0) { return null; }
@@ -830,6 +859,7 @@ final class CM_FIDO_Files
             } elseif (preg_match('/^([+-])([A-Z0-9][A-Z0-9._-]{0,79})( +R)?$/D', $command, $m)) {
                 $tag = $m[2]; $rescan = $m[1] === '+' && !empty($m[3]);
                 if (!isset($allowed[$tag]) || ($m[1] === '-' && !empty($m[3]))) { $out[] = 'Area not permitted.'; continue; }
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
                 if ($wpdb->query($wpdb->prepare('INSERT INTO %i (peer,area_tag,active) VALUES (%s,%s,%d) ON DUPLICATE KEY UPDATE active=VALUES(active)', self::table('subscriptions'), $peer, $tag, $m[1] === '+' ? 1 : 0)) === false) { throw new RuntimeException('Subscription update failed.'); }
                 $out[] = $tag . ($m[1] === '+' ? ' subscribed' : ' unsubscribed');
             } else { $out[] = 'Unsupported command. Use %HELP.'; continue; }
@@ -838,6 +868,7 @@ final class CM_FIDO_Files
                 if ($remaining <= 0) { $out[] = 'Rescan limit of 50 files per request reached.'; continue; }
                 $count = min($count, $remaining);
                 $area = (int) $allowed[$tag];
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
                 $rows = $wpdb->get_results($wpdb->prepare("SELECT f.* FROM %i f WHERE f.area_id=%d AND f.status IN ('published','transit') AND (f.tic_meta IS NOT NULL OR EXISTS (SELECT 1 FROM %i h WHERE h.file_id=f.id AND h.payload_sent=1 AND h.tic_sent=1)) ORDER BY f.id DESC LIMIT %d", self::table('entries'), $area, CM_FIDO_File_Hatch::table(), $count), ARRAY_A);
                 if ($wpdb->last_error !== '') { throw new RuntimeException('Could not read rescan history.'); }
                 $queued = 0;
@@ -936,6 +967,7 @@ final class CM_FIDO_Files
             'zip_prefixes' => array_values(array_unique($prefixes)), 'password' => $password, 'downstream' => $downstream,
             'filefix_password' => $fix, 'filefix_enabled' => self::field($input, 'filefix_enabled') === '1'];
         update_option(self::FEEDS_OPTION, $feeds, false);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- File distribution and upload workers share the live file catalog and pending queue.
         if (self::relay_ready() && self::field($input, 'reset_subscriptions') === '1') { global $wpdb; $wpdb->delete(self::table('subscriptions'), ['peer' => $key]); }
         return __('Saved.', 'anything-goes-bbs');
     }
@@ -1014,7 +1046,7 @@ final class CM_FIDO_Files
                 echo '</p><p><label>' . esc_html__('New separate FileFix password (subject)', 'anything-goes-bbs') . ' <input type="password" name="filefix_password" autocomplete="new-password"></label> ';
                 self::checkbox('clear_filefix', __('Clear FileFix password', 'anything-goes-bbs'), false);
                 self::checkbox('reset_subscriptions', __('Reset all permitted downstream mappings to subscribed', 'anything-goes-bbs'), false);
-                echo '</p><p>' . esc_html__('Active subscriptions: ' . implode(', ', array_keys(self::downstream($address)))) . '</p>';
+                echo '</p><p>' . esc_html__('Active subscriptions:', 'anything-goes-bbs') . ' ' . esc_html(implode(', ', array_keys(self::downstream($address)))) . '</p>';
             }
             echo '<p><label>' . esc_html__('Separate outbound FileFix password', 'anything-goes-bbs') . ' <input type="password" name="outbound_filefix_password" autocomplete="new-password"></label> ';
             self::checkbox('clear_outbound_filefix', __('Clear outbound FileFix password', 'anything-goes-bbs'), false);
@@ -1023,6 +1055,7 @@ final class CM_FIDO_Files
             echo '</form>';
             if (self::outbound_filefix_password($address) !== '') {
                 self::admin_form('filefix_outbound');
+                /* translators: Keep the literal FileFix commands %LIST, %QUERY, %HELP and %RESCAN unchanged. */
                 echo '<input type="hidden" name="peer" value="' . esc_attr($address) . '"><p><label>' . esc_html__('Outbound FileFix commands (one per line: +TAG, -TAG, %LIST, %QUERY, %HELP, %RESCAN TAG [count], +TAG R)', 'anything-goes-bbs') . '<br><textarea name="commands" rows="4" maxlength="8192" required></textarea></label></p>';
                 submit_button(__('Queue FileFix request', 'anything-goes-bbs'), 'secondary');
                 echo '</form>';
@@ -1136,6 +1169,7 @@ final class CM_FIDO_Files
         if (!$bytes || $bytes > $settings['max_mib'] * 1048576 || $description === '' || strlen($description) > 4000) {
             return __('Provide a description and a nonempty file within the upload limit.', 'anything-goes-bbs');
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Use local access checks, group ownership and exclusive staging shared by CLI file transfer workers.
         if (!$directory || !is_writable($directory)) {
             return __('Private file storage is unavailable.', 'anything-goes-bbs');
         }
@@ -1165,7 +1199,9 @@ final class CM_FIDO_Files
         global $wpdb;
         $path = $directory . DIRECTORY_SEPARATOR . $key;
         $mode = ((fileperms($directory) ?: 0) & 02000) !== 0 ? 0640 : 0600;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chgrp -- Use local access checks, group ownership and exclusive staging shared by CLI file transfer workers.
         if (($mode === 0640 && filegroup($path) !== filegroup($directory) && !chgrp($path, filegroup($directory)))
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_chmod, WordPress.DB.DirectDatabaseQuery.DirectQuery -- Use local access checks, group ownership and exclusive staging shared by CLI file transfer workers. Record a newly staged file directly in the plugin catalog.
             || !chmod($path, $mode) || !$wpdb->insert(self::table('entries'), [
             'area_id' => (int) $area['id'], 'caller_key' => self::caller_key($caller),
             'filename' => $name, 'description' => $description, 'directory' => $directory,
@@ -1189,6 +1225,7 @@ final class CM_FIDO_Files
         }
         $settings = self::settings();
         $dir = self::private_directory($settings['directory']);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_is_writable -- Use local access checks, group ownership and exclusive staging shared by CLI file transfer workers.
         return $dir && is_writable($dir) ? max(1, min(100, (int) $settings['max_mib'])) * 1048576 : 0;
     }
 
@@ -1213,6 +1250,7 @@ final class CM_FIDO_Files
         $path = $directory . DIRECTORY_SEPARATOR . $key;
         $previous = umask(0077);
         try {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Use local access checks, group ownership and exclusive staging shared by CLI file transfer workers.
             $target = fopen($path, 'xb');
         } finally {
             umask($previous);
@@ -1224,6 +1262,7 @@ final class CM_FIDO_Files
             $copied = stream_copy_to_stream($stream, $target, $limit + 1);
             $flushed = fflush($target);
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Use local access checks, group ownership and exclusive staging shared by CLI file transfer workers.
             fclose($target);
         }
         if (!$flushed || $copied !== $size || self::terminal_upload_limit($user, $packet, $areaId) < $size) {
@@ -1292,6 +1331,7 @@ final class CM_FIDO_Files
         $length = (int) (fstat($stream)['size'] ?? 0);
         $read = static function (int $n) use ($stream): ?string {
             if ($n === 0) { return ''; }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Stream bounded file data from the open transfer descriptor without buffering entire archives.
             $data = fread($stream, $n);
             return $data !== false && strlen($data) === $n ? $data : null;
         };
@@ -1346,6 +1386,7 @@ final class CM_FIDO_Files
     public static function libarchive_listing($stream, int $start, int $limit): ?array
     {
         if (!self::archive_tool_available() || !is_resource($stream)) { return null; }
+        // phpcs:ignore Generic.PHP.ForbiddenFunctions.Found -- List archives via the fixed bsdtar executable with stream input and bounded output, without a shell.
         $process = @proc_open(['/usr/bin/bsdtar', '-tvf', '-'], [0 => $stream, 1 => ['pipe', 'w'], 2 => ['pipe', 'w']],
             $pipes, null, ['LC_ALL' => 'C', 'TZ' => 'UTC', 'PATH' => '/usr/bin:/bin']);
         if (!is_resource($process)) { return null; }
@@ -1353,7 +1394,9 @@ final class CM_FIDO_Files
         stream_set_blocking($pipes[1], false); stream_set_blocking($pipes[2], false);
         try {
             do {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Drain bounded stdout and stderr separately from the local archive listing process.
                 $out .= fread($pipes[1], 65536);
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Drain bounded stdout and stderr separately from the local archive listing process.
                 $errors .= fread($pipes[2], 8192);
                 if (strlen($out) > 8 * 1048576 || strlen($errors) > 65536 || microtime(true) > $deadline) { return null; }
                 $status = proc_get_status($process);
@@ -1368,6 +1411,7 @@ final class CM_FIDO_Files
             } while (true);
         } finally {
             if (!$done) { proc_terminate($process, 9); }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Drain bounded stdout and stderr separately from the local archive listing process.
             fclose($pipes[1]); fclose($pipes[2]);
             $closed = proc_close($process);
         }
@@ -1395,6 +1439,7 @@ final class CM_FIDO_Files
             if ($size > $remaining) { return null; }
             $data = '';
             while (strlen($data) < $size) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Stream bounded file data from the open transfer descriptor without buffering entire archives.
                 $part = @fread($stream, $size - strlen($data));
                 if ($part === false || $part === '') { return null; }
                 $data .= $part;
@@ -1468,12 +1513,14 @@ final class CM_FIDO_Files
                 $listing = self::tar_listing($stream, ($page - 1) * $pageSize, $pageSize);
                 // PAX/GNU long-name and other extended TAR metadata are handled by libarchive.
                 if ($listing === null && self::archive_tool_available()) {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Stream bounded file data from the open transfer descriptor without buffering entire archives.
                     fclose($stream);
                     $stream = self::open_file(self::downloadable($id));
                     if (!$stream) { return null; }
                     $listing = self::libarchive_listing($stream, ($page - 1) * $pageSize, $pageSize);
                 }
                 return $listing === null ? null : ['filename' => $details['filename']] + $listing;
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Stream bounded file data from the open transfer descriptor without buffering entire archives.
             } finally { if (is_resource($stream)) { fclose($stream); } }
         }
         $zip = new ZipArchive();
@@ -1503,6 +1550,7 @@ final class CM_FIDO_Files
             if ($opened) {
                 $zip->close();
             }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Stream bounded file data from the open transfer descriptor without buffering entire archives.
             fclose($stream);
         }
     }
@@ -1513,10 +1561,12 @@ final class CM_FIDO_Files
         global $wpdb;
         $key = 'cm_fido_file_visit_' . hash('sha256', $caller['key']);
         $lock = 'cmf-file-visit-' . substr(hash('sha256', $wpdb->prefix . $key), 0, 40);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Serialize file policy changes with a connection lock and compare current option values.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,1)', $lock)) !== 1) {
             return null;
         }
         try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Serialize file policy changes with a connection lock and compare current option values.
             $previous = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, $key));
             if ($wpdb->last_error !== '') {
                 return null;
@@ -1526,6 +1576,7 @@ final class CM_FIDO_Files
                 $previous = '1970-01-01 00:00:00';
             }
             // Store non-autoloaded state directly to avoid stale request-local caches in workers.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Serialize file policy changes with a connection lock and compare current option values.
             if ($wpdb->query($wpdb->prepare(
                 "INSERT INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')
                  ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)",
@@ -1535,6 +1586,7 @@ final class CM_FIDO_Files
             }
             return ['since' => min($previous, $now), 'through' => $now];
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Serialize file policy changes with a connection lock and compare current option values.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
         }
     }
@@ -1740,9 +1792,12 @@ final class CM_FIDO_Files
         $since = self::valid_date($since) ? $since : '';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read catalog pagination.
         $page = max(1, absint(self::field($_GET, 'file_page')));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $new = self::field($_GET, 'file_new') === '1';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $browse = absint(self::field($_GET, 'browse_file'));
         if ($browse) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
             $archivePage = min(100000, max(1, absint(self::field($_GET, 'archive_page'))));
             $archive = self::archive_rows($browse, $archivePage, 20);
             echo '<h2>' . esc_html__('Archive contents', 'anything-goes-bbs') . '</h2>';

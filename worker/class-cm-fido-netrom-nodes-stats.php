@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') {
-    exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
 }
 
 /** Worker-lifetime counters. Never retain routing payloads in the status file. */

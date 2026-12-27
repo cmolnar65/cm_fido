@@ -1,8 +1,8 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') {
-    exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
 }
 
 /** Independent AX/IP timers. Only the parent supplies the actual send callback. */

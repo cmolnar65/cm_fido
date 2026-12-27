@@ -705,6 +705,7 @@ function cm_fido_kiss_run(array $options): void
         }
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Keep KISS worker locks, native stream I/O, and atomic local state publication.
         CM_FIDO_AXIP_Application::reap(true);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the advisory worker lock by closing its local descriptor.
         fclose($lock);
         cm_fido_kiss_log('worker_stopped');
     }
