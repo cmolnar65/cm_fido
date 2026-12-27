@@ -6,6 +6,7 @@ defined('ABSPATH') || exit;
 final class CM_FIDO_Mailbox
 {
     public const PAGE = 20;
+    private const INDICATOR_LIMIT = 500;
     private int $caller;
     private array $settings;
     private bool $review;
@@ -202,6 +203,26 @@ final class CM_FIDO_Mailbox
     {
         $page = min(10000,max(1,$page));
         return array_slice($this->rows($sent,'',$mode,$search,$oldest,$page*self::PAGE+1,$trash),($page-1)*self::PAGE,self::PAGE+1);
+    }
+
+    /** Live owner-scoped counts; large mailboxes report a lower bound instead of a false exact value. */
+    public function indicators(): array
+    {
+        require_once __DIR__.'/class-cm-fido-delivery-overview.php';
+        $inbox=$this->rows(false,'','','',false,self::INDICATOR_LIMIT+1,false);
+        $sent=$this->rows(true,'','','',false,self::INDICATOR_LIMIT+1,false);
+        $inboxLimited=count($inbox)>self::INDICATOR_LIMIT;
+        $sentLimited=count($sent)>self::INDICATOR_LIMIT;
+        $unread=0;
+        foreach (array_slice($inbox,0,self::INDICATOR_LIMIT) as $row) {
+            if (empty($row['seen'])) ++$unread;
+        }
+        $pending=0;
+        foreach (array_slice($sent,0,self::INDICATOR_LIMIT) as $row) {
+            if (in_array(CM_FIDO_Delivery_Overview::group((string)($row['status'] ?? '')),
+                ['pending','active','deferred'],true)) ++$pending;
+        }
+        return ['unread'=>$unread,'pending'=>$pending,'inbox_limited'=>$inboxLimited,'sent_limited'=>$sentLimited];
     }
 
     public function open(string $key,bool $mark=false,bool $trash=false): array

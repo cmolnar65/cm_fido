@@ -76,6 +76,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Personal Mail: Inbox and Sent', 'anything-goes-bbs'),
                 'summary' => __('Open Personal Mail from home. Check the mode, port and status before replying. Queued or transmitted does not confirm receipt.', 'anything-goes-bbs'),
                 'browser' => [
+                    __('Unread Inbox and Pending delivery appear in web and terminal Personal Mail views. Counts use the same mailbox permissions and refresh on each view or read. For more than 500 recent records in a folder, the display says at least and gives a lower bound.', 'anything-goes-bbs'),
                     __('Filter Inbox or Sent by mode and search text. Open a row to reply or forward. Use the original service for new web messages and attachments. Trash does not cancel a queued send.', 'anything-goes-bbs'),
                     __('The original mode is the default. After changing ports use Check modes. An authorized override requires permission to switch and send. Supply a destination for forwards. Only text is forwarded. There is no silent fallback.', 'anything-goes-bbs'),
                     __('In the guided writer finish with /EX, review the destination and type SEND or /ABORT. Direct MAIL REPLY and MAIL FORWARD submit immediately.', 'anything-goes-bbs'),

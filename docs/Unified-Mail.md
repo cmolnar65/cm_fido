@@ -1,5 +1,7 @@
 # Personal Mail
 
+The web mailbox, direct `MAIL` commands and guided terminal mailbox show **Unread Inbox** and **Pending delivery** from the same permission-aware mailbox reader. Opening a message updates the next displayed unread count. Pending delivery includes queued, active and deferred sent records; it does not mean the remote station received them. Counts are live when the view is opened. To bound work on very large mailboxes, each folder scans its 500 most recent visible records and labels a partial result **at least** the displayed number.
+
 ## Choose the view
 
 | Goal | Web | Interactive terminal |

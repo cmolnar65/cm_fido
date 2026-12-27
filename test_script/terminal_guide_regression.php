@@ -95,6 +95,7 @@ foreach (['web','ssh','telnet'] as $transport) {
         'MAIL HELP'=>'MAIL MODES', 'HELP sysop'=>'GUIDE USER', 'HELP js8-status'=>'RIG.GET_HEALTH'] as $request=>$match) {
         guide_check(str_contains(typed($x,$request),$match),"$transport $request");
     }
+    guide_check(str_contains(typed($x,'GUIDE IN'),'Unread Inbox:'),"$transport guided mail shows shared unread indicator");
 }
 $x=new $class($station,false,'',false,false,'',$id,'web');
 $reader = ['kind'=>'bulletin','area'=>'TEST','rows'=>[],'unread'=>false,'index'=>0,'message'=>null,'notice'=>''];

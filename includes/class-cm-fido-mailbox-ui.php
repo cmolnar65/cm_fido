@@ -98,6 +98,7 @@ final class CM_FIDO_Mailbox_UI
                 }
                 $r=$box->open($key,true,$trash);
                 $port=$port ?: (int)$r['port'];
+                echo '<p role="status">'.esc_html(self::indicatorLine($box)).'</p>';
                 echo '<h2>'.esc_html($r['subject']).'</h2><p>'.esc_html(self::summary($r)).'</p><pre style="white-space:pre-wrap">'.esc_html($r['body']).'</pre>';
                 if (!empty($r['scan'])) echo '<p>Attachment scan: '.esc_html($r['scan']).'</p>';
                 if (!$review && !$trash && str_starts_with($key,'ip')) {
@@ -131,6 +132,7 @@ final class CM_FIDO_Mailbox_UI
                 echo '<label>Sender, recipient or subject <input name="find" value="'.esc_attr($search).'"></label> <select aria-label="Mode" name="mode"><option value="">All modes</option>';
                 foreach (CM_FIDO_Mail_Policy::MODES as $m) echo '<option '.selected($m,$mode,false).'>'.esc_html($m).'</option>';
                 echo '</select> <select aria-label="Order" name="sort"><option>Newest</option><option '.selected('Oldest',$order,false).'>Oldest</option></select> <button>Filter</button></form>';
+                echo '<p role="status">'.esc_html(self::indicatorLine($box)).'</p>';
                 $rows=$box->listing($sent,$page,$mode,$search,$order==='Oldest',$trash);
                 if (!$rows) echo '<p>No matching messages.</p>';
                 foreach (array_slice($rows,0,CM_FIDO_Mailbox::PAGE) as $r) {
@@ -166,6 +168,19 @@ final class CM_FIDO_Mailbox_UI
         return ($r['seen']?'':'* ').$r['key'].' ['.$r['mode'].$port.'] '.$r['peer'].' | '.$r['subject'].' | '.$r['stamp'].' '.$r['status'];
     }
 
+    public static function indicatorLine(CM_FIDO_Mailbox $box): string
+    {
+        try {
+            $counts=$box->indicators();
+        } catch (RuntimeException $e) {
+            return 'Unread Inbox and pending delivery: unavailable';
+        }
+        $unread=$counts['inbox_limited']?'at least '.$counts['unread']:(string)$counts['unread'];
+        $pending=$counts['sent_limited']?'at least '.$counts['pending']:(string)$counts['pending'];
+        return 'Unread Inbox: '.$unread.' · Pending delivery: '.$pending
+            .($counts['inbox_limited'] || $counts['sent_limited'] ? ' (recent 500; lower bounds)' : '');
+    }
+
     public static function terminal(int $user,int $packet,string $input,bool $radio=false,int $accessPort=0): string
     {
         try {
@@ -176,7 +191,8 @@ final class CM_FIDO_Mailbox_UI
                 $key=strtolower(trim($rest));
                 if ($op==='read') {
                     $r=$box->open($key,true);
-                    return self::summary($r).(!empty($r['scan'])?' Attachment scan: '.$r['scan']:'')."\n".$r['body']."\n".CM_FIDO_Mail_Policy::WARNING;
+                    return self::indicatorLine($box)."\n".self::summary($r)
+                        .(!empty($r['scan'])?' Attachment scan: '.$r['scan']:'')."\n".$r['body']."\n".CM_FIDO_Mail_Policy::WARNING;
                 }
                 $box->trash($key,$op==='restore');
                 return 'Mailbox updated.';
@@ -195,7 +211,7 @@ final class CM_FIDO_Mailbox_UI
             [$page,$mode,$sort,$query]=array_pad(array_map('trim',explode('|',$rest,4)),4,'');
             $mode=array_combine(array_map('strtolower',CM_FIDO_Mail_Policy::MODES),CM_FIDO_Mail_Policy::MODES)[strtolower($mode)]??$mode;
             $rows=$box->listing(str_starts_with($op,'sent'),max(1,(int)$page),$mode,$query,strtolower($sort)==='oldest',str_ends_with($op,'trash'));
-            $lines=['MAIL IN|SENT|TRASH|SENT-TRASH  page|Mode|oldest|search','MAIL READ id / MAIL TRASH id / MAIL RESTORE id',
+            $lines=[self::indicatorLine($box),'MAIL IN|SENT|TRASH|SENT-TRASH  page|Mode|oldest|search','MAIL READ id / MAIL TRASH id / MAIL RESTORE id',
                 'MAIL MODES id|port','MAIL REPLY or MAIL FORWARD id|mode|port|destination|text','Blank mode keeps original. Forward includes original text.','Example: MAIL REPLY ip42||||Thanks',CM_FIDO_Mail_Policy::WARNING];
             if ((CM_FIDO_Mail_Policy::settings()['until']??0)>time()) array_unshift($lines,'EMERGENCY OPERATIONS ACTIVE');
             foreach (array_slice($rows,0,CM_FIDO_Mailbox::PAGE) as $row) $lines[]=self::summary($row);

@@ -293,7 +293,7 @@ trait CM_FIDO_Terminal_Guide_Session
             $form['key'] = $form['keys'][$form['index']];
             $row = $box->open($form['key'],true,$trash);
             $this->guideAsk('read','N/P list neighbors, Enter list'.($review?' (review only)':($trash?', RESTORE':($sent?', F forward':', R reply, F forward').', TRASH')));
-            $this->printMailResult('MAIL',CM_FIDO_Mailbox_UI::summary($row)
+            $this->printMailResult('MAIL',CM_FIDO_Mailbox_UI::indicatorLine($box)."\n".CM_FIDO_Mailbox_UI::summary($row)
                 .(!empty($row['scan'])?' Attachment scan: '.$row['scan']:'')."\n".$row['body']);
             return;
         }
@@ -305,7 +305,8 @@ trait CM_FIDO_Terminal_Guide_Session
         $form['more'] = count($rows)>CM_FIDO_Mailbox::PAGE;
         $rows = array_slice($rows,0,CM_FIDO_Mailbox::PAGE);
         $form['keys'] = array_column($rows,'key');
-        $lines = [($review?'Read-only review / ':'').($trash?'Deleted / ':'').($sent?'Sent':'Inbox').' - page '.$form['page']];
+        $lines = [($review?'Read-only review / ':'').($trash?'Deleted / ':'').($sent?'Sent':'Inbox').' - page '.$form['page'],
+            CM_FIDO_Mailbox_UI::indicatorLine($box)];
         foreach ($rows as $i=>$row) { $lines[] = ($i+1).'  '.CM_FIDO_Mailbox_UI::summary($row); }
         if (!$rows) { $lines[] = 'No matching messages.'; }
         $this->guideAsk('list','Number to read'.($form['more']?', N next':'').($form['page']>1?', P previous':'').', Enter to return');

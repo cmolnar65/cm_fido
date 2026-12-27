@@ -47,6 +47,12 @@ add_filter('pre_option_cm_fido_mail_policy',static function () use (&$policy) { 
 $box=new CM_FIDO_Mailbox($user);
 $keys=array_column($box->listing(),'key');
 mailbox_check(in_array('ip'.$id,$keys,true) && in_array('if'.$id,$keys,true),'Packet and FTN with overlapping IDs');
+$initialIndicators=$box->indicators();
+mailbox_check($initialIndicators['unread']>=2 && !$initialIndicators['inbox_limited'], 'Unified unread count includes Packet and FTN');
+$indicatorLine=CM_FIDO_Mailbox_UI::indicatorLine($box);
+mailbox_check(str_contains($indicatorLine,'Unread Inbox: '.$initialIndicators['unread'])
+    && str_contains(CM_FIDO_Mailbox_UI::terminal($user,0,'IN'),$indicatorLine),
+    'Web and direct terminal share permission-aware indicators');
 foreach (['ip','if'] as $source) {
     try {
         $box->open($source.($id+1));
@@ -55,6 +61,7 @@ foreach (['ip','if'] as $source) {
 }
 mailbox_check($box->open('if'.$id,true)['body']==='test' && $box->open('if'.$id)['seen'],'FTN read state');
 mailbox_check($box->open('ip'.$id,true)['body']==='test' && $box->open('ip'.$id)['seen'],'Packet read state');
+mailbox_check($box->indicators()['unread']===$initialIndicators['unread']-2, 'Read operations update unified unread count');
 $box->trash('ip'.$id,false);
 mailbox_check(!$box->listing(false,1,'Packet') && $box->listing(false,1,'Packet','',false,true)[0]['key']==='ip'.$id,'trash');
 $box->trash('ip'.$id,true);
@@ -97,6 +104,8 @@ add_filter('pre_option_cm_fido_isp_settings',static fn()=>['enabled'=>1,'smtp'=>
 add_filter('pre_option_cm_fido_isp_version',static fn()=>'2');
 $box=new CM_FIDO_Mailbox($user);
 mailbox_check(str_contains($box->send('ip'.$id,'reply','','',0,'Reply sent'),'Queued'),'default Internet reply goes to the ISP queue');
+mailbox_check($box->indicators()['pending']>=1 && str_contains(CM_FIDO_Mailbox_UI::indicatorLine($box),'Pending delivery:'),
+    'Pending delivery indicator includes queued Internet mail');
 $sent=$box->listing(true,1,'Internet');
 mailbox_check(count($sent)===1 && $sent[0]['peer']==='someone@example.com' && $box->open($sent[0]['key'])['body']==='Reply sent','sent copy and original destination');
 $denied=CM_FIDO_Mailbox_UI::terminal($user,0,'forward if'.$id.'|Internet||other@example.com|');
@@ -127,6 +136,7 @@ mailbox_check(count($sent)===1 && trim($box->open($sent[0]['key'])['body'])==='W
 $policy['rules']['user:'.$user]['receive']=false;
 $box=new CM_FIDO_Mailbox($user);
 mailbox_check(!$box->listing(),'receive override hides Inbox');
+mailbox_check($box->indicators()['unread']===0,'Unread indicator respects receive denial');
 $policy=[];
 $wpdb->update($messages,['js8_port'=>7,'from_field'=>'K1DEF'],['id'=>$id]);
 $box=new CM_FIDO_Mailbox($user);
