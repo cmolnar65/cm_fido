@@ -416,8 +416,6 @@ final class CM_FIDO_Help_Registry
                 'browser' => [
                     __('Review Inbox or Sent with a WordPress ID, packet:ID or guest:CALL. Review is audited and preserves read state. Check the BBS flag before applying changes to a forwarding account.', 'anything-goes-bbs'),
                     __('In Users & Security open Authentication & permissions. Load the scope before editing. A port denial takes priority. For emergency operations restrict users and ports, set expiry and check the audit history.', 'anything-goes-bbs'),
-                    __('In Reports & Logs, filter Forwarding activity by peer to review AX/IP and NET/ROM history. Bulletin trace distinguishes the source partner from duplicate offers and downstream delivery. RF transmission history shows modem, socket and protocol evidence by port.', 'anything-goes-bbs'),
-                    __('Dashboard spool and queue alerts flag growth, old staging files and stalled recovery. Follow the maintenance links to review existing records. Email requires the administrator digest to be enabled.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
                     'SYSOP MENU / SYSOP HELP' => __('Display available actions in this context.', 'anything-goes-bbs'),
@@ -425,7 +423,16 @@ final class CM_FIDO_Help_Registry
                     'GUIDE USER / GUIDE FLAGS' => __('Look up a caller or edit flags. Review before APPLY.', 'anything-goes-bbs'),
                     'GUIDE REVIEW / GUIDE OUTREVIEW' => __('Read-only Inbox or Sent oversight.', 'anything-goes-bbs'),
                 ],
-                'related' => ['staff', 'security', 'packet-forwarding', 'js8-status'],
+                'related' => ['staff', 'security', 'packet-forwarding', 'js8-status', 'operations'],
+            ];
+            $topics['operations'] = [
+                'title'=>__('Forwarding, RF and spool diagnostics', 'anything-goes-bbs'),
+                'summary'=>__('Compare retained partner, routing and RF observations with current queue and worker status.', 'anything-goes-bbs'),
+                'browser'=>[
+                    __('In Reports & Logs, filter Forwarding activity by peer to review AX/IP and NET/ROM history. Bulletin trace distinguishes the source partner from duplicate offers and downstream delivery. RF transmission history shows modem, socket and protocol evidence by port.', 'anything-goes-bbs'),
+                    __('Dashboard spool and queue alerts flag growth, old staging files and stalled recovery. Follow the maintenance links to review existing records. Email requires the administrator digest to be enabled.', 'anything-goes-bbs'),
+                ],
+                'related'=>['sysop','packet-forwarding','radio'],
             ];
         }
         $topics['native'] = [
@@ -625,7 +632,7 @@ final class CM_FIDO_Help_Registry
             'ports' => ['Match the driver to the modem. Check receive activity, TX permission and response ownership before enabling automatic replies.', 'radio', 'js8-status', 'aprs-gateway'],
             'mail' => ['Delivery and forwarding queues show filterable records and totals. Use the row actions for eligible FTN retries, JS8 cancellations and file cancellations. Open controls for native recovery. Check the destination, route, partner schedule and negotiated capabilities before a recovery action.', 'mailbox', 'delivery', 'packet-forwarding', 'offline-mail'],
             'content' => ['Check caller access and transport requirements. Review topic mappings before bridging local chat.', 'files', 'doors', 'chat', 'packet-bulletins'],
-            'reports' => ['Compare worker health with the retained AX/IP partner and NET/ROM history in Forwarding activity. Open Bulletin trace for ingress, duplicate proposals and peer outcomes. Use RF transmission history for port and stage filters.', 'radio', 'js8-status', 'packet-forwarding'],
+            'reports' => ['Compare worker health with the retained AX/IP partner and NET/ROM history in Forwarding activity. Open Bulletin trace for ingress, duplicate proposals and peer outcomes. Use RF transmission history for port and stage filters.', 'operations', 'radio', 'js8-status', 'packet-forwarding'],
             'maintenance' => ['Inspect claims in FBB Recovery and preview AX/IP spool selections in Packet Bulletin Quarantine. The support bundle downloads sanitized diagnostics. Configuration backup compares station, radio, forwarding and service settings before selective restore. Keep the JSON private. Credentials and local authorizations stay on the station. Download a current backup before restoring. Restore actions are audited. Preserve unresolved mail and BID evidence.', 'packet-forwarding', 'sysop'],
         ];
     }
