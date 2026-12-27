@@ -54,9 +54,9 @@ Explicit `SEND` and web Automatic Route requests enter the automatic queue. Mail
 
 ## Automatic response ownership
 
-The PHP worker rereads the port card before submission and checks correlated `STATION.CONFIG` and `STATION.CALLSIGN` responses. It never toggles AUTO. See [sysop setup](../Web-Sysop-Guide.md#automatic-response-ownership).
+The PHP worker rereads the port card before submission and checks correlated `STATION.CONFIG` and `STATION.CALLSIGN` responses. It never toggles the desktop client’s native AUTO. The table assumes the BBS AUTO gate is enabled. See [sysop setup](../Web-Sysop-Guide.md#automatic-response-ownership).
 
-| `js8_response_owner` | AUTO off | AUTO on |
+| `js8_response_owner` | Native AUTO off | Native AUTO on |
 |---|---|---|
 | `conservative` or absent | Permit | Block |
 | `bbs` | Require confirmation | Require confirmation |
@@ -67,6 +67,16 @@ These decisions apply to `mail-ack`, `mail-query`, the optional ID on a heartbea
 Mail ownership is checked before ACK claim, retrieval or ID lookup. An unclaimed ACK blocked by the preflight can be checked again after 15 seconds within its existing lifetime. A claimed ACK is never automatically resubmitted. Native-owned deposits do not schedule BBS ACKs. A blocked offer leaves an otherwise eligible plain heartbeat response intact. WX and BULL retain separate checks. All paths retain their existing feature permissions, radio holds, receive protection, cooldown and busy checks. TUNE still requires AUTO off.
 
 `RIG STATUS` lists the ownership decision separately from the configured feature switches. An ownership pass alone does not authorize TX. Use MON and the private message log to distinguish suppression, submission and observed modem activity. Check the remote station independently.
+
+## ALLCALL compatibility
+
+The worker accepts completed directed broadcasts from [JS8Call](https://github.com/js8call/js8call/blob/a7ff1be0b389d287fdc56e2ea0d06962aa68127d/mainwindow.cpp#L8665-L8705) with a matching sender prefix and [JS8Call Improved](https://github.com/JS8Call-improved/JS8Call-improved/blob/537e40595b96b817c6a3d9b9def345da3887edc0/JS8_Mainwindow/processCommandActivity.cpp#L135-L169) with a separate sender. Both use the default diamond end marker. JS8Modem supplies a verified command 13 envelope for callsign inquiries. The adapter also recognizes a final command 12 header without data as an unverified bare mailbox inquiry. That exception cannot authorize retrieval, storage or relaying. A completed YES may lack a message checksum and is never promoted to a verified message.
+
+Only QUERY CALL and QUERY MSGS (including QUERY MSGS?) can produce positive directed answers through this path. Ordinary group subscriptions, CQ, free text, signal and station queries, AGN, message storage, relay requests and acknowledgements do not trigger broadcast replies. The existing @HB handler remains independent of the ALLCALL switch.
+
+Each logical port retains up to 16 pending requesters. A random delay of one to three received-mode slots precedes normal transmit readiness checks. Requests expire after five slots plus 30 seconds. The worker rechecks band, ownership, eligibility and current settings at submission. A WordPress transient records the submission time per station, port and requester for up to 24 hours. Clearing transients can reset cooldowns. No negative answer is sent.
+
+The offline replay uses synthetic JS8Core packed frames in [JS8Modem assembly tests](https://github.com/cmolnar65/JS8Modem/blob/3c2616f1820cdd66ada9c9dae53c9b3b35251e40/tests/assembly_test.cpp) and their captured v1 payloads in `test_script/fixtures/js8_allcall.json`. Run `php test_script/js8_allcall_regression.php` to exercise the adapter, scheduler and memory-stream TX. A terminal excerpt cannot establish why a particular over-air continuation was lost.
 
 ## Personal Mail and guest pickup
 

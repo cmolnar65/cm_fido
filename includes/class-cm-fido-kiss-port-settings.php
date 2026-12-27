@@ -277,6 +277,16 @@ final class CM_FIDO_KISS_Port_Settings
             }
             $port['js8_band_presets'] = $presets;
             $port['js8_console_local_time'] = self::text($input, 'js8_console_local_time') === '1';
+            foreach (CM_FIDO_JS8_Allcall::SWITCHES as $key => $label) {
+                $port[$key] = CM_FIDO_JS8_Allcall::enabled($input + $prior, $key);
+            }
+            foreach (CM_FIDO_JS8_Allcall::MINUTES as $key => $label) {
+                $value = self::integer($input[$key] ?? (string)($prior[$key] ?? 30), 1, 1440);
+                if ($value === null) {
+                    $warnings[] = $label . ' must be between 1 and 1440. Previous value retained.';
+                }
+                $port[$key] = $value ?? CM_FIDO_JS8_Allcall::minutes($prior, $key);
+            }
             $port['js8_auto_reply'] = self::text($input, 'js8_auto_reply') === '1';
             $port['js8_auto_query_reply'] = !empty($input['js8_auto_query_reply']);
             $port['js8_weather_reply'] = !empty($input['js8_weather_reply']);
@@ -847,6 +857,16 @@ final class CM_FIDO_KISS_Port_Settings
                     <?php endif; ?>
                     <?php CM_FIDO_JS8_Origin::render($port['js8_origin'] ?? []); ?>
                     <?php CM_FIDO_JS8_Relay::render(isset($port['js8_restore_relay']) ? array_replace($port['js8_restore_relay'], ['native_off'=>false]) : ($port['js8_relay'] ?? [])); ?>
+                    <fieldset><legend><strong><?php esc_html_e('Automatic responses and @ALLCALL', 'anything-goes-bbs'); ?></strong></legend>
+                    <?php foreach (CM_FIDO_JS8_Allcall::SWITCHES as $key => $label): ?>
+                        <p><label><input type="hidden" name="kiss_port[<?php echo esc_attr($key); ?>]" value="0">
+                        <input type="checkbox" name="kiss_port[<?php echo esc_attr($key); ?>]" value="1" <?php checked(CM_FIDO_JS8_Allcall::enabled($port, $key)); ?>> <?php echo esc_html($label); ?></label></p>
+                    <?php endforeach; ?>
+                    <?php foreach (CM_FIDO_JS8_Allcall::MINUTES as $key => $label): ?>
+                        <p><label><?php echo esc_html($label); ?> <input type="number" min="1" max="1440" name="kiss_port[<?php echo esc_attr($key); ?>]" value="<?php echo esc_attr((string) CM_FIDO_JS8_Allcall::minutes($port, $key)); ?>"></label></p>
+                    <?php endforeach; ?>
+                    <p class="description"><?php esc_html_e('Disable AUTO where automatic replies are prohibited. Also disable native AUTO and heartbeat controls in JS8Call. Use Listen Only to prevent all BBS transmissions. ALLCALL has separate query switches and requires response ownership. Only positive answers are sent.', 'anything-goes-bbs'); ?></p>
+                    </fieldset>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_reply]" value="1" <?php checked(!empty($port['js8_auto_reply'])); ?>> <?php esc_html_e('Auto Respond to Heartbeats', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_mail]" value="1" <?php checked(!empty($port['js8_mail'])); ?>> <?php esc_html_e('JS8 Mail and RF Pickup', 'anything-goes-bbs'); ?></label></p>
                     <p><label><input type="checkbox" name="kiss_port[js8_auto_pickup]" value="1" <?php checked(!empty($port['js8_auto_pickup'])); ?>> <?php esc_html_e('Automatically pick up advertised JS8 mail', 'anything-goes-bbs'); ?></label>

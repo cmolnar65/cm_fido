@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/../includes/class-cm-fido-js8-allcall.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-relay.php';
 require_once __DIR__ . '/../includes/class-cm-fido-js8-relay-ledger.php';
 
@@ -269,6 +270,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->tuneUntil = 0;
             $this->tuneStopPending = true;
         }
+        $this->allcallQueue = [];
         $this->mailQuery = null;
     }
 
@@ -327,7 +329,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $reason = CM_FIDO_JS8_Relay_Ledger::ack($card, $route, $band, (int) ($utc / 1000), $now);
         } elseif ($reason === '') {
             $wire = CM_FIDO_JS8_Relay::wire($route, $this->localCall, $payload);
-            $forward = !empty($policy['forward']) && $wire !== '' && !$this->radioHold && !$this->listenOnly;
+            $forward = CM_FIDO_JS8_Allcall::enabled($card) && !empty($policy['forward']) && $wire !== '' && !$this->radioHold && !$this->listenOnly;
             if (preg_match('/^ACK\b/', $payload)) {
                 $reason = 'unsupported_ack';
             } else {
@@ -389,6 +391,12 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         if ($type === 'JS8MODEM.COMPLETE_TEXT') {
             $this->handleModemText($event, $now);
+            return;
+        }
+        if ($type === 'JS8MODEM.COMMAND' && ($params['TO'] ?? '') === '@ALLCALL') {
+            if ($this->modem?->ready() && ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') === $this->localCall) {
+                $this->receiveAllcall($event, $now);
+            }
             return;
         }
         if ($type === 'JS8MODEM.COMMAND') {
@@ -456,11 +464,16 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $addressed = $this->localCall !== '' && strtoupper((string) $params['TO']) === strtoupper($this->localCall);
             $this->archive->event('RX', $observationType, $now, $archive, !$addressed);
             $reason = ($params['OBS_TYPE'] ?? '') === 'RX.INCOMPLETE' ? '; ' . ($params['MODEM_REASON'] ?? 'unknown') : '';
+            if (isset($params['ASSEMBLY_DETAIL'])) $reason .= '; ' . $params['ASSEMBLY_DETAIL'];
             $details = [];
             // The dial comes from a recent correlated poll, not the RX frame itself.
             if (is_int($params['DIAL'] ?? null)) { $details[] = 'dial~' . $params['DIAL'] . 'Hz'; }
             if (is_int($params['FREQ'] ?? null)) { $details[] = 'rf~' . $params['FREQ'] . 'Hz'; }
             if (is_int($params['OFFSET'] ?? null)) { $details[] = 'offset=' . $params['OFFSET'] . 'Hz'; }
+            if ($observationType === 'RX.INCOMPLETE' && ($params['TO'] ?? '') === '@ALLCALL'
+                && ($params['REASON'] ?? '') !== 'bare query, unverified') {
+                $this->allcallLog('incomplete', ($params['FROM'] ?? '') . ' ' . ($params['CMD'] ?? '') . $reason, $now);
+            }
             $metadata = $details === [] ? '' : ' [' . implode(' ', $details) . ']';
             $this->record('JS8Modem observation ('.$params['REASON'].$reason.'): '.self::monitorText($event['value'],600).$metadata,$now);
             // Console-only hint: preserve the original monitor and archive records.
@@ -1081,9 +1094,13 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if ($type === 'RX.DIRECTED') { $this->observeOutboxResponse($params, $now, false, false); }
         $this->observeCallerTx(is_string($type) ? $type : '', $params, $now);
         if ($type === 'RX.DIRECTED' || $type === 'RX.ACTIVITY') {
+            if ($type === 'RX.DIRECTED' && ($params['TO'] ?? '') === '@ALLCALL') {
+                $this->receiveAllcall($message, $now);
+                return;
+            }
             $this->receiveQuery($message, $params, $now);
         }
-        if ($this->listenOnly || $type !== 'RX.DIRECTED' || $now < $this->nextReply || $this->reply !== null
+        if ($this->listenOnly || !CM_FIDO_JS8_Allcall::enabled($this->serviceCard) || $type !== 'RX.DIRECTED' || $now < $this->nextReply || $this->reply !== null
             || ($params['TO'] ?? '') !== '@HB' || (!is_string($params['CMD'] ?? null) || !in_array(trim($params['CMD']), ['HB', 'HEARTBEAT'], true))) {
             return;
         }
@@ -1218,7 +1235,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $observed = $params['OBSERVED'] ?? null;
         $id = $params['FRAME_ID'] ?? null;
         if ($this->modem === null || !$this->endpointEnabled || !$this->modem->ready()
-            || $this->listenOnly || $this->serviceCard === [] || empty($this->serviceCard['js8_auto_reply'])
+            || $this->listenOnly || $this->serviceCard === [] || !CM_FIDO_JS8_Allcall::enabled($this->serviceCard)
+            || empty($this->serviceCard['js8_auto_reply'])
             || ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') !== $this->localCall
             || ($this->serviceCard['station_query_callsign'] ?? '') !== $this->localCall
             || $this->localCall === '' || $now < $this->nextReply || $this->reply !== null
@@ -1656,6 +1674,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         CM_FIDO_JS8_Queries::observe($this->job ?? [], 'skipped', $now);
         CM_FIDO_JS8_Queries::observe($this->outboundQuery ?? [], 'skipped', $now);
         CM_FIDO_JS8_Relay_Ledger::discard($this->number, false, $now);
+        $this->allcallQueue = [];
         $this->job = $this->reply = $this->query = $this->blogQuery = $this->outboundQuery = $this->pickup = $this->mailQuery = null;
         if ($this->pendingHeartbeat !== null) {
             $this->cancelHeartbeat('sysop transmit hold', $now);
@@ -2056,6 +2075,16 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             CM_FIDO_JS8_Relay_Ledger::discard($this->number, true, $now);
         }
         $this->serviceCard = $endpointMatches ? $saved : [];
+        $auto = CM_FIDO_JS8_Allcall::enabled($saved);
+        $readyAllcall = $this->readyAllcall($this->serviceCard, $now);
+        if (!$auto) {
+            $this->reply = $this->query = $this->blogQuery = $this->mailQuery = $this->pickup = $this->pendingRepost = null;
+            if (($this->pendingHeartbeat['kind'] ?? '') === 'scheduled') $this->pendingHeartbeat = null;
+            if ($this->job && self::automaticJob($this->job)) {
+                if (!empty($this->job['allcall'])) $this->allcallLog('suppressed', 'AUTO disabled', $now);
+                $this->job = null;
+            }
+        }
         $mailEnabled = $endpointMatches && !empty($saved['js8_mail'])
             && ($saved['station_query_callsign'] ?? '') === $this->localCall;
         $this->mailEnabled = $mailEnabled;
@@ -2063,7 +2092,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->guestLimit = max(1, min(100, (int) ($saved['js8_guest_limit'] ?? 20)));
         // Keep receiving mail regardless of who answers. Never queue a native-owned ACK.
         $mode = CM_FIDO_JS8_Response_Ownership::mode($saved);
-        $this->mailAck = $mailEnabled && !empty($saved['js8_mail_ack']) && !$this->listenOnly
+        $this->mailAck = $auto && $mailEnabled && !empty($saved['js8_mail_ack']) && !$this->listenOnly
             && ($mode === 'conservative' || ($mode === 'bbs' && CM_FIDO_JS8_Response_Ownership::confirmed($saved)));
         if (!$mailEnabled || $this->listenOnly || ($this->mailQuery['expires'] ?? 0) < $now) {
             $this->mailQuery = null;
@@ -2074,9 +2103,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->mailPollId = ++$this->requestId;
             $this->write(self::command('STATION.GET_CALLSIGN', '', $this->mailPollId), $now);
         }
-        $this->autoQueries = !$this->listenOnly && !empty($saved['js8_auto_query_reply']);
-        $this->autoWeather = !$this->listenOnly && !empty($saved['js8_weather_reply']);
-        $this->autoPickup = !$this->listenOnly && !empty($saved['js8_auto_pickup'])
+        $this->autoQueries = $auto && !$this->listenOnly && !empty($saved['js8_auto_query_reply']);
+        $this->autoWeather = $auto && !$this->listenOnly && !empty($saved['js8_weather_reply']);
+        $this->autoPickup = $auto && !$this->listenOnly && !empty($saved['js8_auto_pickup'])
             && ($saved['station_query_callsign'] ?? '') === $this->localCall;
         if (!$this->autoPickup || ($this->pickup['expires'] ?? 0) < $now) {
             $this->pickup = null;
@@ -2113,7 +2142,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->outboundQuery = null;
             $this->record('TX skipped: caller station query expired or port unavailable', $now);
         }
-        $interval = $this->listenOnly ? 0 : max(0, min(1440, (int) ($saved['js8_heartbeat_interval'] ?? 0)));
+        $interval = !$auto || $this->listenOnly ? 0 : max(0, min(1440, (int) ($saved['js8_heartbeat_interval'] ?? 0)));
         if ($interval !== $this->interval) {
             // Changing or disabling the schedule invalidates an old scheduled request.
             if (($this->pendingHeartbeat['kind'] ?? '') === 'scheduled') {
@@ -2216,6 +2245,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 $this->completeHeartbeat($now, $saved);
             } elseif ($now >= $this->deadline) {
                 $missing = array_diff(array_keys($this->preflightIds), array_keys($this->checks));
+                if (!empty($this->job['allcall'])) $this->allcallLog('suppressed', $this->job['call'] . ' preflight timeout', $now);
                 CM_FIDO_JS8_Queries::observe($this->job, 'skipped', $now, 'preflight_timeout');
                 $reason = $this->driverName() . ' readiness check timed out waiting for ' . implode(', ', $missing);
                 if (in_array($this->job['kind'], ['manual', 'scheduled'], true)) {
@@ -2272,7 +2302,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             if ($candidate === null) {
                 $candidate = $this->mailQuery !== null ? ['kind'=>'mail-query', 'mail'=>$this->mailQuery]
                     : ($ack ? ['kind'=>'mail-ack', 'id'=>$ack] : $this->pickup);
-                $candidate ??= $this->outboundQuery ?? $readyQuery
+                $candidate ??= $this->outboundQuery ?? $readyQuery ?? $readyAllcall
                     ?? ($this->reply !== null && ($this->reply['retry_at'] ?? 0) <= $now && $ackDeadline !== null && $ackDeadline <= $now ? ['kind'=>'reply'] + $this->reply : null);
                 if ($candidate !== null) {
                     ++$this->foregroundTurns;
@@ -2288,7 +2318,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             }
         }
         $this->job = $candidate;
-        if ($this->job['kind'] === 'mail-query') {
+        if (!empty($this->job['allcall'])) {
+            unset($this->allcallQueue[$this->job['call']]);
+        } elseif ($this->job['kind'] === 'mail-query') {
             $this->mailQuery = null;
         } elseif ($this->job['kind'] === 'reply') {
             $this->reply = null;
@@ -2309,7 +2341,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->deadline = $now + 5;
         $commands = '';
         $preflight = self::PREFLIGHT + $this->voxProbe();
-        if (!empty($this->job['cross']) || !empty($this->job['automatic']) || $this->job['kind'] === 'relay' || ($this->job['kind'] === 'station-query' && str_starts_with($this->job['command'], '>'))) {
+        if (!empty($this->job['allcall']) || !empty($this->job['cross']) || !empty($this->job['automatic']) || $this->job['kind'] === 'relay' || ($this->job['kind'] === 'station-query' && str_starts_with($this->job['command'], '>'))) {
             $preflight['RIG.GET_FREQ'] = 'RIG.FREQ';
         }
         if ($this->job['kind'] === 'query') {
@@ -2327,9 +2359,15 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->write($commands, $now);
     }
 
+    private static function automaticJob(array $job): bool
+    {
+        return !in_array($job['kind'], ['manual','station-query'], true) || !empty($job['automatic']);
+    }
+
     private function backgroundJob(array $saved, int $now): ?array
     {
         $policy = $saved['js8_relay'] ?? [];
+        if (!CM_FIDO_JS8_Allcall::enabled($saved)) return null;
         for ($i = 0; $i < 3; ++$i) {
             $lane = ($this->nextBackground + $i) % 3;
             $candidate = null;
@@ -2397,6 +2435,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if (!$this->rxProtection->active($now)) {
             return true;
         }
+        if (!empty($job['allcall'])) return false;
         $peer = $this->rxProtection->replyPeer($now);
         return $peer !== '' && match ($job['kind'] ?? '') {
             'query', 'mail-ack' => ($job['call'] ?? '') === $peer,
@@ -2407,6 +2446,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     private function returnToQueue(array $job, int $now, bool $hold = false): void
     {
+        if (!empty($job['allcall'])) {
+            $this->allcallQueue[$job['call']] = $job;
+            return;
+        }
         switch ($job['kind']) {
             case 'manual':
             case 'scheduled':
@@ -2460,6 +2503,18 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $this->returnToQueue($job, $now);
             return;
         }
+        if (self::automaticJob($job) && !CM_FIDO_JS8_Allcall::enabled($saved)) {
+            $this->record('TX skipped: AUTO off', $now);
+            return;
+        }
+        if (!empty($job['allcall'])) {
+            $dial = $this->checks['RIG.FREQ']['params']['DIAL'] ?? null;
+            $why = $this->allcallBlock($job, $saved, $now);
+            if ($why || !is_int($dial) || CM_FIDO_JS8_Received::band($dial) !== $job['band']) {
+                $this->allcallLog('suppressed', $job['call'] . ' ' . ($why ?: 'band changed or unknown'), $now);
+                return;
+            }
+        }
         $config = $this->checks['STATION.CONFIG']['params'] ?? [];
         $call = $this->checks['STATION.CALLSIGN']['value'] ?? '';
         $grid = $this->checks['STATION.GRID']['value'] ?? '';
@@ -2501,6 +2556,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                     $this->ackRecheck = $now + 15;
                 }
             }
+            if (!empty($job['allcall'])) $this->allcallLog('suppressed', $job['call'] . ' ' . $block, $now);
             $this->record('TX skipped: ' . $block, $now);
             return;
         }
@@ -2523,7 +2579,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             }
             $job['user'] = $owner;
         }
-        $canReply = match ($job['command'] ?? '') {
+        $canReply = !empty($job['allcall']) || match ($job['command'] ?? '') {
             'WX?' => $this->autoWeather,
             'BULL' => !$this->listenOnly,
             'BLOG' => CM_FIDO_JS8_Microblog::replyAllowed($saved, $this->number, $job, $this->localCall),
@@ -2570,6 +2626,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 && $job['call'] !== $call) {
                 $this->retryReply($job, $description, $now);
             } else {
+                if (!empty($job['allcall'])) $this->allcallLog('suppressed', $job['call'] . ' ' . $description, $now);
                 CM_FIDO_JS8_Queries::observe($job, 'skipped', $now, 'modem_busy_or_tx_unavailable');
                 $this->record('TX skipped: ' . $description, $now);
             }
@@ -2668,6 +2725,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
             $type = 'TX.SEND_MESSAGE';
             $value = $this->queryResponse($job, $now, $saved);
             if ($value === '') {
+                if (!empty($job['allcall'])) {
+                    $reason = $job['command'] === 'QUERY MSGS' ? 'no eligible mail' : 'hearing expired';
+                    $this->allcallLog('suppressed', $job['call'] . ' ' . $reason, $now);
+                }
                 return;
             }
             $label = $value;
@@ -2797,6 +2858,12 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         if ($relay) {
             CM_FIDO_JS8_Relay_Ledger::stage($job, $sent ? 'submitted' : 'interrupted', $now);
         }
+        if (!empty($job['allcall'])) {
+            if ($sent) {
+                set_transient($this->allcallKey($job['call']), $now, 86400);
+            }
+            $this->allcallLog($sent ? 'submitted' : 'suppressed', $job['call'] . ' ' . $job['command'], $now);
+        }
         if (!$sent) { $archive['status'] = 'api_write_failed'; }
         $this->archive->event('TX', $type, $now, $archive);
         if ($sent) {
@@ -2833,7 +2900,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                     'destination' => $job['destination'], 'command' => $kind === 'station-message' ? 'console' : $job['command'],
                 ]) . "\n");
             }
-            if ($isQuery && !in_array($job['command'], ['WX?', 'BULL', 'AGN?', 'BLOG'], true)) {
+            if ($isQuery && empty($job['allcall']) && !in_array($job['command'], ['WX?', 'BULL', 'AGN?', 'BLOG'], true)) {
                 $this->lastQueryReply = ['call' => $job['call'], 'value' => $value, 'expires' => $now + 300];
             }
         } elseif ($callerQuery) {
@@ -2857,6 +2924,84 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $this->heard[$key] = ['call' => $call, 'band' => $band, 'time' => $now, 'snr' => $snr];
         if (count($this->heard) > 256) { array_shift($this->heard); }
         return true;
+    }
+
+    private array $allcallQueue = [];
+    private array $allcallStats = ['received'=>0, 'queued'=>0, 'submitted'=>0, 'suppressed'=>0, 'incomplete'=>0];
+
+    private function allcallLog(string $outcome, string $detail, int $now): void
+    {
+        ++$this->allcallStats[$outcome];
+        $this->record('ALLCALL ' . $outcome . ' ' . self::monitorText($detail, 150), $now);
+    }
+
+    private function allcallKey(string $call): string
+    {
+        return 'cm_fido_js8_ac_' . $this->number . '_' . md5($this->localCall . ':' . $call);
+    }
+
+    private function allcallBlock(array $job, array $card, int $now, bool $checkCooldown = true): string
+    {
+        if ($this->listenOnly || !$this->endpointEnabled || !$card || ($card['station_query_callsign'] ?? '') !== $this->localCall
+            || !CM_FIDO_JS8_Allcall::allows($card, $job['command'])) return 'port or automatic response disabled';
+        if (CM_FIDO_JS8_Response_Ownership::mode($card) === 'native') return 'native JS8Call owns replies';
+        if ($job['expires'] <= $now) return 'expired';
+        // Pending jobs are unique per requester. Avoid a database lookup per tick.
+        if (!$checkCooldown) return '';
+        $last = get_transient($this->allcallKey($job['call']));
+        if ($last !== false && $now < (int)$last + 60 * CM_FIDO_JS8_Allcall::minutes($card, 'js8_allcall_cooldown')) {
+            return 'requester cooldown';
+        }
+        return '';
+    }
+
+    private function receiveAllcall(array $event, int $now): void
+    {
+        ++$this->allcallStats['received'];
+        $p = $event['params'];
+        $job = CM_FIDO_JS8_Allcall::parse($event['type'], $p, $now);
+        if (!$job || $job['call'] === $this->localCall) {
+            $this->allcallLog('suppressed', 'unsupported, self, invalid or stale request', $now);
+            return;
+        }
+        $call = $job['call'];
+        $slot = CM_FIDO_JS8_RX_Protection::seconds($p['SPEED'] ?? null);
+        $job += ['kind'=>'query', 'allcall'=>true, 'queued'=>$now, 'expires'=>$now + 5*$slot + 30,
+            'not_before'=>$now + random_int(1, 3)*$slot,
+            'band'=>CM_FIDO_JS8_Received::band(is_int($p['DIAL'] ?? null) ? $p['DIAL'] : null)];
+        $why = $this->allcallBlock($job, $this->serviceCard, $now);
+        if (!$why && (isset($this->allcallQueue[$call]) || (!empty($this->job['allcall']) && $this->job['call'] === $call))) {
+            $why = 'duplicate pending request';
+        }
+        if (!$why && count($this->allcallQueue) >= 16) $why = 'queue full';
+        if (!$why && $job['band'] === 'unknown') $why = 'unknown band';
+        // Mail lookup can promote guest mail. Defer it until ownership and
+        // station identity have passed the correlated modem checks.
+        if (!$why && $job['command'] === 'QUERY CALL' && $this->queryResponse($job, $now, $this->serviceCard) === '') {
+            $why = 'no recent hearing on this band';
+        }
+        $detail = $call . ' ' . $job['command'] . ' ' . ($job['text'] ?? '');
+        if ($why) {
+            $this->allcallLog('suppressed', $detail . ' ' . $why, $now);
+            return;
+        }
+        $this->allcallQueue[$call] = $job;
+        $this->allcallLog('queued', $detail, $now);
+    }
+
+    private function readyAllcall(array $saved, int $now): ?array
+    {
+        $ready = null;
+        foreach ($this->allcallQueue as $call => $job) {
+            $why = $this->allcallBlock($job, $saved, $now, false);
+            if ($why) {
+                unset($this->allcallQueue[$call]);
+                $this->allcallLog('suppressed', $call . ' ' . $why, $now);
+            } elseif ($job['not_before'] <= $now) {
+                $ready ??= $job;
+            }
+        }
+        return $ready;
     }
 
     private function receiveQuery(array $message, array $params, int $now): void
@@ -2937,6 +3082,10 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     private function queryResponse(array $job, int $now, array $saved): string
     {
+        if (!empty($job['allcall']) && $job['command'] === 'QUERY MSGS') {
+            $offer = CM_FIDO_JS8_Mail::query(['kind'=>'list', 'from'=>$job['call']], $now);
+            return str_starts_with($offer, $job['call'] . ' YES MSG ID ') ? $offer : '';
+        }
         return self::formatQuery($job, $now, $saved, $this->localCall, $this->heard, $this->checks, $this->lastQueryReply);
     }
 
@@ -2966,8 +3115,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         }
         if ($command === 'HEARING?' || $command === 'QUERY CALL') {
             $heard = [];
+            $age = !empty($job['allcall']) ? 60 * CM_FIDO_JS8_Allcall::minutes($saved, 'js8_allcall_age') : 1800;
             foreach (array_reverse($observations, true) as $entry) {
-                if ($entry['time'] >= $now - 1800 && $entry['band'] === ($job['band'] ?? 'unknown')) {
+                if ($entry['time'] <= $now && $entry['time'] >= $now - $age && $entry['band'] === ($job['band'] ?? 'unknown')) {
                     $heard[$entry['call']] = $entry;
                 }
             }
@@ -3070,6 +3220,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $slots = ['mail-query'=>$this->mailQuery, 'auto-pickup'=>$this->pickup, 'heartbeat reply'=>$this->reply,
             'query'=>$this->query, 'blog reply'=>$this->blogQuery, 'blog-repost'=>$this->pendingRepost,
             'heartbeat'=>$this->pendingHeartbeat];
+        foreach ($this->allcallQueue as $requester => $request) {
+            $slots['@ALLCALL ' . $request['command'] . ' ' . $requester] = $request;
+        }
         $job = $this->job;
         if ($job && in_array($job['kind'], ['mail-query','auto-pickup','reply','query','blog-repost'], true)) {
             $slots['preflight ' . $job['kind']] = $job['mail'] ?? $job;
@@ -3105,6 +3258,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $fields = ($this->stationFields['STATION.CALLSIGN']['value'] ?? '') === $this->localCall
             ? $this->stationFields : [];
         return [
+            'allcall' => $this->allcallStats + ['pending'=>count($this->allcallQueue)],
             'local_query' => ['station' => $this->localCall, 'checks' => $fields, 'heard' => array_values($this->heard)],
             'port' => $this->port['portnum'], 'driver' => $this->port['driver'] ?? 'js8', 'host' => $this->port['host'],
             'tcpport' => $this->port['tcpport'], 'channel' => $this->port['channel'], 'listen_only' => $this->listenOnly,

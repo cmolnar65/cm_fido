@@ -145,6 +145,12 @@ $wpdb->query('UPDATE areas SET enabled=1');
 $sanitize=new ReflectionMethod(CM_FIDO_KISS_Port_Settings::class,'sanitize');
 $form=['driver'=>'js8','host'=>'localhost','id'=>'RF','portnum'=>'7','js8_tcpport'=>'2442','enabled'=>'1','js8_listen_only'=>'1'];
 $card=$sanitize->invoke(null,$form);
+check($card['js8_auto_enabled'] && $card['js8_allcall'] && $card['js8_allcall_call']
+    && $card['js8_allcall_msgs'] && $card['js8_allcall_cooldown'] === 30, 'AUTO and ALLCALL defaults');
+$disabled=$sanitize->invoke(null,$form+['js8_auto_enabled'=>'0','js8_allcall'=>'0','js8_allcall_cooldown'=>'45']);
+$preserved=$sanitize->invoke(null,$form,$disabled);
+check(!$preserved['js8_auto_enabled'] && !$preserved['js8_allcall'] && $preserved['js8_allcall_cooldown']===45,
+    'port saves preserve explicit AUTO and ALLCALL opt-outs');
 check(is_array($card) && !$card['js8_microblog_receive'] && $card['js8_microblog_group']==='@BLOG','port defaults off @BLOG');
 $warnings = [];
 $invalid = $sanitize->invokeArgs(null, [$form+['js8_microblog_group'=>'@ALLCALL'], $card, &$warnings]);

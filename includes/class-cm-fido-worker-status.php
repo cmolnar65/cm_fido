@@ -2,6 +2,7 @@
 
 defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-cm-fido-js8-rig-health.php';
+require_once __DIR__ . '/class-cm-fido-js8-allcall.php';
 
 /** Read-only status for the local Fido systemd units and host. */
 final class CM_FIDO_Worker_Status
@@ -15,6 +16,26 @@ final class CM_FIDO_Worker_Status
         'Id', 'UnitFileState', 'ActiveState', 'SubState', 'Result', 'MainPID',
         'ExecMainStartTimestamp', 'NRestarts', 'Unit', 'InvocationID',
     ];
+
+    private static function renderAllcall(array $cards, array $snapshot): void
+    {
+        $rows = [];
+        foreach ($cards as $card) {
+            if (!is_array($card) || !in_array($card['driver'] ?? '', ['js8','js8modem'], true)) continue;
+            $live = CM_FIDO_KISS_Port_Status::current($card, $snapshot);
+            $stats = $live['allcall'] ?? [];
+            $row = [(string)$card['portnum'], CM_FIDO_JS8_Allcall::enabled($card) ? 'ON' : 'OFF',
+                CM_FIDO_JS8_Allcall::enabled($card, 'js8_allcall') ? 'ON' : 'OFF',
+                (string)CM_FIDO_JS8_Allcall::minutes($card, 'js8_allcall_cooldown')];
+            foreach (['received','incomplete','queued','pending','submitted','suppressed'] as $key) {
+                $row[] = isset($stats[$key]) ? (string)(int)$stats[$key] : '—';
+            }
+            $rows[] = $row;
+        }
+        if (!$rows) return;
+        echo '<h2>' . esc_html__('JS8 @ALLCALL since worker start', 'anything-goes-bbs') . '</h2>';
+        self::table(['Port','BBS AUTO','Participate','Cooldown (min)','Received','Incomplete','Queued','Pending','Submitted','Suppressed'], $rows);
+    }
 
     private static function renderRigHealth(array $cards, array $snapshot, int $now): void
     {
@@ -41,7 +62,10 @@ final class CM_FIDO_Worker_Status
         echo '<div class="wrap"><h1>' . esc_html__('Worker Status', 'anything-goes-bbs') . '</h1>';
         CM_FIDO_Worker_Report::renderRestartHelper();
         self::render_host();
-        self::renderRigHealth(CM_FIDO_KISS_Port_Settings::ports(), CM_FIDO_KISS_Port_Settings::liveStatus(), time());
+        $cards = CM_FIDO_KISS_Port_Settings::ports();
+        $snapshot = CM_FIDO_KISS_Port_Settings::liveStatus();
+        self::renderRigHealth($cards, $snapshot, time());
+        self::renderAllcall($cards, $snapshot);
         $status = self::worker_rows();
         if ($status === null) {
             echo '<p>' . esc_html__('Local systemd status is unavailable to WordPress.', 'anything-goes-bbs') . '</p></div>';

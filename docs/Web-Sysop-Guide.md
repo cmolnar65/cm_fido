@@ -406,11 +406,25 @@ Add a **JS8 (JS8Call TCP)** card under **Packet Ports**. The [installation guide
 | **JS8 cross-callsign transmissions** | [Authorize individual web and terminal users](#js8-cross-callsign-transmissions). Defaults off. |
 | **JS8 relay permissions and limits** | [Configure independent outbound and incoming rules](#js8-relay-permissions-and-limits). Both default off. |
 | **Automatic Response Ownership** | Conservative by default. See [setup and verification](#automatic-response-ownership) before changing AUTO. |
+| **AUTO — allow BBS automatic responses** | On. Turn this off to suspend automatic BBS replies, scheduled heartbeats, automatic pickup and automatic forwarding on this port. Manual requests remain available. |
+| **Respond to @ALLCALL events** | On. The callsign and mailbox inquiry switches each default on. Mailbox discovery also requires JS8 Mail and RF Pickup. |
+| **Per-requester reply cooldown (minutes)** | 30. Enter 1–1440. A submitted reply starts the same cooldown for both inquiry types on this port. |
+| **Heard station expiration (minutes)** | 30. Enter 1–1440. Applies to ALLCALL callsign inquiries on the same band. |
 | **Auto Respond to Heartbeats** | Off. Replies to a decoded `@HB` announcement with a directed `HEARTBEAT SNR` report, subject to radio readiness and cooldown. |
 | **Auto Reply to Queries** | Off. Enables supported direct query responses. The selected ownership mode also applies. |
 | **Station Info** / **Station Status** | Blank. Use the corresponding JS8Call text when blank. Port overrides are sent in response to `INFO?` and `STATUS?`. Treat the values as public on-air text. |
 
 Anything Goes BBS responds to direct `SNR?`, `INFO?`, `GRID?`, `STATUS?`, `HEARING?` and `QUERY CALL <call>?` requests. The grid comes from JS8Call. Heard-station responses use the port’s last 30 minutes of receptions. `AGN?` can repeat the last query reply Anything Goes BBS queued to that same caller within five minutes.
+
+### JS8 broadcast inquiries
+
+On each JS8Call or JS8Modem port, review **Automatic responses and @ALLCALL** before enabling transmission. Existing cards without the new settings inherit the defaults above. Listen Only and the existing individual heartbeat and direct query settings are preserved. JS8Net remains receive-only.
+
+**Where unattended responses are prohibited**, turn off BBS AUTO and disable automatic replies and heartbeat controls in any independent JS8Call client. BBS AUTO controls the worker only. It cannot cancel a transmission already handed to a modem. Use Listen Only to block BBS transmissions entirely.
+
+A complete `@ALLCALL QUERY CALL W1ABC?` from N6GRG can receive `N6GRG YES -10 (27M)` if this port heard W1ABC at −10 dB 27 minutes ago. An incomplete query, unknown band, missed station or expired observation produces no reply. An eligible `@ALLCALL QUERY MSGS` can receive `N6GRG YES MSG ID 123 +2` when three messages await pickup. Retrieval is directed. A station with no available mail remains silent.
+
+Use `RIG STATUS` to check the BBS switches and ownership, `TXQUEUE` to inspect delayed requests and `DEBUG ON` for modem assembly details. **Worker Status** shows counters per logical port. Submitted counts requests written to the modem API. Use the modem's TX events or a receiving station to confirm RF activity.
 
 ### JS8 transmit queue and receive diagnostics
 

@@ -472,6 +472,8 @@ final class CM_FIDO_JS8Modem_API
             && ($p['structurally_complete'] ?? false) === true && ($p['integrity']['status'] ?? '') === 'verified' && in_array($p['integrity']['checksum_bits'] ?? null,[16,32],true)
             && CM_FIDO_JS8_Received::hearingCall($from)
             && (CM_FIDO_JS8_Received::hearingCall($to) || CM_FIDO_JS8_Groups::validAddress($to))
+            && ($to !== '@ALLCALL' || !in_array($cmd, ['QUERY CALL','QUERY MSGS','QUERY MSGS?'], true)
+                || (($p['command_id'] ?? null) === ($cmd === 'QUERY CALL' ? 13 : 12) && $p['integrity']['checksum_bits'] === 16))
             && $cmd !== '' && strlen($cmd)<=32 && strlen($body)<=4096 && !preg_match('/\p{C}/u',$body.$cmd)
             && ($utc=self::utc($p['last_slot_utc'] ?? null,$now))!==null) {
             // Existing application parsers use the JS8Call completed-message EOT
@@ -499,6 +501,9 @@ final class CM_FIDO_JS8Modem_API
             && ($p['reason'] ?? '') === 'integrity_not_available'
             && ($p['integrity']['status'] ?? '') === 'unverified'
             && ($p['integrity']['verified'] ?? null) === false;
+        if (in_array($p['assembly_detail'] ?? null, ['header_only','partial_body','complete_without_crc','missing_crc','bad_crc','bare_query_msgs'], true)) {
+            $params['ASSEMBLY_DETAIL'] = $p['assembly_detail'];
+        }
         $params['REASON']=$completeUnverified ? 'complete, unverified'
             : ($type==='RX.INCOMPLETE'?'incomplete or unverified':'frame observation');
         if ($completeUnverified && ($observedUtc = self::utc($p['last_slot_utc'] ?? null, $now)) !== null) {
@@ -570,6 +575,7 @@ final class CM_FIDO_JS8Modem_API
             && isset($commandIds[$cmd]) && ($p['command_id'] ?? null) === $commandIds[$cmd]
             && CM_FIDO_JS8_Received::hearingCall($from)
             && (CM_FIDO_JS8_Received::hearingCall($to)
+                || ($bareQuery && $to === '@ALLCALL')
                 || (in_array($cmd, ['SNR?','INFO?','GRID?','STATUS?','HEARING?'], true)
                     && CM_FIDO_JS8_Groups::subscribable($to)))
             && $from !== $to && $bodyValid && is_array($directedHeader)

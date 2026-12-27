@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-js8-allcall.php';
 
 /** Decide who may answer overlapping requests. Never change the modem's AUTO state. */
 final class CM_FIDO_JS8_Response_Ownership
@@ -65,7 +66,10 @@ final class CM_FIDO_JS8_Response_Ownership
     public static function status(array $card, string $local, string $modem, array $config): string
     {
         $mode = self::mode($card);
-        if (($card['driver'] ?? '') === 'js8modem') { return 'Response ownership: BBS managed (JS8Modem) | Station ' . ($modem ?: 'unknown') . ' | Ownership check: ' . (self::blockReason($card,$local,$modem,$config) ?: 'passed'); }
+        $controls = ' | BBS AUTO ' . (CM_FIDO_JS8_Allcall::enabled($card) ? 'ON' : 'OFF')
+            . ', @ALLCALL ' . (CM_FIDO_JS8_Allcall::enabled($card, 'js8_allcall') ? 'ON' : 'OFF')
+            . ', cooldown ' . CM_FIDO_JS8_Allcall::minutes($card, 'js8_allcall_cooldown') . ' min';
+        if (($card['driver'] ?? '') === 'js8modem') { return 'Response ownership: BBS managed (JS8Modem) | Station ' . ($modem ?: 'unknown') . ' | Ownership check: ' . (self::blockReason($card,$local,$modem,$config) ?: 'passed') . $controls; }
         $flag = static fn($value): string => match ($value) { true => 'ON', false => 'OFF', default => 'unknown' };
         $reason = self::blockReason($card, $local, $modem, $config);
         $mail = !empty($card['js8_mail']);
@@ -77,6 +81,6 @@ final class CM_FIDO_JS8_Response_Ownership
             . ' | Configured: Listen only ' . $flag((bool) ($card['listen_only'] ?? true))
             . ', mail/RF pickup ' . $flag($mail) . ', ACK ' . $flag($mail && !empty($card['js8_mail_ack']))
             . ', HB offers ' . $flag($mail && !empty($card['js8_auto_reply']))
-            . ', query replies ' . $flag(!empty($card['js8_auto_query_reply']));
+            . ', query replies ' . $flag(!empty($card['js8_auto_query_reply'])) . $controls;
     }
 }
