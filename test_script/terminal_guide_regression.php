@@ -55,12 +55,33 @@ foreach (['web','ssh','telnet'] as $transport) {
         $prop('loginStage')->setValue($x,'');
         $prop('userId')->setValue($x,$id);
         $prop('display')->setValue($x,'CP437');
+        $prop('binaryInput')->setValue($x,true);
+        $prop('binaryOutput')->setValue($x,true);
         $x->receive("DISPLAY ANSI\rMENU\r");
     }
     $labels=array_column($prop('menu')->getValue($x),0);
     guide_check(in_array('Personal mail',$labels,true) && in_array('Station operations',$labels,true),"$transport shows caller and sysop menus");
     $expected ??= $labels;
     guide_check($expected===$labels,"$transport identical actions");
+    $settings=typed($x,'SETTINGS');
+    guide_check($prop('menu')->getValue($x)[0][0]==='Back to previous menu' && str_contains($settings,'Back to previous menu'),
+        "$transport Caller Settings shows Back immediately");
+    $x->output='';
+    $x->receive("\x1b[");
+    $x->receive('D');
+    guide_check(str_contains($x->output,'Personal mail'),"$transport fragmented CSI Left returns to parent");
+    typed($x,'SETTINGS');
+    $x->output='';
+    $x->receive("\x1bOD");
+    guide_check(str_contains($x->output,'Personal mail'),"$transport SS3 Left returns to parent");
+    typed($x,'SETTINGS');
+    $x->output='';
+    $x->receive("\x1b");
+    $prop('readerEscapeAt')->setValue($x,microtime(true)-1);
+    $x->tick();
+    guide_check(str_contains($x->output,'Personal mail'),"$transport standalone Escape returns to parent");
+    typed($x,'SETTINGS');
+    guide_check(str_contains(typed($x,'BACK'),'Personal mail'),"$transport typed BACK returns to parent");
     guide_check(str_contains(typed($x,'1'),'Inbox'),"$transport personal mail menu");
     $x->output = '';
     $x->receive("\x1b[27~");

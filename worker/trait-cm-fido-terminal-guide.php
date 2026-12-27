@@ -11,6 +11,22 @@ trait CM_FIDO_Terminal_Guide_Session
     private array $guideForm = [];
     private array $guideTree = [];
 
+    private function menuBackAvailable(): bool
+    {
+        return $this->menuEnabled() && $this->menu !== [] && $this->line === ''
+            && ($this->areaMenuTitle !== '' || ($this->treeVisible && count($this->treePath) > 1)
+                || $this->filesMenu || $this->doorsMenu || $this->mail || $this->fido);
+    }
+
+    private function menuBack(): void
+    {
+        if (!$this->menuBackAvailable()) { return; }
+        if ($this->filesMenu || $this->doorsMenu) { $this->dispatch('BACK'); }
+        elseif ($this->areaMenuTitle !== '') { $this->dispatch('MENU'); }
+        elseif ($this->treeVisible) { $this->selectCustomEntry(0); }
+        else { $this->dispatch('NODE'); }
+    }
+
     private function interactiveGuide(): bool
     {
         return !$this->packet && !$this->bpqTerm && in_array($this->displayTransport,['web','telnet','ssh'],true)

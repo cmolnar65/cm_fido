@@ -968,6 +968,11 @@ final class CM_FIDO_Packet_Terminal_Session
         [$word, $argument] = array_pad(preg_split('/ +/', trim($line), 2), 2, '');
         $argument = trim($argument);
         $command = strtoupper($word);
+        if ($command === 'BACK' && $argument === '' && $this->areaMenuTitle !== ''
+            && !$this->filesMenu && !$this->doorsMenu && !$this->mail && !$this->fido && $this->menuBackAvailable()) {
+            $this->menuBack();
+            return;
+        }
         if ($command === 'BACK' && $this->builtInGuide && $argument === '' && ($this->mail || $this->fido)
             && !$this->guideForm && !$this->filesMenu && !$this->doorsMenu) {
             $this->dispatch('NODE');
@@ -4550,8 +4555,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->readerEscapeAt = 0.0;
             if ($this->reader !== null && $this->menuEnabled()) {
                 $this->readerKey('ESC');
-            } elseif ($this->treeVisible && $this->builtInGuide && $this->line === '') {
-                $this->selectCustomEntry(0);
+            } elseif ($this->menuBackAvailable()) {
+                $this->menuBack();
             }
         }
         if ($this->winlinkGateway !== null) {
@@ -4956,7 +4961,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $reading = $shortcuts && $this->reader !== null && $this->menuEnabled();
         if ($byte === "\x1b") {
-            $this->readerEscapeAt = ($reading || ($shortcuts && $this->treeVisible && $this->builtInGuide)) && $this->line === '' ? microtime(true) + 0.18 : 0.0;
+            $this->readerEscapeAt = ($reading || ($shortcuts && $this->menuBackAvailable())) && $this->line === '' ? microtime(true) + 0.18 : 0.0;
             $this->afterCr = false;
             $this->displayEscape = $byte;
             return true;
@@ -4975,8 +4980,9 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->displayEscape = '';
             if ($this->displayTransport === 'ssh' && preg_match('/^\x1b\[8;([0-9]{1,5});([0-9]{1,5})t$/D', $sequence, $size)) {
                 $this->resizeDisplay((int) $size[2], (int) $size[1]);
-            } elseif ($shortcuts && $this->treeVisible && $this->builtInGuide && $this->line === '' && $sequence === "\x1b[27~") {
-                $this->selectCustomEntry(0);
+            } elseif ($shortcuts && $this->menuBackAvailable()
+                && in_array($sequence, ["\x1b[27~", "\x1b[D", "\x1bOD"], true)) {
+                $this->menuBack();
             } elseif ($reading && $this->line === '' && $this->displayTransport === 'web' && $sequence === "\x1b[28~") {
                 $this->readerKey('REFRESH');
             } elseif ($reading && $this->line === '' && preg_match('/^\x1b(?:\[|O)([ABCD]|[56]~|27~)$/D', $sequence, $key)) {
@@ -5025,10 +5031,11 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($shortcuts && $this->menu !== [] && $this->areaMenuTitle === '' && $this->line === ''
             && count($this->menu) <= 9) {
             $number = strpos('123456789', $byte);
-            if ($number !== false && isset($this->menu[$number])) {
+            $index = $number === false ? false : $number + ($this->builtInGuide && count($this->treePath) > 1 ? 1 : 0);
+            if ($index !== false && isset($this->menu[$index])) {
                 $this->displayShortcutUntil = microtime(true) + 0.25;
                 $this->afterCr = false;
-                $this->activateScreenEntry($this->menu[$number][1]);
+                $this->activateScreenEntry($this->menu[$index][1]);
                 return true;
             }
         }
@@ -5510,10 +5517,13 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->treeEntries = $entries;
         $this->menu = []; $this->menuIndex = 0;
         $this->areaCounts = false; $this->areaMenuTitle = ''; $this->displayLines = [];
+        if ($this->builtInGuide && count($this->treePath) > 1) {
+            $this->menu[] = ['Back to previous menu', 'TREE 0'];
+        }
         foreach ($entries as $n => $entry) {
             $this->menu[] = [$this->screenText($entry['label']), 'TREE ' . ($n + 1), $entry['key']];
         }
-        if (!$this->builtInGuide || count($this->treePath) > 1) {
+        if (!$this->builtInGuide) {
             $this->menu[] = ['Back / return to root', 'TREE 0'];
         }
         if ($this->menuEnabled()) { $this->drawMenu($clear); }
@@ -5522,7 +5532,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $settings = CM_FIDO_Terminal_Screens::settings('tree-' . end($this->treePath));
             if ($settings['enabled'] && $settings['text'] !== '') { $this->printLine($this->screenText($settings['text'])); }
             foreach ($this->menu as $n => $entry) {
-                $this->printLine(($n + 1) . '  ' . $entry[0] . (!empty($entry[2]) ? ' [' . $entry[2] . ']' : ''));
+                $number = $this->builtInGuide && count($this->treePath) > 1 ? $n : $n + 1;
+                $this->printLine($number . '  ' . $entry[0] . (!empty($entry[2]) ? ' [' . $entry[2] . ']' : ''));
             }
             $this->printLine('Select a number or shortcut; BACK, MENU ROOT, HELP MENU, MENU OFF.');
         }
@@ -5679,10 +5690,13 @@ final class CM_FIDO_Packet_Terminal_Session
             $label = '';
             $color = $this->terminalColor('menu');
             if ($offset === $lines) {
-                $label = !empty($settings['bundled']) ? ($this->areaMenuTitle === '' ? 'Arrows + Enter | Number + Enter | Command' : 'Arrows / PgUp / PgDn + Enter') : $this->screenText($settings['title']) . ' | Arrows + Enter or type a command.';
+                $label = $this->menuBackAvailable() ? 'Left/Esc: Back | Arrows + Enter | Command'
+                    : (!empty($settings['bundled']) ? 'Arrows + Enter | Number + Enter | Command'
+                        : $this->screenText($settings['title']) . ' | Arrows + Enter or type a command.');
                 $color = $this->terminalColor('navigation');
             } elseif ($entry) {
-                $label = ($this->areaMenuTitle === '' ? ($index + 1) . ' ' : '  ') . $entry[0];
+                $number = $this->builtInGuide && count($this->treePath) > 1 ? $index : $index + 1;
+                $label = ($this->areaMenuTitle === '' ? $number . ' ' : '  ') . $entry[0];
                 if ($this->areaCounts && array_key_exists(3, $entry)) {
                     $suffix = '  Unread ' . ($entry[2] ?? '-') . ' / Total ' . $entry[3];
                     $label = $this->displayLabel($label, max(0, $layout['width'] - strlen($suffix))) . $suffix;
@@ -5780,16 +5794,15 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->areaScreen = $screen;
         $this->areaMenuTitle = $title;
         $this->areaCounts = $counts;
-        $this->menu = $choices;
+        $this->menu = array_merge([['Back to previous menu', 'MENU']], $choices);
         if ($more) {
             $this->menu[] = ['First page of areas', 'AREAS'];
         }
         if ($hasNext) {
             $this->menu[] = ['Next page of areas', 'AREAS MORE'];
         }
-        $this->menu[] = ['Back to menu', 'MENU'];
         $this->menu[] = ['Text commands', 'MENU OFF'];
-        $this->menuIndex = 0;
+        $this->menuIndex = $choices === [] ? 0 : 1;
         $this->drawMenu(true);
         if ($choices === []) {
             $this->terminalColoredLine('information', 'No areas to display.');
@@ -5942,7 +5955,8 @@ final class CM_FIDO_Packet_Terminal_Session
         $start = intdiv($this->menuIndex, $pageSize) * $pageSize;
         foreach (array_slice($this->menu, $start, $pageSize, true) as $index => $entry) {
             $this->output .= $index === $this->menuIndex ? $this->terminalSelection() : $this->terminalColor('menu');
-            $prefix = $this->areaMenuTitle === '' ? ($index + 1) . ' ' : '  ';
+            $number = $this->builtInGuide && count($this->treePath) > 1 ? $index : $index + 1;
+            $prefix = $this->areaMenuTitle === '' ? $number . ' ' : '  ';
             $label = $entry[0];
             if ($settings && !$this->areaCounts && !empty($entry[2])) {
                 $label .= ' [' . $entry[2] . ']';
@@ -5954,7 +5968,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->output .= "\x1b[0m";
         }
         $this->terminalColoredLine('navigation', $this->areaMenuTitle === ''
-            ? 'Arrows + Enter, number, or type a command.' : 'Arrows / Page Up / Page Down + Enter.');
+            ? ($this->menuBackAvailable() ? 'Left/Esc: Back | Arrows + Enter, number, or command.' : 'Arrows + Enter, number, or type a command.')
+            : 'Left/Esc: Back | Arrows / Page Up / Page Down + Enter.');
     }
 
     private function areaColumns(string $label, string $unread, string $total): string

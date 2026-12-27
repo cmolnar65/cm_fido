@@ -38,7 +38,7 @@ final class CM_FIDO_Help_Registry
                 'summary' => __('Web Terminal, SSH and ANSI Telnet share the same choices. Your permissions and station settings determine which entries appear.', 'anything-goes-bbs'),
                 'browser' => [
                     __('Sign in with an approved linked profile for Web Terminal. Use your assigned SSH key or Telnet login on the operator supplied port. Telnet credentials travel in clear text.', 'anything-goes-bbs'),
-                    __('Use arrows and Enter or type a full menu number and press Enter. Use commands for automation. In a guided form use /ABORT to cancel. In a remote connection use /DISCONNECT first.', 'anything-goes-bbs'),
+                    __('Use arrows and Enter or type a full menu number and press Enter. Left Arrow, Esc or the visible Back entry returns from a graphical submenu; Caller Settings shows Back first. Use commands for automation. In a guided form use /ABORT to cancel. In a remote connection use /DISCONNECT first.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
                     'HELP TOPICS' => __('List topics. Type HELP mailbox to open one.', 'anything-goes-bbs'),

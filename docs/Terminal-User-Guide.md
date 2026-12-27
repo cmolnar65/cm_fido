@@ -61,7 +61,7 @@ Web Terminal, SSH and ANSI Telnet share one menu. Type a number and press Enter,
 | Station operations | Open available staff tools. |
 | Log off | Close this session with `BYE`. |
 
-Use `BACK` or Esc in a built-in submenu, `MAIN` or `MENU ROOT` to return home, and `HELP MENU` to see current choices. Use `NODE` from a mail area. Finish or cancel a draft, exit a game or chat, or disconnect a remote link before navigating. In a native graphical message list, `FIND text` moves to the next matching sender or subject among loaded rows and wraps around. Page down to load more.
+In graphical submenus, press Left Arrow or Esc, or select the visible **Back to previous menu** entry. The Back choice appears first in long lists, including Caller Settings. `BACK` also returns from the selection menu. Use `MAIN` or `MENU ROOT` to return home, and `HELP MENU` to see current choices. Use `NODE` from a mail area. Finish or cancel a draft, exit a game or chat, or disconnect a remote link before navigating. In a native graphical message list, `FIND text` moves to the next matching sender or subject among loaded rows and wraps around. Page down to load more.
 
 ### Guided personal mail
 
