@@ -162,7 +162,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `FILES` | Open the caller file catalog if enabled and available on this connection. |
 | `INFO`, `I` | Show the station's information text. |
 | `PORTS [port]`, `P [port]` | List configured ports or show a single port. Port 1 is AX/IP, Port 2 is the terminal service, and configured radio ports start at 3 and can use KISS or BPQtoAGW. |
-| `VERSION`, `V` | Show the installed plugin version. |
+| `VERSION`, `V` | On Web Terminal, SSH and Telnet, show the running BBS version and build identity. Compare it with the BBS page footer after an update. RF and BPQ retain the short version response. |
 | `USERS`, `U` | Show active authenticated terminal users by callsign and transport. Requires an authenticated packet identity. |
 | `NODES`, `N` | Show known NET/ROM destinations by alias with callsign, quality, and next hop. |
 | `NODES C` | Sort destinations by callsign. |

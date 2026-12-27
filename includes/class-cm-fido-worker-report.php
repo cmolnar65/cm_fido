@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-build.php';
 
 /** Report systemd state and submit bounded requests to the root-installed watcher. */
 final class CM_FIDO_Worker_Report
@@ -16,16 +17,6 @@ final class CM_FIDO_Worker_Report
         'cm-fido-js8.service', 'cm-fido-kiss.service', 'cm-fido-mail.service',
         'cm-fido-nntp.service', 'cm-fido-telnet.service', 'cm-fido-vara.service',
     ];
-
-    private static function build(string $directory): array
-    {
-        $path = rtrim($directory, '/') . '/build-info.json';
-        $raw = is_readable($path) ? file_get_contents($path, false, null, 0, 1024) : false;
-        $build = is_string($raw) ? json_decode($raw, true) : null;
-        return is_array($build) && is_string($build['id'] ?? null) && preg_match('/^[0-9a-f]{64}$/D', $build['id'])
-            && is_string($build['revision'] ?? null) && preg_match('/^(?:unknown|[0-9a-f]{12}(?:-dirty)?)$/D', $build['revision'])
-            ? $build : [];
-    }
 
     public static function recordStartup(): void
     {
@@ -48,7 +39,7 @@ final class CM_FIDO_Worker_Report
             return;
         }
         $directory = dirname($script, 2);
-        $build = self::build($directory);
+        $build = CM_FIDO_Build::read($directory);
         update_option('cm_fido_worker_build_' . $unit, [
             'invocation' => $invocation,
             'pid' => getmypid(),
@@ -87,8 +78,7 @@ final class CM_FIDO_Worker_Report
 
     private static function installedBuild(): array
     {
-        static $installed = null;
-        return $installed ??= self::build(CM_FIDO_DIR);
+        return CM_FIDO_Build::current();
     }
 
     /** Compare the shared automatic/manual helper without executing it. */

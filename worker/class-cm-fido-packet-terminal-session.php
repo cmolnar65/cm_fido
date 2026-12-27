@@ -2224,7 +2224,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 return;
             case 'VERSION':
-                $this->printLine('Anything Goes BBS ' . $this->station['version']);
+                $version = $this->interactiveGuide() && class_exists('CM_FIDO_Build')
+                    ? CM_FIDO_Build::display() : $this->station['version'];
+                $this->printLine('Anything Goes BBS ' . $version);
                 return;
         }
         $this->printLine(in_array($command, self::NODE_PENDING, true)

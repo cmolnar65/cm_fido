@@ -40,6 +40,12 @@ define('CM_FIDO_FILE', __FILE__);
 define('CM_FIDO_DIR', plugin_dir_path(__FILE__));
 define('CM_FIDO_URL', plugin_dir_url(__FILE__));
 
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-build.php';
+CM_FIDO_Build::current();
+add_filter('plugin_row_meta', [CM_FIDO_Build::class, 'pluginMeta'], 10, 2);
+add_filter('style_loader_src', [CM_FIDO_Build::class, 'assetUrl']);
+add_filter('script_loader_src', [CM_FIDO_Build::class, 'assetUrl']);
+
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-external-service-defaults.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-report-history.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-housekeeping.php';

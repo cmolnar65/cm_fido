@@ -23,6 +23,7 @@ final class CM_FIDO_Help_Registry
                 'links' => ['packet/profile/' => __('Packet Profile', 'anything-goes-bbs'),
                     'terminal/' => __('Browser terminal', 'anything-goes-bbs')],
                 'commands' => ['HELP' => __('List commands at your current prompt.', 'anything-goes-bbs'),
+                    'VERSION / V' => __('At the interactive node, show the running version and package identity. Compare with the BBS page footer after an update. The JS8 console has its own VERSION command.', 'anything-goes-bbs'),
                     'STATUS' => __('Check approval at the node. Pending callers can use BBS then SP SYSOP to contact the operator. LP lists replies and RP n reads one.', 'anything-goes-bbs'),
                     'MENU ROOT / BACK / HELP MENU' => __('When assigned a custom Node menu, return to the root, go up a level or show entry help. MENU reopens the menu; MENU OFF restores direct commands. All normal access checks remain in force.', 'anything-goes-bbs'),
                     'MENU / MENU OFF' => __('Use bundled or sysop-uploaded ANSI screens and arrow-key navigation on compatible Telnet, SSH and browser terminals, or return to native text. DISPLAY ANSI (alias for DISPLAY CP437) selects ANSI graphics using the client-compatible encoding; DISPLAY UTF8 uses Unicode; DISPLAY TEXT (alias for DISPLAY ASCII) restores native text. Normal mode redraws the menu when the display changes; type the full number and Enter to choose a numbered entry. Expert mode suppresses automatic menus but MENU and HELP still work. RF always uses text.', 'anything-goes-bbs'),
@@ -504,7 +505,7 @@ final class CM_FIDO_Help_Registry
     public static function sections(): array
     {
         return [
-            'dashboard' => ['Check Worker Status first. Compare the running revision and restart helper before diagnosing a missing service.', 'sysop', 'getting-started'],
+            'dashboard' => ['Compare the build above with Worker Status. A dev label identifies a development ZIP. A dirty suffix means local changes were present. Check running workers and the restart helper after replacement.', 'sysop', 'getting-started'],
             'station' => ['Set station identity and enabled features first. Check the caller entry page and terminal login before announcing access.', 'getting-started', 'terminal', 'display'],
             'users' => ['Verify the linked callsign and BBS flag. Load the intended permission scope before saving. Check emergency expiry.', 'security', 'sysop', 'staff', 'display'],
             'ports' => ['Match the driver to the modem. Check receive activity, TX permission and response ownership before enabling automatic replies.', 'radio', 'js8-status', 'aprs-gateway'],

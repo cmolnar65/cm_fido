@@ -4,6 +4,8 @@ Open the **Help** tab at the top of a BBS admin screen or expand **Help for** th
 
 ## Common tasks after upgrading
 
+Compare the build above the BBS navigation with the WordPress Plugins row and the BBS page footer. The label shows the version, build type, revision and abbreviated package fingerprint. See [build identification](INSTALL.md#choose-the-build-and-verify-the-first-login) for release checks and asset caching.
+
 | I need to… | Open under Anything Goes BBS |
 | --- | --- |
 | Restore prompt-only access for a scripted BBS | Users & Security → Caller directory. Check the BBS flag on the approved packet profile. Test a fresh login. |

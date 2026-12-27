@@ -11,6 +11,7 @@ usage() {
     printf 'Release: dist/anything-goes-bbs-<version>.zip\n'
 }
 
+channel=development
 case "$#" in
     0)
         if ! command -v git >/dev/null 2>&1 ||
@@ -38,6 +39,7 @@ case "$#" in
             exit 2
         fi
         revision="$2"
+        channel=release
         ;;
     *)
         usage >&2
@@ -114,6 +116,19 @@ for file in README.md readme.txt LICENSE license.txt COPYING; do
     fi
 done
 
+# Validate literal declarations without loading WordPress or executing plugin PHP.
+if [[ "$channel" == release ]]; then
+    main="$PACKAGE_DIR/anything-goes-bbs.php"
+    header=$(sed -nE 's/^[[:space:]]*\*[[:space:]]*Version:[[:space:]]*([0-9.]+)[[:space:]]*$/\1/p' "$main")
+    internal=$(sed -nE "s/^[[:space:]]*define\\([[:space:]]*'CM_FIDO_VERSION',[[:space:]]*'([0-9.]+)'[[:space:]]*\\);[[:space:]]*$/\\1/p" "$main")
+    stable=$(sed -nE 's/^Stable tag:[[:space:]]*([0-9.]+)[[:space:]]*$/\1/p' "$PACKAGE_DIR/readme.txt")
+    if [[ "$revision" != "$header" || "$revision" != "$internal" || "$revision" != "$stable" ]]; then
+        printf 'Release version mismatch: requested=%s plugin header=%s CM_FIDO_VERSION=%s Stable tag=%s\n' \
+            "$revision" "${header:-missing}" "${internal:-missing}" "${stable:-missing}" >&2
+        exit 1
+    fi
+fi
+
 # Include the printable JS8 console reference, not the development documents.
 mkdir -p -- "${PACKAGE_DIR}/docs"
 cp -- "${PROJECT_ROOT}/docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx" "${PACKAGE_DIR}/docs/Anything_Goes_BBS_JS8_Console_Command_Reference.docx"
@@ -129,8 +144,8 @@ fi
 build_hash=$(cd -- "$PACKAGE_DIR" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum)
 # Both systemd watchers use this host-installed helper. Ship its checksum only.
 helper_hash=$(sha256sum < "$SCRIPT_DIR/fido-worker-update-restart.sh")
-printf '{"revision":"%s","id":"%s","restart_helper_sha256":"%s"}\n' \
-    "$build_revision" "${build_hash%% *}" "${helper_hash%% *}" > "$PACKAGE_DIR/build-info.json"
+printf '{"channel":"%s","revision":"%s","id":"%s","restart_helper_sha256":"%s"}\n' \
+    "$channel" "$build_revision" "${build_hash%% *}" "${helper_hash%% *}" > "$PACKAGE_DIR/build-info.json"
 
 mkdir -p -- "${DIST_DIR}"
 TEMP_ZIP="${STAGING_DIR}/${PLUGIN_SLUG}.zip"

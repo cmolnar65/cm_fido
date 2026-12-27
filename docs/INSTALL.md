@@ -4,7 +4,13 @@
 
 Check **Help** from BBS home while signed out. Search for `GUIDE IN` and open the mailbox article. After signing in as an administrator, check the **Help** tab in **Ports & Radio**. At a fresh terminal node, try `HELP SEARCH @ALLCALL`. These checks require no transmission or new service.
 
-The version field still reads **0.5.8** on this development branch. The grouped WordPress menus, unified mailbox and shared terminal menu were added after the 0.5.8 tag. Record the commit with `git rev-parse HEAD` when building from source. Run `bash scripts/build-plugin.sh` from a clean checkout and use the commit-named ZIP in `dist/`. Use the same revision for the plugin and worker files. Keep database regressions on a disposable site.
+The WordPress version remains **0.5.8** for this development cycle. Several builds can share that version. Run `bash scripts/build-plugin.sh` from a clean checkout and use the commit-named ZIP in `dist/`. Keep the plugin and workers on the same build. Use a disposable site for database regressions.
+
+- **Development ZIP** — Look for `dev`, the Git revision and the first 12 characters of the package fingerprint on the Plugins page or BBS footer. A `-dirty` suffix means the checkout included local changes.
+- **Release ZIP** — Run `bash scripts/build-plugin.sh -release MAJOR.MINOR.PATCH` with the intended numeric version. It must match the plugin header, `CM_FIDO_VERSION` and the `Stable tag` in `readme.txt`. A mismatch stops the build before replacing any existing ZIP. The command neither creates a Git tag nor updates the version declarations.
+- **Unpackaged installation** — Missing or malformed build metadata produces an explicit fallback label. The plugin versions local JavaScript and CSS by file content in this case. A packaged installation uses the Git revision and package fingerprint for the asset URLs.
+
+After replacement, reload a BBS page and compare its build label with `VERSION` at an interactive node. Cached HTML can still point to old assets. Check any page cache and use **Dashboard → Worker status** to identify workers that still report the previous build.
 
 1. In **Anything Goes BBS → Station Setup**, save station identity and enabled features. The optional guided setup links to the real forms. Enable Packet Mail before looking for radio and forwarding tasks.
 2. Under **Users & Security**, review caller approvals, authentication and mail permissions. Keep a tested administrator login available when changing sign-on requirements.

@@ -266,6 +266,7 @@ final class CM_FIDO_Admin_Navigation
             echo '<div class="notice notice-warning inline"><p>'.self::link(admin_url('admin.php?page=cm-fido-mail-security#bbs-emergency'),
                 'Emergency operations active until '.wp_date('M j, Y H:i T',$until)).'</p></div>';
         }
+        echo '<p><small>'.esc_html(CM_FIDO_Build::display()).'</small></p>';
         echo '<nav aria-label="Anything Goes BBS"><strong>Anything Goes BBS</strong>';
         foreach (self::SECTIONS as $id=>$label) {
             echo '<a '.($key===$id?'aria-current="page" ':'').'href="'.esc_url(self::url($id)).'">'.esc_html($label).'</a>';

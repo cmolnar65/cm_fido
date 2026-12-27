@@ -196,6 +196,7 @@ final class CM_FIDO_Page_Layout
 
     public static function footer(): void
     {
+        echo '<p class="cm-fido-build"><small>Anything Goes BBS ' . esc_html(CM_FIDO_Build::display()) . '</small></p>';
         if (!wp_is_block_theme()) {
             get_footer();
             return;

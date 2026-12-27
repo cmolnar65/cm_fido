@@ -70,7 +70,7 @@ foreach (['web','ssh','telnet'] as $transport) {
     guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),"$transport MAIN from packet");
     guide_check(str_contains(typed($x,'SYSOP MENU'),'Forwarding and mail'),"$transport sysop dashboard");
     guide_check(str_contains(typed($x,'BACK'),'Personal mail'),"$transport BACK");
-    foreach (['HELP TOPICS'=>'HELP SEARCH', 'HELP SEARCH @ALLCALL'=>'js8-status', 'HELP mailbox'=>'GUIDE IN',
+    foreach (['VERSION'=>CM_FIDO_Build::display(), 'HELP TOPICS'=>'HELP SEARCH', 'HELP SEARCH @ALLCALL'=>'js8-status', 'HELP mailbox'=>'GUIDE IN',
         'MAIL HELP'=>'MAIL MODES', 'HELP sysop'=>'GUIDE USER', 'HELP js8-status'=>'RIG.GET_HEALTH'] as $request=>$match) {
         guide_check(str_contains(typed($x,$request),$match),"$transport $request");
     }
