@@ -323,7 +323,7 @@ final class CM_FIDO_BPQ_Import
         foreach (is_array($partners) ? $partners : [] as $partner_key => $partner) {
             if (strpos((string) $partner_key, 'bpq:') === 0 && is_array($partner)) { $forward_count++; }
         }
-        echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html__('Import LinBPQ Users and Forwarding', 'anything-goes-bbs') . '</h2>';
+        echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2 id="bbs-import">' . esc_html__('Import LinBPQ Users and Forwarding', 'anything-goes-bbs') . '</h2>';
         /* translators: 1: number of packet identities. 2: number of forwarding configurations. */
         echo '<p>' . esc_html(sprintf(__('Stored packet identities: %1$d · Forwarding configurations: %2$d', 'anything-goes-bbs'), $user_count, $forward_count)) . '</p>';
         echo '<p>' . esc_html__('Choose the LinBPQ linmail.cfg file. User and forwarding imports are separate so you can review the users before importing forwarding. Existing values are filled only when blank; imported settings are not activated by this import.', 'anything-goes-bbs') . '</p>';

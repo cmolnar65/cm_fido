@@ -1,8 +1,10 @@
 # Anything Goes BBS Web Sysop Guide
 
+See the [WordPress administration map](WordPress-Administration.md) for guided setup, task search and the previous menu names.
+
 See [Unified Personal Mail](Unified-Mail.md) for shared Inbox and Sent Mail, reply and forward permissions, emergency RF access and oversight.
 
-Use the **Anything Goes BBS** menu in the WordPress dashboard to configure the station, manage callers and mail, and review reports. The administration screens require the WordPress **manage_options** capability. Enable **Amateur Radio Packet Mail** in **General Settings** to expose the Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding screens.
+Use the **Anything Goes BBS** menu in the WordPress dashboard to configure the station, manage callers and mail, and review reports. The administration screens require the WordPress **manage_options** capability. Enable **Amateur Radio Packet Mail** under **Station Setup → Enabled features** to expose the Packet Mail, Packet Ports, Packet Users, and Packet BBS Forwarding screens.
 
 For service installation, storage paths, and configuration changes that require a worker restart, see the [Installation Guide](INSTALL.md). For sysop commands over a terminal connection, see the [Terminal User Guide](Terminal-User-Guide.md).
 
@@ -24,7 +26,7 @@ For service installation, storage paths, and configuration changes that require 
 
 ### Worker Status
 
-Open **Anything Goes BBS → Worker Status** (page slug cm-fido-worker-status). This page shows system uptime, disk capacity and available space for the host and existing Anything Goes BBS data paths, systemd service state, and timer schedules.
+Open **Anything Goes BBS → Dashboard → Worker status** (page slug cm-fido-worker-status). This page shows system uptime, disk capacity and available space for the host and existing Anything Goes BBS data paths, systemd service state, and timer schedules.
 
 | What you see | How to read it |
 | --- | --- |
@@ -50,7 +52,7 @@ Under **System identity**, **BBS URL Slug** sets the first path segment for publ
 - Set the BBS name, sysop identity, optional BBS home page, and primary and alternate FTN addresses. For a packet-only station, follow the [packet-only setup](INSTALL.md#packet-only-installation).
 - Under the FidoNet settings, configure the BinkP listener, receive directory, files per session, and remote peers. Remote BinkP, packet, and AreaFix credentials serve separate functions. Use the generated protocol values to check the advertised identity.
 - Save **Outbound routes** for netmail next hops. Add **Recipient mappings** when a name in an inbound FTN To field must resolve to a specific WordPress user. Explicit mappings take precedence over automatic name matching.
-- Automatic external catalog downloads are optional on new 0.5.3 installations. In **General Settings → FidoNet nodelist**, enable the desired daily or weekly schedule or manually update the list. In **Echomail Areas → AreaFix requests**, use **Automatically refresh BACKBONE.NA weekly** and **Save BACKBONE.NA schedule** to change the independent catalog schedule; **Refresh BACKBONE.NA now** works whether or not automatic refresh is enabled. Disabling either schedule retains its local cache.
+- Automatic external catalog downloads are optional on new 0.5.3 installations. In **Mail & Forwarding → Nodelist**, enable the desired daily or weekly schedule or manually update the list. In **Echomail Areas → AreaFix requests**, use **Automatically refresh BACKBONE.NA weekly** and **Save BACKBONE.NA schedule** to change the independent catalog schedule; **Refresh BACKBONE.NA now** works whether or not automatic refresh is enabled. Disabling either schedule retains its local cache.
 - **Packet Mail → Report to Packet Nodes** and **Report to BPQ Chat Map** are opt-in for new installations. Existing settings and implicit upgrade defaults remain unchanged. Restart the AX/IP worker using the normal authorized procedure to apply reporting changes.
 - Use the **FidoNet nodelist** panel for list status. **Poll a nodelist node → Poll node now** starts an actual BinkP attempt. Check the FidoNet Report and the BinkP session log for the outcome.
 
@@ -60,7 +62,7 @@ Use **Packet Mail** for the station’s node and BBS identity, greetings, and ma
 
 ### Packet Ports
 
-Open **Anything Goes BBS → Packet Ports** to configure the Port 1 AX/IP listeners and MAPs, the Port 2 terminal listeners, and the KISS, BPQtoAGW, or VARA HF radio ports. Each card saves its own settings. For radio ports, choose the modem driver and set **Listen only** per logical port. See the [restart table](INSTALL.md#5-restart-services-after-configuration-changes) for which worker loads each saved port.
+Open **Anything Goes BBS → Ports & Radio** to configure the Port 1 AX/IP listeners and MAPs, the Port 2 terminal listeners, and the KISS, BPQtoAGW, or VARA HF radio ports. Each card saves its own settings. For radio ports, choose the modem driver and set **Listen only** per logical port. See the [restart table](INSTALL.md#5-restart-services-after-configuration-changes) for which worker loads each saved port.
 
 **Packet Station → Routes** lists connected peers first, followed by other peers in descending order of last heard time. Peers without a valid receive time appear last. A stale worker snapshot falls back to configured order. **Packet Ports → Port 1** displays enabled MAPs first. **Packet BBS Forwarding** groups enabled cards above disabled cards across both WordPress and imported partners. Display order does not change routing priority.
 
@@ -70,7 +72,7 @@ The **Packet Station → Routes** page separates connected-mode session state fr
 
 For Port 1 forwarding, the suffix in `KO4YAW-15` is an AX.25 **SSID**. Keep it in the MAP and connect command when it identifies the intended endpoint. During mailbox sign-on, a peer connected as `KO4YAW-15` can identify itself with either `;FW: KO4YAW` or `;FW: KO4YAW-15`. An explicit different SSID fails verification. The FBB **SID** is the separate bracketed software and capability string.
 
-Open **Anything Goes BBS → FBB Recovery** to check Port 1 configuration, the worker heartbeat, receiver queues, storage warnings, outstanding claims and per-peer DNS and transfer status. A stale heartbeat means current operation is unverified. A stale DNS entry uses the previous address while the worker retries. The loop duration includes the normal socket wait.
+Open **Anything Goes BBS → Maintenance & Recovery → FBB recovery** to check Port 1 configuration, the worker heartbeat, receiver queues, storage warnings, outstanding claims and per-peer DNS and transfer status. A stale heartbeat means current operation is unverified. A stale DNS entry uses the previous address while the worker retries. The loop duration includes the normal socket wait.
 
 Port 1 checks saved settings about every ten seconds. A busy MAP waits for idle. If the status shows `bind_failed`, restore the previous UDP port or clear the conflict. For `restart_required`, arrange a controlled restart after all sessions drain. A supervised replacement can request exit 75 when enabled. See [Port 1 configuration](AXIP-Persistence-and-Isolation.md#4-apply-saved-configuration-automatically).
 
@@ -80,7 +82,7 @@ The dashboard accepts actions from administrators with an approved packet termin
 
 Forwarding cards support separate mailbox prompt and reverse timeouts. Zero inherits the connection timeout. The effective minimum is 30 seconds. Connection retry cooldown defaults to 300 seconds. Leave binary negotiation and connect scripts at their existing values unless the partner requires a change. A bare calling station can match its verified base call. An explicit SSID such as `KO4YAW-15` must match the transport identity.
 
-Startup repairs verified storage and interrupted cleanup. Unmatched or corrupt records remain in the private spool. Preserve them for review. The Port 1 worker supervises a separate receiver for each active FBB peer. If `packet_fbb_child_failed` or `packet_fbb_reconciliation_required` appears, check **Anything Goes BBS → FBB Recovery** for the affected peer. Compare staged frames, claims, BIDs, storage records and the remote mailbox before authorizing a retry. Local queue acceptance alone cannot establish delivery. Leave uncertain records in place until you can verify the outcome.
+Startup repairs verified storage and interrupted cleanup. Unmatched or corrupt records remain in the private spool. Preserve them for review. The Port 1 worker supervises a separate receiver for each active FBB peer. If `packet_fbb_child_failed` or `packet_fbb_reconciliation_required` appears, check **Anything Goes BBS → Maintenance & Recovery → FBB recovery** for the affected peer. Compare staged frames, claims, BIDs, storage records and the remote mailbox before authorizing a retry. Local queue acceptance alone cannot establish delivery. Leave uncertain records in place until you can verify the outcome.
 
 After a direct Port 1 FBB exchange, the worker waits for that peer's queued and unacknowledged application data before requesting an idle link disconnect. A different peer can drain or disconnect independently. This does not keep an FBB session or AX.25 neighbor link permanently open; see the [AX/IP persistence and isolation stages](AXIP-Persistence-and-Isolation.md).
 
@@ -110,7 +112,7 @@ After an outbound FBB session fails, automatic forwarding, reverse polling, queu
 
 Known FBB/MBL BIDs are checked before reservation: completed BIDs are rejected without a duplicate INSERT, active reservations deferred. An atomic primary key still arbitrates concurrent reservations. Expected collisions are handled quietly after ledger confirmation; database failures defer the offer and log `packet_fbb_bid_reservation_error` (stage and bounded metadata, no raw INSERT). `packet_fbb_duplicate_rejected` is normal; `packet_fbb_bid_deferred` distinguishes in-progress and failed reservations. The new reservation error event includes peer, BID, message type, stage (`lookup`, `insert`, `conflict_lookup`, `conflict_unconfirmed`) and a database-error flag. Do not delete the ledger to resolve a duplicate.
 
-Use **Anything Goes BBS → FBB Recovery** to review retained staged-frame claims, database checkpoints, send intents, and BIDs left in the receiving state. The page shows redacted checkpoint summaries and requires an operator note for each resolution. Receiving BIDs are reviewed first: retry authorization is refused if matching inbound storage exists, and an existing stored record can be reconciled to the BID ledger. Check the link and spool outcome before resolving a send intent. “Accepted by link queue” means local queue acceptance only; it does not confirm remote storage. Resolution is blocked while a receiver still holds that peer's active database lock.
+Use **Anything Goes BBS → Maintenance & Recovery → FBB recovery** to review retained staged-frame claims, database checkpoints, send intents, and BIDs left in the receiving state. The page shows redacted checkpoint summaries and requires an operator note for each resolution. Receiving BIDs are reviewed first: retry authorization is refused if matching inbound storage exists, and an existing stored record can be reconciled to the BID ledger. Check the link and spool outcome before resolving a send intent. “Accepted by link queue” means local queue acceptance only; it does not confirm remote storage. Resolution is blocked while a receiver still holds that peer's active database lock.
 
 See [scheduled direct RF mailbox forwarding](INSTALL.md#scheduled-direct-rf-mailbox-forwarding).
 
@@ -145,11 +147,11 @@ Open **Echomail Areas** to create, enable, or disable areas, select the uplink, 
 
 ### Packet bulletins and quarantine
 
-Open **Anything Goes BBS → Trace Bulletin by BID** and enter the exact BID. The lookup shows retained ingress and quarantine records, routing history, and the latest persisted outcome for each forwarding peer. **Body forwarded** and **Remote already had BID** are distinct outcomes. A mailbox handshake is not a delivery receipt. The current forwarding-card section uses today's settings, so it can differ from the recorded delivery history. The trace is read-only and shows times in Mountain time.
+Open **Anything Goes BBS → Reports & Logs → Bulletin trace** and enter the exact BID. The lookup shows retained ingress and quarantine records, routing history, and the latest persisted outcome for each forwarding peer. **Body forwarded** and **Remote already had BID** are distinct outcomes. A mailbox handshake is not a delivery receipt. The current forwarding-card section uses today's settings, so it can differ from the recorded delivery history. The trace is read-only and shows times in Mountain time.
 
 On the **Packet Station**, the bulletin reader offers **Reply** for a public follow-up and **Reply to Sender** for private Personal Mail. Both quote the original in the web draft. Public replies prefill the area and distribution. Review the selected distribution before posting, particularly on cards that forward by explicit distribution.
 
-For a large backlog, open **Anything Goes BBS → Packet Bulletin Quarantine → AX/IP inbound spool → Background spool maintenance**. Back up the spool and database. Queue a preview, inspect the counts and protected sessions, then approve the matching files. **When idle** lets the updated AX/IP worker archive or restore in small batches. The page can be closed. Message recovery and the older manual controls require a stopped worker. See the [maintenance and rollback guide](AXIP-Persistence-and-Isolation.md#background-spool-maintenance).
+For a large backlog, open **Anything Goes BBS → Maintenance & Recovery → AX/IP inbound spool → Background spool maintenance**. Back up the spool and database. Queue a preview, inspect the counts and protected sessions, then approve the matching files. **When idle** lets the updated AX/IP worker archive or restore in small batches. The page can be closed. Message recovery and the older manual controls require a stopped worker. See the [maintenance and rollback guide](AXIP-Persistence-and-Isolation.md#background-spool-maintenance).
 
 Open **Packet Bulletin Quarantine** (page slug cm-fido-packet-quarantine) to review the source, BID, reason, and received message. Personal Mail and NTS traffic use separate private storage. Expand **View message** to see routing and control details. The AX/IP spool section shows staged records and allows diagnostic decoding. Use **Debug and temporary files** with the worker stopped to remove expired temporary files and handled debug records. Pending frames use reversible archive and restore. Recovery references in the Packet Report identify frame IDs used by saved FBB sessions.
 
@@ -166,7 +168,7 @@ Historical reports have two parts. The saved snapshot shows inventory and queues
 
 ### Packet Report
 
-Open **Anything Goes BBS → Packet Report** (page slug cm-fido-packet-report).
+Open **Anything Goes BBS → Reports & Logs → Packet activity** (page slug cm-fido-packet-report).
 
 | Section | What to look for |
 | --- | --- |
@@ -181,7 +183,7 @@ For housekeeping, review the saved retention policies and use **Preview saved re
 
 ### FidoNet Report
 
-Open **Anything Goes BBS → FidoNet Report** (page slug cm-fido-fidonet-report).
+Open **Anything Goes BBS → Reports & Logs → FidoNet activity** (page slug cm-fido-fidonet-report).
 
 | Section | What to look for |
 | --- | --- |
@@ -238,7 +240,7 @@ define('CM_FIDO_QWKNET_HUBS', [
 ]);
 ```
 
-Open **Anything Goes BBS → QWKnet → Poll now** as sysop. Manual polling remains the default. Set 'auto_poll' => true for a configured hub to enable hourly WordPress Cron; disable it to stop scheduled requests. The page shows the last automatic result. A retained REP with an uncertain upload attempt (including legacy pending packets without an attempt marker) blocks automatic resend; review the remote hub and check the explicit retry confirmation before manually retrying. No systemd service is needed. Each poll sends a bounded classic REP of published local posts created on or after the UTC start time, downloads the hub's QWK, validates its records and mapped conferences, and acknowledges the byte count only after import. The hub receives no caller private mail. Imported posts appear in mapped Echomail groups and are not exported to the originating hub or FidoNet. A message's remote ID is retained for duplicate suppression. Unknown conferences, disabled private/voting records or missing public IDs stop import without acknowledgment; correct the hub settings or mappings before retrying. Ancillary ZIP members are not extracted.
+Open **Anything Goes BBS → Mail & Forwarding → QWKnet configuration → Poll now** as sysop. Manual polling remains the default. Set 'auto_poll' => true for a configured hub to enable hourly WordPress Cron; disable it to stop scheduled requests. The page shows the last automatic result. A retained REP with an uncertain upload attempt (including legacy pending packets without an attempt marker) blocks automatic resend; review the remote hub and check the explicit retry confirmation before manually retrying. No systemd service is needed. Each poll sends a bounded classic REP of published local posts created on or after the UTC start time, downloads the hub's QWK, validates its records and mapped conferences, and acknowledges the byte count only after import. The hub receives no caller private mail. Imported posts appear in mapped Echomail groups and are not exported to the originating hub or FidoNet. A message's remote ID is retained for duplicate suppression. Unknown conferences, disabled private/voting records or missing public IDs stop import without acknowledgment; correct the hub settings or mappings before retrying. Ancillary ZIP members are not extracted.
 
 Outbound packets are retained privately in the database until accepted (HTTP 200) and recorded. An uncertain upload may already have been accepted; verify with the hub before manually polling again. The same retained REP uses stable message IDs. A confirmed outbound upload whose local receipts fail can finish recording receipts on the next poll without another upload. Do not change the hub identity, mappings, or start time while a pending packet remains. The expanded options below enable those functions independently. Inbound dates are stored using the local receipt time. Keep passwords and database backups private.
 
@@ -274,7 +276,7 @@ UTF-8 uses Synchronet HEADERS.DAT offset records and LF bodies, and QWKE uses fu
 
 ## Caller file areas
 
-Open **Anything Goes BBS → File Settings** to set the private storage directory and upload limit, configure areas, and review uploads. File areas start disabled. Create an absolute directory writable by the WordPress PHP service account, outside the site document root and without a web-server alias. Uploaded files use private generated storage names. Changing the directory affects future uploads. Keep the previous directory available for existing catalog entries. The site's PHP upload and POST limits also apply.
+Open **Anything Goes BBS → Content & Services → File areas** to set the private storage directory and upload limit, configure areas, and review uploads. File areas start disabled. Create an absolute directory writable by the WordPress PHP service account, outside the site document root and without a web-server alias. Uploaded files use private generated storage names. Changing the directory affects future uploads. Keep the previous directory available for existing catalog entries. The site's PHP upload and POST limits also apply.
 
 Use **Add area** to create an area and set listing, download, and upload access independently. Listing and downloading are available to signed-in callers where enabled. Uploading also requires BBS verification. Save each area with its own button. Once enabled, callers open **Files** from the BBS home to browse, search, filter by publication date, scan **New since previous visit**, list supported archive contents, or submit an upload in an eligible area. Browser file visits use a signed 30-minute snapshot. Terminal `NEW` uses the prior visit timestamp of the authenticated caller (shared by linked identities); pagination preserves the same snapshot, and a first visit includes older files. The scan uses UTC publication time, not upload time, and may repeat records at the same-second boundary.
 
@@ -371,7 +373,7 @@ For live monitoring, pipe `sudo tail -n 0 -F /var/lib/cm-fido/handshakes.jsonl` 
 
 ## Custom Node and Files screens
 
-Open **Anything Goes BBS → Terminal Screens**. The screen registry now includes Node, Files, Packet BBS, Personal Mail, Bulletins, FidoNet, NetMail, EchoMail, bulletin/echo/file area selectors, Doors, Chat, New Mail, Caller Settings, Offline Mail, and Node/Packet/FidoNet Sysop screens. Login artwork remains in **Terminal Settings → ANSI login screen**. Original bundled 80×25 ANSI artwork is supplied for every menu and the optional Telnet login, without requiring an upload. The global checkbox disables both bundled and uploaded ANSI artwork (including login); the per-screen checkbox selects the artwork or original layout. Existing explicitly disabled settings are honored. Each card saves and resets independently. Existing Node and Files settings survive upgrades. The optional native text checkbox retains existing native menu overrides; leave it off for artwork-only changes.
+Open **Anything Goes BBS → Station Setup → Terminal screen editor**. The screen registry now includes Node, Files, Packet BBS, Personal Mail, Bulletins, FidoNet, NetMail, EchoMail, bulletin/echo/file area selectors, Doors, Chat, New Mail, Caller Settings, Offline Mail, and Node/Packet/FidoNet Sysop screens. Login artwork remains in **Terminal Settings → ANSI login screen**. Original bundled 80×25 ANSI artwork is supplied for every menu and the optional Telnet login, without requiring an upload. The global checkbox disables both bundled and uploaded ANSI artwork (including login); the per-screen checkbox selects the artwork or original layout. Existing explicitly disabled settings are honored. Each card saves and resets independently. Existing Node and Files settings survive upgrades. The optional native text checkbox retains existing native menu overrides; leave it off for artwork-only changes.
 
 The bundled screens have a station/caller header, framed live entries, and a station sidebar on standard menus; dynamic lists use the full width. To replace one, upload an 80×25 CP437 .ANS file up to 32 KiB, leaving space for the live menu rectangle, navigation row and prompt. Use the per-screen coordinates. Labels, order, permitted letter shortcuts and visibility can be changed for predefined actions; return and text-mode controls cannot be hidden. Dynamic lists (areas, Doors, New Mail) keep their authorized live entries, counts and pagination. Packet BBS/FidoNet are parent templates; a saved Personal Mail/Bulletins/NetMail/EchoMail screen overrides the parent, including an explicit disabled screen. Chat uses artwork as an entry header and then streams normally. Active games, editors, readers, radio monitors and file transfers retain their own display.
 
@@ -736,7 +738,7 @@ Open `JS8 CONSOLE 7` for port 7 and enter `KO4YAW BULLS?`, substituting your con
 
 ### JS8 Packet Bulletin queries
 
-Under **Anything Goes BBS → JS8 Bulletin Areas**, select the existing Packet Bulletin areas to expose over RF. All areas default off. The worker answers only directed, complete requests on a transmit-enabled JS8Call port. From a remote station or the JS8 Console, use `CALLSIGN BULL AREAS?` to discover the area tags available over JS8, `CALLSIGN BULL?` for the latest across enabled areas, `CALLSIGN BULL AREA?` for one area, `CALLSIGN BULL ID?` to read an article, or `CALLSIGN BULL [AREA] BEFORE ID?` to list older entries. Replace CALLSIGN with the BBS callsign and omit the brackets. Lists return up to three entries newest first. Use the last listed ID as the cursor when MORE appears on a bulletin list. The area-tag list uses MORE to indicate truncation. Every reply, including the receiving callsign, fits within 160 characters. Long articles return a preview from the first two nonblank body lines and a short `/b/ID` link. IDs are global bulletin IDs, separate from Personal Mail IDs and Packet area message numbers. The short link works for existing bulletins in enabled Packet Bulletin areas and preserves the normal WordPress sign-in requirement. RF access and web access are checked separately.
+Under **Anything Goes BBS → Content & Services → Bulletins & microblog**, select the existing Packet Bulletin areas to expose over RF. All areas default off. The worker answers only directed, complete requests on a transmit-enabled JS8Call port. From a remote station or the JS8 Console, use `CALLSIGN BULL AREAS?` to discover the area tags available over JS8, `CALLSIGN BULL?` for the latest across enabled areas, `CALLSIGN BULL AREA?` for one area, `CALLSIGN BULL ID?` to read an article, or `CALLSIGN BULL [AREA] BEFORE ID?` to list older entries. Replace CALLSIGN with the BBS callsign and omit the brackets. Lists return up to three entries newest first. Use the last listed ID as the cursor when MORE appears on a bulletin list. The area-tag list uses MORE to indicate truncation. Every reply, including the receiving callsign, fits within 160 characters. Long articles return a preview from the first two nonblank body lines and a short `/b/ID` link. IDs are global bulletin IDs, separate from Personal Mail IDs and Packet area message numbers. The short link works for existing bulletins in enabled Packet Bulletin areas and preserves the normal WordPress sign-in requirement. RF access and web access are checked separately.
 
 Packet Report shows a **JS8 requests** count by bulletin area for the report day. It counts directed requests for eligible bulletin IDs. Area and article listings do not increment this column. **JS8 weather requests** shows directed `WX?` requests for the report date and the total recorded to date. Counts start when this build is installed and count requests received even if radio readiness or stale weather prevents a reply. Outgoing JS8 requests and reply text appear in the JS8 Console at modem submission. TX start/end are separate observations.
 
@@ -799,7 +801,7 @@ The worker defers scheduled/manual heartbeats, unrelated automatic replies, call
 
 ### JS8 microblog publishing and reception
 
-Under **Anything Goes BBS → JS8 Bulletin Areas → Microblog Posts**, enable microblog storage and local publishing and save. The BBS creates the ordinary Packet Bulletin area `MICROBLOG` (display name Microblog Posts) if it does not already exist. Existing rows, numbering, display name and radio-read settings are preserved; a disabled area is not silently re-enabled. On each desired JS8Call TCP **Packet Ports** card, check **Receive microblog posts into MICROBLOG** and set the group (default `@BLOG`). Both switches default off; both must be enabled. No subscription is added automatically. Listen only works; settings are reread by the worker.
+Under **Anything Goes BBS → Content & Services → Bulletins & microblog → Microblog Posts**, enable microblog storage and local publishing and save. The BBS creates the ordinary Packet Bulletin area `MICROBLOG` (display name Microblog Posts) if it does not already exist. Existing rows, numbering, display name and radio-read settings are preserved; a disabled area is not silently re-enabled. On each desired JS8Call TCP **Packet Ports** card, check **Receive microblog posts into MICROBLOG** and set the group (default `@BLOG`). Both switches default off; both must be enabled. No subscription is added automatically. Listen only works; settings are reread by the worker.
 
 The PHP adapter accepts complete ham-microblog `POST TIMECODE TEXT` and `POST AUTHOR TIMECODE TEXT` envelopes addressed to the configured group or local station callsign. The reference decimal timestamp mapping is 1–9→A–I, 0→J; the ten-character timestamp must be numeric after decoding, with no more than five minutes of future skew. Incomplete frames, `POST?`, ordinary group chat, self-transmissions, unrelated destinations and invalid or ambiguous post formats are not stored. The receiver permits printable ASCII text up to 1,024 bytes and rejects missing-frame markers. Original author plus original UTC timestamp form a stable unique bulletin BID; repeated or relayed copies on any port or band do not allocate another bulletin number. Conflicting bodies for the same identity are rejected and logged, never overwrite the original. The original post date, receiving time, transmitting callsign, destination, port, band and available frequency are preserved in the ordinary bulletin record and message headers. RF author claims are not authenticated.
 
@@ -848,7 +850,7 @@ For the optional radio activity archive, decode its envelope first as well: `jq 
 
 ### Shared Internet mail and attachments
 
-Under **Anything Goes BBS → Packet Mail → ISP Mail**, the existing dedicated
+Under **Anything Goes BBS → Mail & Forwarding → Internet email**, the existing dedicated
 recipient mode is unchanged. To share an upstream mailbox, enable **Shared
 inbound mailbox**, select the authoritative provider envelope header and enter
 one address/callsign mapping per line. For example `chris@example.org KO4YAW`
@@ -901,7 +903,7 @@ Use a secret of at least 16 characters, not the example value. Do not commit or 
 
 Use `PORTS`, `MON 8`, `JS8 CONSOLE 8`, `TRACK`, and sysop `RIG STATUS`, `FREQ`, `BAND`, `OFFSET`, `SPEED` (Normal/Fast/Slow), `HALT` and `RIG RESUME`, substituting the configured logical port. JS8Modem API v1 has no native TUNE, FILTER, FREE text or group subscription controls. HALT requests cancellation of the correlated BBS request and holds BBS TX. After connection loss during a request, eligible interruption holds can recover automatically as described above when the modem supports TX.GET_STATUS. Otherwise reconcile or cancel the request and verify the modem before manual resume. A terminal event or absent request does not prove delivery. No automatic retransmission occurs.
 
-Every logical port configured as JS8Modem has its own diagnostics in **Anything Goes BBS → Worker Status → JS8Modem rig health** and **Radio Ports → Sysop radio controls**. Refresh the page for a new snapshot. The modem API can be connected while the radio is offline. Use `RIG STATUS` in the selected port's console to request a refresh. Older modems retain basic rig status. JS8Call uses its own controls.
+Every logical port configured as JS8Modem has its own diagnostics in **Anything Goes BBS → Dashboard → Worker status → JS8Modem rig health** and **Radio Ports → Sysop radio controls**. Refresh the page for a new snapshot. The modem API can be connected while the radio is offline. Use `RIG STATUS` in the selected port's console to request a refresh. Older modems retain basic rig status. JS8Call uses its own controls.
 
 The worker checks for `RIG.GET_HEALTH` during capability discovery and requests the modem's cached diagnostics every ten seconds on the authenticated connection. Connections show successes/attempts. The last error can predate a successful reconnect. Compare poll age, failure streak, cleanup errors, transient reads and retry delay. Samples older than 30 seconds or online polls older than 75 seconds are stale. VOX cannot confirm physical PTT. **Check the transmitter locally if release is unconfirmed.** These diagnostics never authorize transmission or release a hold.
 

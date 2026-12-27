@@ -683,7 +683,7 @@ final class CM_FIDO_KISS_Port_Settings
         $ports = self::ports();
         ?>
         <section id="cm-fido-kiss-ports">
-            <h2><?php esc_html_e('Radio Ports', 'anything-goes-bbs'); ?></h2>
+            <h2 id="bbs-radio"><?php esc_html_e('Radio Ports', 'anything-goes-bbs'); ?></h2>
             <?php CM_FIDO_JS8_Web::dashboard(); ?>
             <?php if (!empty($notice['warnings'])): ?>
                 <div class="notice inline notice-warning">
@@ -749,7 +749,7 @@ final class CM_FIDO_KISS_Port_Settings
         }
         $radio_notice = get_transient('cm_fido_js8_radio_notice_' . get_current_user_id());
         ?>
-        <details class="postbox" <?php if ($partial || $draft !== [] || (!$new && is_array($radio_notice) && ($radio_notice['port'] ?? 0) === $original)) { echo 'open'; } ?>>
+        <details id="bbs-port-<?php echo (int) $original; ?>" class="postbox" <?php if ($partial || $draft !== [] || (!$new && is_array($radio_notice) && ($radio_notice['port'] ?? 0) === $original)) { echo 'open'; } ?>>
             <summary class="inside"><?php echo esc_html($heading); ?></summary>
             <form class="inside" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
                 <input type="hidden" name="action" value="<?php echo esc_attr(self::ACTION); ?>">

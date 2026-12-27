@@ -100,7 +100,9 @@ final class CM_FIDO_Mail_Policy
     {
         if (!current_user_can('manage_options')) wp_die('Access denied.');
         $s = self::settings();
-        $scope = 'default';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only directory link. Saves use a separate nonce.
+        $id = is_string($_GET['bbs_user'] ?? null) ? absint(wp_unslash($_GET['bbs_user'])) : 0;
+        $scope = $id ? 'user:'.$id : 'default';
         if (isset($_POST['mail_policy'])) {
             check_admin_referer('cm_fido_mail_policy');
             $op = sanitize_key(wp_unslash($_POST['mail_policy']));
@@ -137,7 +139,7 @@ final class CM_FIDO_Mail_Policy
         echo '<form method="get" action="'.esc_url(CM_FIDO_BBS_URL::url()).'"><input type="hidden" name="mailbox" value="in"><label>Review user ID <input name="owner" type="number" min="1" required></label> <button>Open mailbox</button></form>';
         echo '<form method="get" action="'.esc_url(CM_FIDO_BBS_URL::url()).'"><input type="hidden" name="mailbox" value="in"><label>Review unlinked caller ID <input name="caller" type="number" min="1" required></label> <button>Open mailbox</button></form>';
         echo '<form method="get" action="'.esc_url(CM_FIDO_BBS_URL::url()).'"><input type="hidden" name="mailbox" value="in"><label>Review guest JS8 callsign <input name="guest" required></label> <button>Open mailbox</button></form>';
-        echo '<h2>Permissions</h2><p>Load a scope before editing. Examples include default, mode:JS8, user:42, user:42:JS8 and port:7. Port denials take priority. Mode names are case sensitive.</p><p>'.esc_html(implode(', ',self::MODES)).'</p>';
+        echo '<h2 id="bbs-permissions">Permissions</h2><p>Load a scope before editing. Examples include default, mode:JS8, user:42, user:42:JS8 and port:7. Port denials take priority. Mode names are case sensitive.</p><p>'.esc_html(implode(', ',self::MODES)).'</p>';
         echo '<form method="post">';
         wp_nonce_field('cm_fido_mail_policy');
         echo '<input name="scope" value="'.esc_attr($scope).'"> <button name="mail_policy" value="load">Load</button></form>';
@@ -152,12 +154,12 @@ final class CM_FIDO_Mail_Policy
             echo '</select></label></p>';
         }
         echo '<button class="button button-primary" name="mail_policy" value="save">Save permissions</button></form>';
-        echo '<h2>Emergency operations</h2><p>Temporarily enable Internet over RF, pickup and mode changes for listed users and ports. Zero minutes ends the override.</p><form method="post">';
+        echo '<h2 id="bbs-emergency">Emergency operations</h2><p>Temporarily enable Internet over RF, pickup and mode changes for listed users and ports. Zero minutes ends the override.</p><form method="post">';
         wp_nonce_field('cm_fido_mail_policy');
         foreach (['users','ports'] as $key) echo '<label>'.esc_html(ucfirst($key)).' <input name="'.esc_attr($key).'" value="'.esc_attr(implode(',',$s[$key]??[])).'"></label> ';
         echo '<label>Minutes <input type="number" min="0" max="1440" name="minutes" required></label> <button name="mail_policy" value="emergency">Apply</button></form>';
         echo '<p>Trash retention controls the restore window. Permanent Packet and FTN cleanup follows the existing housekeeping settings. Trashing a pending item does not cancel transmission.</p>';
-        echo '<h2>Oversight and maintenance</h2><form method="post">';
+        echo '<h2 id="bbs-audit">Oversight and maintenance</h2><form method="post">';
         wp_nonce_field('cm_fido_mail_policy');
         foreach (['audit'=>'Access audit in server logs','notify'=>'Notify owner of administrative reads','scan'=>'Queue ISP attachment scans using local clamscan'] as $key=>$label) {
             echo '<p><label><input type="checkbox" name="'.esc_attr($key).'" '.checked(!empty($s[$key]),true,false).'> '.esc_html($label).'</label></p>';

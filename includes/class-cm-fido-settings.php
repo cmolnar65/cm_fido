@@ -1407,7 +1407,7 @@ final class CM_FIDO_Settings
         ?>
         <div class="wrap cm-fido-settings">
             <h1><?php echo esc_html__('Anything Goes BBS', 'anything-goes-bbs'); ?></h1>
-            <p><?php echo esc_html__('Initial system identity settings for the FidoNet mail integration.', 'anything-goes-bbs'); ?></p>
+            <p><?php echo esc_html__('Save each section separately. Complete the FidoNet fields only if you use that network.', 'anything-goes-bbs'); ?></p>
             <div class="notice <?php echo $ready ? 'notice-success' : 'notice-info'; ?> inline">
                 <p><strong><?php echo $ready ? esc_html__('System identity is ready for protocol work.', 'anything-goes-bbs') : esc_html__('Complete the required identity fields before using this system for FTN traffic.', 'anything-goes-bbs'); ?></strong></p>
             </div>

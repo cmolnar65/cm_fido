@@ -535,7 +535,7 @@ final class CM_FIDO_Housekeeping
 
     public static function render_panel(): void
     {
-        echo '<h2>' . esc_html__('Housekeeping', 'anything-goes-bbs') . '</h2>';
+        echo '<h2 id="bbs-housekeeping">' . esc_html__('Housekeeping', 'anything-goes-bbs') . '</h2>';
         foreach ([self::LAST_RUN => __('Last run', 'anything-goes-bbs'), self::PREVIEW => __('Last preview (next batch)', 'anything-goes-bbs')] as $key => $label) {
             $result = get_option($key, []);
             if (empty($result['at'])) {

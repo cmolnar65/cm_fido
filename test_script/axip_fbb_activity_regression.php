@@ -88,7 +88,9 @@ try {
     $row=CM_FIDO_FBB_Activity::read($path,30,$now)['rows'][$peer];
     check_activity($row['TX bulletins']===1 && $row['RX bulletins']===1 && $row['Repeat skips']===1
         && !isset($row['Failures']), 'distinct transfers, duplicate accounting and time window');
-    foreach ([90,360,1440] as $minutes) check_activity(CM_FIDO_FBB_Activity::read($path,$minutes,$now)['rows'][$peer]['Failures']===1, "window $minutes");
+    $filtered=CM_FIDO_FBB_Activity::read($path,15,$now,'K0BBB');
+    check_activity(array_keys($filtered['rows'])===['K0BBB'] && array_unique(array_column($filtered['recent'],1))===['K0BBB'],'partner filter isolates totals and recent events');
+    foreach ([90,360,1440,10080] as $minutes) check_activity(CM_FIDO_FBB_Activity::read($path,$minutes,$now)['rows'][$peer]['Failures']===1, "window $minutes");
 } finally { unlink($path); }
 
 function wp_date($format,$at) { return gmdate($format,$at); }

@@ -39,7 +39,7 @@ QWK/REP and POP3S/SMTP are access methods. They do not create duplicate inboxes.
 
 ## Sysop configuration
 
-Use **Anything Goes BBS → Personal Mail**. Load a scope before saving overrides. Start with `default`, then a mode such as `mode:JS8`, a WordPress ID such as `user:42`, or `user:42:JS8`. A setting of Inherit leaves the broader decision in place. A `port:7` denial takes priority. User-specific permission overrides a port grant. Use the exact displayed mode names.
+Use **Anything Goes BBS → Users & Security → Authentication & permissions**. Load a scope before saving overrides. Start with `default`, then a mode such as `mode:JS8`, a WordPress ID such as `user:42`, or `user:42:JS8`. A setting of Inherit leaves the broader decision in place. A `port:7` denial takes priority. User-specific permission overrides a port grant. Use the exact displayed mode names.
 
 - Reply and forward are separate actions. The two switch permissions govern the destination mode. Switching defaults off. Grant both the appropriate switch permission and destination send permission. Mode permission never grants station credentials, an approved callsign, external sender rights or a valid route.
 - Internet over RF and explicit pickup of previously read messages default off. For connected terminal sessions, the incoming port controls RF pickup. The selected outgoing port controls transmission. JS8 mailbox discovery continues to omit read messages. Users must opt into **All eligible Personal Messages** for Internet pickup. Pickup Off, group exclusion, deleted flags, validated recipient ownership, disabled ports and listen-only settings remain effective. Guest storage and guest pickup can be disabled separately. Existing guest limits and expiry stay on each port.

@@ -136,7 +136,7 @@ final class CM_FIDO_NNTP_Settings
     {
         $settings = self::settings();
         $status = self::liveStatus();
-        echo '<details class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('NNTP reader', 'anything-goes-bbs') . '</strong></summary>';
+        echo '<details id="bbs-nntp" class="postbox" style="padding:1rem"><summary><strong>' . esc_html__('NNTP reader', 'anything-goes-bbs') . '</strong></summary>';
         echo '<p>' . esc_html__('Select areas to publish to authenticated newsreaders. Restart the NNTP service after saving.', 'anything-goes-bbs') . '</p>';
         if ($status) {
             /* translators: Configured NNTP listener addresses. */

@@ -209,7 +209,7 @@ final class CM_FIDO_Packet_Report
         self::table([__('Report date', 'anything-goes-bbs'), __('Requests on date', 'anything-goes-bbs'),
             __('Total requests', 'anything-goes-bbs')], [[$day, $weather[0] ?? '—', $weather[1] ?? '—']], []);
 
-        echo '<h2>' . esc_html__('Stored private mail by recipient', 'anything-goes-bbs') . '</h2>';
+        echo '<h2 id="bbs-delivery-report">' . esc_html__('Stored private mail by recipient', 'anything-goes-bbs') . '</h2>';
         self::table([__('WordPress user ID', 'anything-goes-bbs'), __('Account', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('New today', 'anything-goes-bbs')],
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_results($wpdb->prepare(

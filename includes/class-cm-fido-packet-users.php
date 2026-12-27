@@ -1633,7 +1633,7 @@ final class CM_FIDO_Packet_Users
         }
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $profiles = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY submitted_at DESC,id DESC LIMIT 100', self::profiles_table()));
+        $profiles = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY (approval_status=\'pending\' OR requested_callsign<>\'\') DESC,submitted_at DESC,id DESC LIMIT 100', self::profiles_table()));
         echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'anything-goes-bbs') . '</h1>';
         echo '<p>' . esc_html__('WordPress accounts handle web login. Packet-only and imported BPQ identities can sign in at the packet terminal. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'anything-goes-bbs') . '</p>';
         if (class_exists('CM_FIDO_BPQ_Import')) {
@@ -1644,6 +1644,7 @@ final class CM_FIDO_Packet_Users
                 return;
             }
         }
+        echo '<h2 id="bbs-profiles">Packet profiles</h2>';
         if (!$profiles) {
             echo '<p>' . esc_html__('No packet user profiles have been submitted.', 'anything-goes-bbs') . '</p></div>';
             return;
@@ -1659,6 +1660,10 @@ final class CM_FIDO_Packet_Users
             }
             echo '<section class="postbox" style="padding:1rem;margin:1rem 0"><h2>' . esc_html($title_call !== '' ? $title_call : __('Unassigned callsign', 'anything-goes-bbs')) . ' — ' . esc_html($user ? $user->user_login : __('Deleted WordPress account', 'anything-goes-bbs')) . '</h2>';
             echo '<p><strong>' . esc_html__('Status:', 'anything-goes-bbs') . '</strong> ' . esc_html($review_status) . '</p>';
+            if ($user) {
+                echo '<p><a href="' . esc_url(add_query_arg(['mailbox'=>'in','owner'=>(int)$user->ID], CM_FIDO_BBS_URL::url())) . '">Review mailbox</a> · '
+                    . '<a href="' . esc_url(admin_url('admin.php?page=cm-fido-mail-security&bbs_user='.(int)$user->ID.'#bbs-permissions')) . '">Permissions</a></p>';
+            }
             if ($current_call !== '') {
                 echo '<p><strong>' . esc_html__('Current approved callsign:', 'anything-goes-bbs') . '</strong> ' . esc_html($current_call) . '</p>';
             }

@@ -24,6 +24,15 @@ final class CM_FIDO_Radio_Archive_Admin
         });
     }
 
+    public static function filterUrl(int $port, string $call = ''): string
+    {
+        return add_query_arg([
+            'page'=>self::PAGE, 'radio_archive_filter'=>1,
+            'radio_archive_nonce'=>wp_create_nonce('cm_fido_radio_archive'),
+            'port'=>$port, 'call'=>$call,
+        ], admin_url('admin.php'));
+    }
+
     public static function portFields(array $card): void
     {
         $policy = CM_FIDO_Radio_Archive::policy($card);

@@ -170,6 +170,10 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_Report_History::init();
     CM_FIDO_Housekeeping::init();
     CM_FIDO_Settings::init();
+    if (is_admin()) {
+        require_once __DIR__ . "/includes/class-cm-fido-admin-navigation.php";
+        CM_FIDO_Admin_Navigation::init();
+    }
     CM_FIDO_Radio_Archive_Admin::init();
     add_action('admin_post_cm_fido_js8_pickup', [CM_FIDO_JS8_Mail::class, 'webPreference']);
     add_action('admin_post_cm_fido_js8_query', [CM_FIDO_JS8_Queries::class, 'webSubmit']);

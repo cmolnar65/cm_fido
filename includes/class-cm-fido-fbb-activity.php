@@ -7,7 +7,7 @@ if (PHP_SAPI !== 'cli') {
 /** Read the retained AX/IP JSONL only when an administrator requests a window. */
 final class CM_FIDO_FBB_Activity
 {
-    private const WINDOWS = [30=>'30 minutes', 90=>'90 minutes', 360=>'6 hours', 1440=>'24 hours'];
+    public const WINDOWS = [15=>'15 minutes', 30=>'30 minutes', 90=>'90 minutes', 360=>'6 hours', 1440=>'24 hours', 10080=>'7 days'];
     private const METRICS = [
         'packet_fbb_outbound_session_started'=>'Starts',
         'packet_fbb_outbound_mailbox_ready'=>'Ready',
@@ -27,7 +27,7 @@ final class CM_FIDO_FBB_Activity
         'packet_fbb_offer_released'=>'Offers released',
     ];
 
-    public static function read(string $path, int $minutes, int $now): array
+    public static function read(string $path, int $minutes, int $now, string $partner = ''): array
     {
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Read a bounded section of the live journal through a seekable local descriptor.
         $stream = @fopen($path, 'rb');
@@ -49,7 +49,7 @@ final class CM_FIDO_FBB_Activity
             $first ??= $at;
             $metric = self::METRICS[$e['event']] ?? '';
             $peer = $e['peer'] ?? '';
-            if (!$metric || $at < $now - 60 * $minutes || !is_string($peer)
+            if (($partner !== '' && $partner !== $peer) || !$metric || $at < $now - 60 * $minutes || !is_string($peer)
                 || !preg_match('/^[A-Z0-9-]{1,16}$/D', $peer)) continue;
             if ($metric === 'TX confirmed' && ($e['result'] ?? '') !== 'forwarded') continue;
             if (!isset($rows[$peer]) && count($rows) >= 512) {
@@ -89,9 +89,15 @@ final class CM_FIDO_FBB_Activity
 
     public static function render(): void
     {
-        echo '<h2>AX/IP FBB activity</h2><p>';
+        echo '<h2 id="bbs-fbb">AX/IP FBB activity</h2><p>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only filter.
+        $partner = is_string($_GET['fbb_peer'] ?? null) ? strtoupper(sanitize_text_field(wp_unslash($_GET['fbb_peer']))) : '';
+        if (!preg_match('/^[A-Z0-9-]{1,16}$/D',$partner)) $partner = '';
+        if ($partner !== '') {
+            echo 'Peer '.esc_html($partner).' · <a href="'.esc_url(admin_url('admin.php?page=cm-fido-packet-report#bbs-fbb')).'">Clear filter</a> ';
+        }
         foreach (self::WINDOWS as $value=>$label) {
-            echo '<a class="button" href="'.esc_url(admin_url('admin.php?page=cm-fido-packet-report&fbb_minutes='.$value)).'">'.esc_html($label).'</a> ';
+            echo '<a class="button" href="'.esc_url(add_query_arg('fbb_peer',$partner,admin_url('admin.php?page=cm-fido-packet-report&fbb_minutes='.$value)).'#bbs-fbb').'">'.esc_html($label).'</a> ';
         }
         echo '</p>';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
@@ -100,7 +106,7 @@ final class CM_FIDO_FBB_Activity
         $now = time();
         $path = getenv('CM_FIDO_PORT1_LOG') ?: (defined('CM_FIDO_PORT1_LOG') ? CM_FIDO_PORT1_LOG : '/var/lib/cm-fido-packet/axip.jsonl');
         try {
-            $data = self::read($path, $minutes, $now);
+            $data = self::read($path, $minutes, $now, $partner);
         } catch (RuntimeException $error) {
             echo '<p>'.esc_html($error->getMessage()).'</p>';
             return;

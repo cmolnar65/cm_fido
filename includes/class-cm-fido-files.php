@@ -420,7 +420,7 @@ final class CM_FIDO_Files
 
     private static function render_hatches(): void
     {
-        echo '<h2>' . esc_html__('Manual file hatch', 'anything-goes-bbs') . '</h2>';
+        echo '<h2 id="bbs-hatch">' . esc_html__('Manual file hatch', 'anything-goes-bbs') . '</h2>';
         if (!CM_FIDO_File_Hatch::ready()) {
             echo '<p>' . esc_html__('The outbound file queue is unavailable until the database upgrade completes.', 'anything-goes-bbs') . '</p>';
             return;
@@ -1113,7 +1113,7 @@ final class CM_FIDO_Files
             WHERE f.status = 'pending' ORDER BY f.id LIMIT 26 OFFSET %d",
             self::table('entries'), self::table('areas'), ($page - 1) * 25
         ), ARRAY_A) ?: [];
-        echo '<h2>' . esc_html__('Pending uploads', 'anything-goes-bbs') . '</h2>';
+        echo '<h2 id="bbs-uploads">' . esc_html__('Pending uploads', 'anything-goes-bbs') . '</h2>';
         foreach (array_slice($pending, 0, 25) as $file) {
             echo '<h3>' . esc_html($file['area_name'] . ' / ' . $file['filename']) . '</h3><p>'
                 . esc_html($file['caller_key'] . ' · ' . size_format((int) $file['byte_count'])) . '</p>';
