@@ -2,28 +2,33 @@
 
 Repository: [cmolnar65/cm_fido](https://github.com/cmolnar65/cm_fido)  
 Development branch: [develop](https://github.com/cmolnar65/cm_fido/tree/develop)  
-Verified develop head before this documentation commit: `05d74ea363f8acd91e0982606d8572a532d970d9`  
+Verified develop head before this documentation commit: `1b3741cbee7b373a59943455a062fa0334091962`
+
 Plugin version: `0.5.7` (confirmed in `anything-goes-bbs.php`)  
 Current handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_057.md`
 
 This handoff records the current code and test state. Older operational observations and test results later in this document are historical unless the current sections say otherwise.
 
-## Immediate AX/IP and FBB status
+## Development checkpoint — December 27, 2026
 
-The receiver-child regression is still failing. The latest sysop run was on `14aa67b062918864a2de5a056b649c41f47666e5` and stopped at the first child greeting assertion:
+### AX/IP forwarding and recovery
 
-```text
-PASS: receiver child accepts staged frame
-FAIL: fresh child loads WordPress fixture and emits actual receiver greeting
-```
+- The receiver greeting failure at `14aa67b` was a missing WordPress `ARRAY_A` constant in the fixture. The shared stub in `test_script/fixtures/fbb_wp_stub.php` defines it. The greeting and failed-checkpoint cases pass. A failed checkpoint leaves the staged frame unacknowledged.
+- Supervised PHP receivers now handle direct, outbound, reverse and NET/ROM sessions (`cfa7599`). Keep AX.25 links and transmission in the parent. Sender, pickup and login work are isolated. Preserve per-peer backpressure and durable ownership across restarts.
+- Under Anything Goes BBS, use **Packet Bulletin Quarantine** for AX/IP spool preview, audited archive and restore, and **FBB Recovery** for unresolved transfers. Missing or changed files require review. Never infer delivery from a link acknowledgment. Only abandoned pre-payload offers with matching ownership and data can automatically return to routing after five minutes.
+- **Packet Report** now shows forwarding windows, next eligible polls, persistent link recycling, redistribution, protocol negotiation and partner history. Preserve sysop-agreed schedules. Keep partner JSON private. See [FBB activity and recovery](../../documents/axip-fbb-activity.md) for direct greetings, delivery evidence and the CLI report.
 
-The subsequent checkpoint-failure assertions did not run. The exact child-side failure has not been identified. Do not describe the bootstrap regression or recovery path as fixed or passing.
+### NET/ROM NODES
 
-Changes made in this conversation are committed on `develop` and are ancestors of the currently verified branch head. The attempts were not successful: `4c6e601` replaced the historical receiver include with the recovery-aware implementation and caused the greeting regression; `141e1d2` restored the legacy receiver file; `3275bd5` made the live worker load the recovery-aware class directly; `14aa67b` changed the child bridge to restore/save database checkpoints around the historical parser. The sysop then reran the regression at `14aa67b` and the greeting check still failed. These commits must be reviewed as one sequence before further edits; do not assume the `14aa67b` bridge design is correct.
+The operator removed a local pacing rollback on December 26 MST. The restarted worker logged `batch_queue_lookup`, `queued_retry_backoff` and `independent_nodes_pacing` all true. The preceding six-hour N2NOV-7 report showed 229 successful local fragments, zero failed sends and three complete small sequences. No large sequence completed. The longest gap between starts was 1 h 15 min 47 s. Shared queue resets can interrupt a sequence. The cause of the remote temporary link remains unconfirmed.
 
-The current workspace used for the prior attempts did not have PHP CLI. The sysop’s laptop has native PHP and the required subprocess functions. Use a PHP-enabled execution environment if available; otherwise provide exact native commands and treat the sysop’s output as the test result. Capture the child failure reason safely instead of making another speculative receiver-path change.
+At `1b3741c`, **Packet Routes → Outbound NODES** shows per-peer progress, destinations, send and completion times, completions, interruptions, failures and the next opportunity. Independent pacing preserves an in-progress table across route changes. The 15-minute refresh target runs from completion. Peers share a ten-second send interval. See [pacing and diagnostics](../AXIP-Rollback.md).
 
-The FBB child/coordinator remains unconnected to the live AX/IP forwarding path. Existing live handling is still used for direct and outbound forwarding, reverse sessions and NET/ROM. The live receiver can perform database work in the worker process. Complete the authorized child integration with the parent retaining AX.25 link and transmit ownership, and preserve per-peer isolation, backpressure, lifecycle, shutdown, restart and recovery. Do not claim this integration is complete until the live paths and targeted regressions demonstrate it.
+### Other workers
+
+- KISS gained supervised FBB transfers, spool recovery safeguards and live radio settings (`6eb6481`). Physical RF NET/ROM remains open.
+- JS8 gained preflight recovery, relay preservation, clearer TX holds, external VOX checks and bounded heartbeat retries. At `5dfcd04` radio controls, RIG STATUS and Worker Status consume cached rig health on **any JS8Modem port**. Port 7 is the KO4YAW example. See the [JS8Modem handoff](https://github.com/cmolnar65/JS8Modem/blob/develop/docs/HANDOFF.md).
+- Convers implementation and bridge coverage are recorded in the [TODO](TODO.md). Worker Status includes Convers build reporting and flags missing or outdated restart helpers. Check installed helper versions separately from plugin versions.
 
 ## AX/IP C++ packaging scaffold
 
@@ -31,27 +36,21 @@ At the verified head, `native/axip/README.md` and `scripts/build-axip-deb.sh` ar
 
 The README gives the example form `0.1.0+git<UTC-build-time>.g<commit-id>` and requires the actual build time and commit ID. Keep Debian versions monotonic across development and release builds. The full C++ worker, CMake project, native tests, service behavior and PHP-to-native migration are not implemented by this scaffold.
 
-## Immediate next work
+## Next verification
 
-1. Reproduce and identify the exact cause of the child greeting failure at the latest source, then make the smallest supported correction and rerun `test_script/fbb_receiver_child_bootstrap_regression.php` on native PHP.
-2. After the greeting case passes, run the injected failed-checkpoint case and confirm that a failed database checkpoint leaves the staged frame unacknowledged. Run `test_script/fbb_recovery_db_regression.php` only against a disposable local WordPress database when available.
-3. Complete integration of the FBB child/coordinator with live AX/IP direct, outbound, reverse and NET/ROM handling. Keep AX.25 link state and every transmit operation in the parent. Ensure that spool cleanup, claim completion and uncertain send outcomes stay coordinated across child exit and parent restart.
-4. Add or update focused regressions for the live connection and lifecycle paths. Do not treat fixture-only passes as live integration evidence.
-5. Keep the native AX/IP directory and Debian packaging scaffold isolated from the PHP plugin package. Do not add a runtime dependency to the installed plugin without explicit approval.
+1. Compare installed and running revisions with the source before interpreting live results. The sysop owns the pending 24-hour soak and all live tests.
+2. Compare N2NOV-7 sequences from December 26 at 20:28 MST (December 27 at 03:28 UTC) with the baseline above. Separate worker restarts because counters reset. Ask N2NOV for UTC observations of KO4YAW-7. Local sends alone cannot establish remote reception.
+3. Keep checklist #110 open for end-to-end forwarding, duplicate BID and recovery evidence, and #112 for JS8Modem hardware and on-air acceptance. Confirm rig health on the configured port and compare with passive daemon resource observations.
 
 ## Testing and production boundary
 
-The sysop runs native PHP tests at `/home/cmoln/cmoln/code/cm_fido`. After a correction, the relevant command is:
+The previous development run for `1b3741c` used `bash scripts/check-plugin.sh` with `CM_FIDO_TEST_WP_ROOT` pointing to disposable WordPress/MariaDB. PHP lint passed 342 files. All 100 scripts passed with zero failures or skips, including receiver bootstrap, coordinator, live-path fixtures, recovery database, NODES stats and Packet Routes. Three standalone pacing checks and Chromium expansion checks at 390 and 1366 pixels also passed. These local checks do not establish production acceptance.
 
-```bash
-php test_script/fbb_receiver_child_bootstrap_regression.php
-```
-
-The production checkout is `/home/cmolnar/code/cm_fido` and the service is `cm-fido-axip.service`. No deploy, build, service restart, transmission, bulletin post or live/remote test is authorized. Clearly distinguish source changes, native fixture results, real WordPress database behavior, installed revisions and on-air behavior.
+Never point database regressions at production. The production checkout is `/home/cmolnar/code/cm_fido` and the worker is `cm-fido-axip.service`. No deployment, restart, transmission or soak is part of this documentation update.
 
 ## Working rules
 
-Use the GitHub integration for repository changes. Work on `develop`; verify its head before work and immediately before publishing; preserve concurrent work; do not force-push. Do not use Git CLI for repository work. Stay within authorized scope, preserve existing PHP behavior and the current live AX/IP path until the child path is ready, and ask before adding a non-PHP runtime dependency to the installed plugin. Do not build, version-bump, merge, tag, release, deploy, restart, post or transmit without explicit direction. The user performs production and on-air testing. Keep Bowling Solitaire’s cards, wrappers and saved state untouched. Do not enable Winlink polling or connect to CMS.
+Use the GitHub integration for repository changes. Work on `develop`; verify its head before work and immediately before publishing; preserve concurrent work; do not force-push. Do not use Git CLI for repository work. Stay within authorized scope, preserve supervised PHP forwarding and parent-owned AX.25 transport, and ask before adding a non-PHP runtime dependency to the installed plugin. Do not build, version-bump, merge, tag, release, deploy, restart, post or transmit without explicit direction. The user performs production and on-air testing. Keep Bowling Solitaire’s cards, wrappers and saved state untouched. Do not enable Winlink polling or connect to CMS.
 
 For each code change, update relevant help and documentation and add meaningful regressions. Update the handoff, test checklist and TODO only when explicitly requested. Run targeted tests, give exact commands and results, and do not infer behavior that the evidence does not establish.
 
@@ -59,11 +58,7 @@ For each code change, update relevant help and documentation and add meaningful 
 
 Continue development on `develop` in `cmolnar65/cm_fido`. First inspect the current branch head and this handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_057.md`. The plugin is version 0.5.7 and requires PHP 8.0.
 
-The receiver-child regression is currently failing at the greeting assertion. At `14aa67b`, the sysop ran `php test_script/fbb_receiver_child_bootstrap_regression.php`; only “receiver child accepts staged frame” passed, then it failed “fresh child loads WordPress fixture and emits actual receiver greeting.” The failed-checkpoint assertions did not run. The exact child-side error is unknown. Prior speculative changes across `4c6e601`, `141e1d2`, `3275bd5` and `14aa67b` did not fix it. Reproduce and capture the child failure safely before editing; do not claim a fix until the sysop’s native regression passes. Native PHP is available on the sysop’s laptop at `/home/cmoln/cmoln/code/cm_fido`; this workspace previously lacked PHP CLI.
-
-After the bootstrap/checkpoint regression is corrected, complete the authorized live FBB child/coordinator integration for direct, outbound, reverse and NET/ROM AX/IP sessions. Preserve the parent’s exclusive ownership of AX.25 links and transmission, maintain per-peer isolation and backpressure, and handle shutdown, child failure, restart, spool cleanup, claims and uncertain sends. Preserve the existing live path until the replacement is ready and covered by focused regressions.
-
-Current C++ AX/IP status: `native/axip/README.md` and `scripts/build-axip-deb.sh` are packaging scaffolding only. There is no `CMakeLists.txt` or native worker yet. The PHP plugin builder remains separate. Do not represent this as an implemented C++ service.
+Read the development checkpoint and next verification sections first. The child greeting fixture and supervised forwarding integration are complete. Start from the latest evidence for the requested task. Keep the production observations separate from offline regressions and the source revision.
 
 Repository and process rules:
 
@@ -690,7 +685,7 @@ Sysops can address the configured base callsign on Port 7, including in Listen o
 
 ## Other deferred development (not release blockers unless explicitly scoped)
 
-Use docs/development/TODO.md as the authoritative separate development backlog and docs/deferred-roadmap.md for background. Completed \#7/#7D/#7E BBS integration entries removed from TODO.md at sysop request. Phase 7 BBS adapter implemented within API v1 limits; remaining production and on-air acceptance belongs to \#112, not a development item. Unsupported API v1 functions remain documented limitations, not newly authorized development. Outstanding numbered development: \#8 further JS8Net verified receive, TX, unattended services, radio controls and SSH tunnel/headless work paused; preserve current passive integration; \#9 NET/ROM over physical KISS; \#13 shared HF transmitter coordination between Dire Wolf and VARA (on hold); \#14 dynamic AX.25 ARP, \#15 connected-mode IPv4, \#16 IPv4 prefix routing, \#17 AMPRNet 44ENCAP and \#18 SNMP; \#19 native JNOS Convers worker, \#20 channel mapping, \#21 user management, \#22 messaging and \#23 BPQ Chat bridge; \#24 reverse RMS Relay SYNC and \#25 native Winlink Hybrid/MPS. Discuss scope before implementing.
+Use docs/development/TODO.md as the authoritative separate development backlog and docs/deferred-roadmap.md for background. Completed \#7/#7D/#7E BBS integration entries removed from TODO.md at sysop request. Phase 7 BBS adapter implemented within API v1 limits; remaining production and on-air acceptance belongs to \#112, not a development item. Unsupported API v1 functions remain documented limitations, not newly authorized development. Outstanding numbered development: \#8 further JS8Net verified receive, TX, unattended services, radio controls and SSH tunnel/headless work paused; preserve current passive integration; \#9 NET/ROM over physical KISS; \#13 shared HF transmitter coordination between Dire Wolf and VARA (on hold); \#14 dynamic AX.25 ARP, \#15 connected-mode IPv4, \#16 IPv4 prefix routing, \#17 AMPRNet 44ENCAP and \#18 SNMP; \#24 reverse RMS Relay SYNC and \#25 native Winlink Hybrid/MPS. Discuss scope before implementing.
 
 Previously deferred expanded scope for \#31, \#32, \#35, \#36, \#38, \#40, \#41 and \#42 was authorized. See the final checkpoint for the implementations, dependencies, limits and remaining acceptance tests.
 
@@ -920,6 +915,4 @@ Remaining \#112: confirm exact installed/running revisions, settings retention a
 
 ## Where to resume
 
-Resume from the latest `develop` head and the failing greeting assertion recorded at the top of this document. First determine why the child does not emit the actual receiver greeting. Review all receiver-path commits from `4c6e601` through `14aa67b` and capture enough child-side diagnostics to distinguish bootstrap, receiver construction, database ownership/claim, checkpoint, and IPC-output failures. Do not make another speculative path substitution. Run the receiver-child bootstrap regression on native PHP after the correction; continue to the injected database-checkpoint case only after the greeting assertions pass.
-
-Then complete live FBB child/coordinator integration across direct, outbound, reverse, and NET/ROM AX/IP paths, preserving parent-owned link and transmit state. Add focused regression coverage for integration, lifecycle, shutdown, ownership, spool cleanup and uncertain sends. The C++ AX/IP directory and Debian script are scaffolding only; no C++ service exists yet. Keep production and on-air testing under the sysop’s control. Update relevant help/docs and regressions for each code change; update the handoff, checklist and TODO only when explicitly requested.
+Use [Next verification](#next-verification) and the [development TODO](TODO.md). The historical observations above do not supersede the December 27 checkpoint.

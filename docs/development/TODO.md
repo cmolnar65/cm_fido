@@ -15,11 +15,13 @@
 
 ## 4. JNOS Convers integration
 
-- [ ] **19. Native JNOS Convers worker** — Implement the Convers protocol in an independent worker using server-to-server TCP connections.
-- [ ] **20. Convers channel mapping** — Map remote Convers channels to local BBS chat topics.
-- [ ] **21. Convers user management** — Track remote presence, joins, departures and channel changes.
-- [ ] **22. Convers messaging** — Support public and directed messages, reconnect handling and link status.
-- [ ] **23. BPQ Chat to Convers bridge** — Add optional cross-network message exchange with identity mapping and loop prevention.
+Implemented on `develop` and covered by the Convers worker, codec, recovery, fingerprint, bridge and cycle regressions at `1b3741c`. See [optional peer setup](../INSTALL.md#optional-convers-peer-links). The worker uses outbound TCP connections. The optional BPQ bridge suppresses recent echoes within a bounded window. Live interoperability remains a separate check.
+
+- [x] **19. Native JNOS Convers worker** — Implement the Convers protocol in an independent worker using server-to-server TCP connections.
+- [x] **20. Convers channel mapping** — Map remote Convers channels to local BBS chat topics.
+- [x] **21. Convers user management** — Track remote presence, joins, departures and channel changes.
+- [x] **22. Convers messaging** — Support public and directed messages, reconnect handling and link status.
+- [x] **23. BPQ Chat to Convers bridge** — Add optional cross-network message exchange with identity mapping and loop prevention.
 
 ## 5. Winlink
 
