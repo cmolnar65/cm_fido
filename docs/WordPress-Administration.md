@@ -14,6 +14,8 @@ Under **Mail & Forwarding → Delivery and forwarding queues**, filter current s
 
 **Maintenance & Recovery → Support bundle** downloads a ZIP for troubleshooting. It contains a README, build and runtime versions, limited station and port settings, worker service states, aggregate queue counts and configuration findings. It excludes credentials, host endpoints, private logs and message bodies. Review the ZIP before sharing it.
 
+**Maintenance & Recovery → Configuration backup and selective restore** downloads JSON containing station identity, packet identity and welcome text, Port 2 listener numbers and terminal colors, alert settings, and a nonrestorable radio inventory. Credentials, routes, radio endpoints and private content are excluded. Upload a backup to compare each restorable section with the current settings, then select the sections to apply. The preview expires after 15 minutes and refuses to apply if those current settings changed in the meantime. Restore preserves other option fields, records the administrator, selected sections and before/after checksums, and requires a fresh review of configuration consistency and workers. Keep a normal database backup for full disaster recovery.
+
 Compare the build above the BBS navigation with the WordPress Plugins row and the BBS page footer. The label shows the version, build type, revision and abbreviated package fingerprint. See [build identification](INSTALL.md#choose-the-build-and-verify-the-first-login) for release checks and asset caching.
 
 | I need to… | Open under Anything Goes BBS |

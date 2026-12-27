@@ -113,6 +113,8 @@ final class CM_FIDO_Admin_Navigation
     {
         require_once __DIR__.'/class-cm-fido-support-bundle.php';
         CM_FIDO_Support_Bundle::init();
+        require_once __DIR__.'/class-cm-fido-config-backup.php';
+        CM_FIDO_Config_Backup::init();
         add_action('admin_menu', [self::class,'register'], 100);
         add_action('admin_head', [self::class,'sidebar']);
         add_filter('submenu_file', [self::class,'highlight']);
@@ -308,6 +310,7 @@ final class CM_FIDO_Admin_Navigation
         if ($key==='maintenance') {
             echo '<p>Review the queue and recovery state before moving files. A preview does not change delivery records.</p>';
             CM_FIDO_Support_Bundle::render();
+            CM_FIDO_Config_Backup::render();
         }
         echo '<h2>Tasks</h2><ul>'.self::items([$key]).'</ul></div>';
     }

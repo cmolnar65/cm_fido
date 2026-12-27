@@ -514,7 +514,7 @@ final class CM_FIDO_Help_Registry
             'mail' => ['The delivery queue overview groups current stored states across transports. Filter by transport or state and use Open controls for the native recovery screen. The overview does not retry mail. Check the destination, route, partner schedule and negotiated capabilities before a recovery action.', 'mailbox', 'delivery', 'packet-forwarding', 'offline-mail'],
             'content' => ['Check caller access and transport requirements. Review topic mappings before bridging local chat.', 'files', 'doors', 'chat', 'packet-bulletins'],
             'reports' => ['Compare recent traffic with worker health. Check per-partner NODES timing in Packet Routes and distinguish queued from transmitted mail.', 'radio', 'js8-status', 'packet-forwarding'],
-            'maintenance' => ['Inspect claims in FBB Recovery and preview AX/IP spool selections in Packet Bulletin Quarantine. The support bundle downloads sanitized build, service, queue and configuration summaries without credentials or message bodies. Review it before sharing. Preserve unresolved mail and BID evidence.', 'packet-forwarding', 'sysop'],
+            'maintenance' => ['Inspect claims in FBB Recovery and preview AX/IP spool selections in Packet Bulletin Quarantine. The support bundle downloads sanitized diagnostics. Configuration backup compares four safe settings sections before selective restore; credentials and radio endpoints are excluded. Restore actions are audited. Preserve unresolved mail and BID evidence.', 'packet-forwarding', 'sysop'],
         ];
     }
 }
