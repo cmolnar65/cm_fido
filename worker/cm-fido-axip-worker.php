@@ -50,6 +50,7 @@ require_once __DIR__ . '/class-cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/cm-fido-ax25-fbb-forwarder.php';
 require_once __DIR__ . '/cm-fido-netrom-route-engine.php';
 require_once __DIR__ . '/class-cm-fido-netrom-nodes-pacer.php';
+require_once __DIR__ . '/class-cm-fido-netrom-nodes-stats.php';
 require_once __DIR__ . '/class-cm-fido-netrom-transit.php';
 require_once __DIR__ . '/class-cm-fido-netrom-inbound-fbb.php';
 
@@ -1363,7 +1364,8 @@ function cm_fido_axip_run(array $options): int
     $independent_nodes_pacing = getenv('CM_FIDO_AXIP_INDEPENDENT_NODES_PACING') !== '0';
     $nodes_pacer = $independent_nodes_pacing ? new CM_FIDO_NETROM_Nodes_Pacer() : null;
 
-    $send_nodes_fragment = static function (array $item, array $active_maps) use (&$config, $send_link_frame, $log_path, $options): bool {
+    $nodes_stats = new CM_FIDO_NETROM_Nodes_Stats();
+    $send_nodes_fragment = static function (array $item, array $active_maps) use ($nodes_stats, &$config, $send_link_frame, $log_path, $options): bool {
         $peerCall = (string) ($item['peer'] ?? '');
         $frame = isset($item['payload'])
             ? cm_fido_axip_build_nodes_frame((string) $config['nodecall'], (string) $item['payload'])
@@ -1389,6 +1391,7 @@ function cm_fido_axip_run(array $options): int
             'route_entries' => is_string($item['payload'] ?? null) ? max(0, intdiv(strlen((string) $item['payload']) - 7, 21)) : 0,
             'frame_bytes' => is_string($frame) ? strlen($frame) - 2 : 0,
         ];
+        $nodes_stats->record($log_event, $sent, time());
         cm_fido_axip_log(array_merge($log_event, $send_diagnostics), $log_path, $options['syslog']);
         return $sent;
     };
@@ -1897,6 +1900,7 @@ function cm_fido_axip_run(array $options): int
                     if ($nodes_pacer === null && $route_engine->revision() !== $nodes_route_revision) {
                         $nodes_route_revision = $route_engine->revision();
                         $nodes_cycle_active = false;
+                        $nodes_stats->interrupt();
                         $nodes_cycle_queue = [];
                         $nodes_cycle_index = 0;
                         $nodes_cycle_due = microtime(true) + 5.0;
@@ -2294,6 +2298,7 @@ function cm_fido_axip_run(array $options): int
             }
             $broadcast_maps = (int) $config['port_quality'] === 0
                 ? [] : array_filter($active_maps, static fn(array $map): bool => !empty($map['broadcast']));
+            $nodes_stats->interrupt($broadcast_maps);
             $nodes_pacer->tick(
                 $monotonic_now,
                 $broadcast_maps,
@@ -2304,6 +2309,7 @@ function cm_fido_axip_run(array $options): int
             if ($route_engine->revision() !== $nodes_route_revision) {
                 $nodes_route_revision = $route_engine->revision();
                 $nodes_cycle_active = false;
+                $nodes_stats->interrupt();
                 $nodes_cycle_queue = [];
                 $nodes_cycle_index = 0;
                 $nodes_cycle_due = $monotonic_now + 5.0;
@@ -2505,6 +2511,8 @@ function cm_fido_axip_run(array $options): int
                             $nodes_cycle_due = $monotonic_now;
                             if ($nodes_pacer !== null) {
                                 $nodes_pacer->request($monotonic_now);
+                            } else {
+                                $nodes_stats->interrupt();
                             }
                         }
                     } elseif (in_array($action, ['pollnodes', 'sendnodes'], true)) {
@@ -2515,6 +2523,8 @@ function cm_fido_axip_run(array $options): int
                             $nodes_cycle_due = $monotonic_now;
                             if ($nodes_pacer !== null) {
                                 $nodes_pacer->request($monotonic_now);
+                            } else {
+                                $nodes_stats->interrupt();
                             }
                             $result = 'Port 1 NODES broadcast scheduled.';
                         } else {
@@ -2564,7 +2574,12 @@ function cm_fido_axip_run(array $options): int
                 }
             }
             $route_engine->expire($now);
-            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard), $chat_status());
+            $nodes_tx = $nodes_stats->snapshot(
+                $peers, $port_stopped ? [] : array_diff_key($peers, $stopped_maps),
+                (int) $config['port_quality'], $nodes_pacer, $nodes_cycle_active, $nodes_cycle_due,
+                $nodes_next_fragment_at, $nodes_cycle_queue[$nodes_cycle_index]['peer'] ?? null
+            );
+            $link_engine->publish($peers, $listener_ports, $route_engine->peerMetrics($peers), $route_engine->nodeEntries(), array_values($heard), $chat_status(), $nodes_tx);
             $last_snapshot = $now;
         }
         if ($now - $last_resolution >= 900) {

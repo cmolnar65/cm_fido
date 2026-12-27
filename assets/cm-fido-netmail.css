@@ -1598,3 +1598,8 @@
 .cm-fido-js8-heard-call input {
     max-inline-size: 100%;
 }
+
+.cm-fido-nodes-tx summary { cursor: pointer; white-space: nowrap; color: #135965; font-weight: 600; }
+.cm-fido-nodes-tx dl { margin: .75rem 0 0; min-width: 15rem; font-variant-numeric: tabular-nums; }
+.cm-fido-nodes-tx dt { font-size: .85em; color: #496474; }
+.cm-fido-nodes-tx dd { margin: 0 0 .5rem; font-weight: 600; }

@@ -27,6 +27,16 @@ final class CM_FIDO_NETROM_Nodes_Pacer
         unset($state);
     }
 
+    /** Earliest opportunity for a new broadcast or its next fragment, before peer rotation. */
+    public function nextEligible(string $peer): ?float
+    {
+        $state = $this->peers[$peer] ?? null;
+        if ($state === null) {
+            return null;
+        }
+        return max($this->nextSend, $state['retry'], $state['payloads'] === [] ? $state['due'] : 0.0);
+    }
+
     public function tick(float $now, array $eligible, callable $payloads, callable $send): void
     {
         $this->peers = array_intersect_key($this->peers, $eligible);

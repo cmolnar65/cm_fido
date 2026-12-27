@@ -313,7 +313,7 @@ final class CM_FIDO_AX25_Link_Engine
         unset($link);
     }
 
-    public function publish(array $peers, array $listenerPorts, array $routeMetrics = [], array $nodes = [], array $heard = [], array $chatPeers = []): void
+    public function publish(array $peers, array $listenerPorts, array $routeMetrics = [], array $nodes = [], array $heard = [], array $chatPeers = [], array $nodesTx = []): void
     {
         $rows = [];
         foreach ($peers as $callsign => $peer) {
@@ -394,6 +394,9 @@ final class CM_FIDO_AX25_Link_Engine
             'chat_peers' => $chatPeers,
             'nodes' => array_values($nodes),
         ];
+        if ($nodesTx !== []) {
+            $snapshot['nodes_tx'] = $nodesTx;
+        }
         $json = json_encode($snapshot, JSON_UNESCAPED_SLASHES | JSON_INVALID_UTF8_SUBSTITUTE);
         if (!is_string($json)) {
             return;

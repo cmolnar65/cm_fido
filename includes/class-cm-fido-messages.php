@@ -1929,6 +1929,46 @@ final class CM_FIDO_Messages
         self::render_packet_routes_snapshot(is_array($snapshot) ? $snapshot : null, time());
     }
 
+    /** Local NET/ROM sends are independent of connected-mode acknowledgments. */
+    private static function nodes_tx_details($row, int $now): string
+    {
+        $states = [
+            'waiting' => __('Waiting', 'anything-goes-bbs'),
+            'sending' => __('Sending', 'anything-goes-bbs'),
+            'retry' => __('Retry pending', 'anything-goes-bbs'),
+            'complete' => __('Complete', 'anything-goes-bbs'),
+            'interrupted' => __('Interrupted', 'anything-goes-bbs'),
+            'disabled' => __('Disabled', 'anything-goes-bbs'),
+            'stopped' => __('Stopped', 'anything-goes-bbs'),
+        ];
+        $state = $row['state'] ?? null;
+        if (!is_string($state) || !isset($states[$state])) {
+            return esc_html__('Unavailable', 'anything-goes-bbs');
+        }
+        $utc = static fn($time): string => is_int($time) && $time > 0 ? gmdate('Y-m-d H:i:s', $time) : '—';
+        $count = static fn(string $key): int => max(0, (int) ($row[$key] ?? 0));
+        $progress = $count('total') ? $count('sent') . '/' . $count('total') : '—';
+        $next = $row['next'] ?? null;
+        $nextLabel = in_array($state, ['sending', 'retry'], true)
+            ? __('Next fragment (UTC)', 'anything-goes-bbs') : __('Next broadcast (UTC)', 'anything-goes-bbs');
+        $fields = [
+            __('Last NODES sent (UTC)', 'anything-goes-bbs') => $utc($row['last_sent'] ?? null),
+            __('Last complete broadcast (UTC)', 'anything-goes-bbs') => $utc($row['last_complete'] ?? null),
+            __('Broadcast progress', 'anything-goes-bbs') => $progress,
+            __('Destinations advertised', 'anything-goes-bbs') => $count('destinations'),
+            __('Completed broadcasts', 'anything-goes-bbs') => $count('completed'),
+            __('Interrupted broadcasts', 'anything-goes-bbs') => $count('interrupted'),
+            __('Failed transmissions', 'anything-goes-bbs') => $count('failed'),
+            $nextLabel => is_int($next) && $next <= $now ? __('Due', 'anything-goes-bbs') : $utc($next),
+        ];
+        $summary = $states[$state] . ($count('total') ? ' · ' . $progress : '');
+        $html = '<details class="cm-fido-nodes-tx"><summary>' . esc_html($summary) . '</summary><dl>';
+        foreach ($fields as $label => $value) {
+            $html .= '<dt>' . esc_html($label) . '</dt><dd>' . esc_html((string) $value) . '</dd>';
+        }
+        return $html . '</dl></details>';
+    }
+
     /** Render a single captured worker snapshot; no connection or routing state is changed. */
     private static function render_packet_routes_snapshot(?array $snapshot, int $now): void
     {
@@ -1971,9 +2011,18 @@ final class CM_FIDO_Messages
             echo '<p class="cm-fido-packet-route-updated">' . esc_html(sprintf(__('Status updated %s UTC.', 'anything-goes-bbs'), gmdate('Y-m-d H:i:s', $updated))) . '</p>';
         }
 
-        echo '<div class="cm-fido-packet-route-table-wrap"><table class="cm-fido-packet-route-table"><thead><tr><th>' . esc_html__('Port', 'anything-goes-bbs') . '</th><th>' . esc_html__('Callsign', 'anything-goes-bbs') . '</th><th>' . esc_html__('Transport', 'anything-goes-bbs') . '</th><th>' . esc_html__('Connected-mode session', 'anything-goes-bbs') . '</th><th>' . esc_html__('Recent peer activity', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link type', 'anything-goes-bbs') . '</th><th>' . esc_html__('Session direction', 'anything-goes-bbs') . '</th><th>' . esc_html__('NET/ROM evidence', 'anything-goes-bbs') . '</th><th>' . esc_html__('Quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('Node count', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link frames RX', 'anything-goes-bbs') . '</th><th>' . esc_html__('Frames accepted', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retries', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retry %', 'anything-goes-bbs') . '</th><th>' . esc_html__('MAXFRAME', 'anything-goes-bbs') . '</th><th>' . esc_html__('FRACK', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Queued', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last NODES heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Control TX', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
+        $tx = $fresh && is_array($snapshot['nodes_tx'] ?? null) ? $snapshot['nodes_tx'] : [];
+        $pacing = match ($tx['independent'] ?? null) {
+            true => __('Enabled', 'anything-goes-bbs'),
+            false => __('Disabled', 'anything-goes-bbs'),
+            default => __('Unavailable', 'anything-goes-bbs'),
+        };
+        echo '<p><strong>' . esc_html__('Independent NODES pacing', 'anything-goes-bbs') . '</strong> · ' . esc_html($pacing) . '</p>';
+        echo '<p>' . esc_html__('Expand Outbound NODES for local sends since worker startup. Progress and destinations cover the current or most recent broadcast. Completion means all fragments were sent locally. Remote reception is unconfirmed. Scheduled times are the earliest opportunities on the shared port. A dash means no time is available.', 'anything-goes-bbs') . '</p>';
+
+        echo '<div class="cm-fido-packet-route-table-wrap"><table class="cm-fido-packet-route-table"><thead><tr><th>' . esc_html__('Port', 'anything-goes-bbs') . '</th><th>' . esc_html__('Callsign', 'anything-goes-bbs') . '</th><th>' . esc_html__('Transport', 'anything-goes-bbs') . '</th><th>' . esc_html__('Outbound NODES', 'anything-goes-bbs') . '</th><th>' . esc_html__('Connected-mode session', 'anything-goes-bbs') . '</th><th>' . esc_html__('Recent peer activity', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link type', 'anything-goes-bbs') . '</th><th>' . esc_html__('Session direction', 'anything-goes-bbs') . '</th><th>' . esc_html__('NET/ROM evidence', 'anything-goes-bbs') . '</th><th>' . esc_html__('Quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('Node count', 'anything-goes-bbs') . '</th><th>' . esc_html__('Link frames RX', 'anything-goes-bbs') . '</th><th>' . esc_html__('Frames accepted', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retries', 'anything-goes-bbs') . '</th><th>' . esc_html__('Retry %', 'anything-goes-bbs') . '</th><th>' . esc_html__('MAXFRAME', 'anything-goes-bbs') . '</th><th>' . esc_html__('FRACK', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Queued', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote quality', 'anything-goes-bbs') . '</th><th>' . esc_html__('SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Remote SRTT (ms)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Last NODES heard (UTC)', 'anything-goes-bbs') . '</th><th>' . esc_html__('Control TX', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
         if ($maps === []) {
-            echo '<tr><td colspan="23">' . esc_html__('No enabled UDP or Raw IP MAP peers are configured.', 'anything-goes-bbs') . '</td></tr>';
+            echo '<tr><td colspan="24">' . esc_html__('No enabled UDP or Raw IP MAP peers are configured.', 'anything-goes-bbs') . '</td></tr>';
         } else {
             foreach ($maps as $callsign => $transport) {
                 $peer_available = $fresh && is_array($runtime_peers[$callsign] ?? null);
@@ -2043,7 +2092,7 @@ final class CM_FIDO_Messages
                 $srtt = $fresh ? ($peer['srtt'] ?? null) : null;
                 $remote_srtt = $fresh ? ($peer['remote_srtt'] ?? null) : null;
                 $control_tx = $peer_available ? (string) max(0, (int) ($peer['control_frames_sent'] ?? 0)) : 'N/A';
-                echo '<tr><td>' . esc_html($runtime_port) . '</td><th scope="row">' . esc_html((string) $callsign) . '</th><td>' . esc_html($transport) . '</td><td><span class="cm-fido-packet-link-state cm-fido-packet-link-state-' . esc_attr(sanitize_html_class($state)) . '">' . esc_html($state_label) . '</span></td><td>' . esc_html($activity) . '</td><td>' . esc_html($link_type !== '' ? $link_type : '—') . '</td><td>' . esc_html($direction_display) . '</td><td>' . esc_html($evidence_display) . '</td><td>' . esc_html($format_metric($route_quality)) . '</td><td>' . esc_html($format_metric($routed_nodes)) . '</td><td>' . esc_html($rx) . '</td><td>' . esc_html($accepted_rx) . '</td><td>' . esc_html($format_metric($retry_count)) . '</td><td>' . esc_html($format_metric($retry_percent)) . '</td><td>' . esc_html($format_metric($maxframe)) . '</td><td>' . esc_html($format_metric($frack)) . '</td><td>' . esc_html($last_display) . '</td><td>' . esc_html($format_metric($queued)) . '</td><td>' . esc_html($format_metric($remote_quality)) . '</td><td>' . esc_html($format_rtt($srtt)) . '</td><td>' . esc_html($format_rtt($remote_srtt)) . '</td><td>' . esc_html($nodes_display) . '</td><td>' . esc_html($control_tx) . '</td></tr>';
+                echo '<tr><td>' . esc_html($runtime_port) . '</td><th scope="row">' . esc_html((string) $callsign) . '</th><td>' . esc_html($transport) . '</td><td>' . self::nodes_tx_details($tx['peers'][$callsign] ?? null, $now) . '</td><td><span class="cm-fido-packet-link-state cm-fido-packet-link-state-' . esc_attr(sanitize_html_class($state)) . '">' . esc_html($state_label) . '</span></td><td>' . esc_html($activity) . '</td><td>' . esc_html($link_type !== '' ? $link_type : '—') . '</td><td>' . esc_html($direction_display) . '</td><td>' . esc_html($evidence_display) . '</td><td>' . esc_html($format_metric($route_quality)) . '</td><td>' . esc_html($format_metric($routed_nodes)) . '</td><td>' . esc_html($rx) . '</td><td>' . esc_html($accepted_rx) . '</td><td>' . esc_html($format_metric($retry_count)) . '</td><td>' . esc_html($format_metric($retry_percent)) . '</td><td>' . esc_html($format_metric($maxframe)) . '</td><td>' . esc_html($format_metric($frack)) . '</td><td>' . esc_html($last_display) . '</td><td>' . esc_html($format_metric($queued)) . '</td><td>' . esc_html($format_metric($remote_quality)) . '</td><td>' . esc_html($format_rtt($srtt)) . '</td><td>' . esc_html($format_rtt($remote_srtt)) . '</td><td>' . esc_html($nodes_display) . '</td><td>' . esc_html($control_tx) . '</td></tr>';
             }
         }
         echo '</tbody></table></div>';

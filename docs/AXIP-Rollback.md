@@ -51,3 +51,24 @@ field reads `true`.
   advertisement queue. When enabled, eligible MAPs share the Port 1
   advertisement budget and each failed send gets its own 60-second retry
   delay.
+
+## Verify outbound broadcasts in Packet Routes
+
+Check **Independent NODES pacing** above the table after the worker publishes
+a fresh snapshot. Older workers and stale snapshots show **Unavailable**.
+Expand **Outbound NODES** beside a MAP's transport to see its last successful
+local send, last complete broadcast and next scheduled opportunity in UTC.
+A broadcast is complete when the worker sends all its fragments in order.
+Only the receiving station can confirm reception.
+
+Progress and advertised destinations cover successful fragments of the current
+or latest broadcast. A retry increments the failure count on each failed
+attempt. A discarded partial broadcast counts once as interrupted. Refresh
+requests during independent transmission leave the current sequence intact.
+Counters reset on worker restart. The worker does not reconstruct earlier
+interruptions from the journal.
+
+During a broadcast the next time applies to the next fragment. After completion
+it applies to the next broadcast. Other peers share the same send budget and
+may delay transmission. In shared queue mode only the head of an active queue
+has a scheduled time. A dash indicates an unknown or unscheduled time.

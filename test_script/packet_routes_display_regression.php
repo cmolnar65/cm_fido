@@ -77,6 +77,20 @@ ck_route(substr_count(row_for($html, 'KC2NJV-8'), 'Unavailable') >= 2 && str_con
 ck_route(!str_contains($html, 'N5CTS-11'), 'disabled MAP peer remains hidden');
 ck_route(str_contains($html, 'outgoing NET/ROM frame is acknowledged'), 'Node-Node explanation includes outbound acknowledgment');
 $stale = $snapshot;
+ck_route(str_contains($html, 'Independent NODES pacing</strong> · Unavailable'), 'older workers have no implied pacing setting');
+$snapshot['nodes_tx'] = ['independent'=>true, 'peers'=>['N2NOV-7'=>[
+    'state'=>'sending', 'sent'=>32, 'total'=>48, 'last_sent'=>$now-10, 'last_complete'=>$now-1300,
+    'destinations'=>352, 'completed'=>6, 'failed'=>2, 'interrupted'=>1, 'next'=>$now+12,
+]]];
+$html = render_routes($snapshot, $now);
+$row = row_for($html, 'N2NOV-7');
+ck_route(str_contains($html, 'Independent NODES pacing</strong> · Enabled') && str_contains($row, 'Sending · 32/48')
+    && str_contains($row, '352</dd>') && str_contains($row, gmdate('Y-m-d H:i:s', $now+12))
+    && str_contains($row, gmdate('Y-m-d H:i:s', $now-1300)) && !str_contains(row_for($html, 'KE0GB-7'), '32/48'),
+    'expandable outbound progress, destinations and UTC times belong to the selected MAP');
+$snapshot['nodes_tx']['independent'] = false;
+ck_route(str_contains(render_routes($snapshot, $now), 'Independent NODES pacing</strong> · Disabled'), 'legacy pacing is explicit');
+ck_route(!str_contains(render_routes($snapshot, $now+46), '32/48'), 'stale outbound progress is suppressed');
 $stale['updated_at'] = gmdate('c', $now - 46);
 $html = render_routes($stale, $now);
 ck_route(str_contains($html, 'unavailable or stale') && str_contains(row_for($html, 'KE0GB-7'), 'Unavailable')
@@ -88,6 +102,6 @@ ck_route(str_contains($html, 'unavailable or stale') && str_contains(row_for($ht
     'future-dated snapshot beyond clock tolerance is unavailable');
 $maps = [];
 $html = render_routes(null, $now);
-ck_route(str_contains($html, 'colspan="23"') && str_contains($html, 'No enabled UDP or Raw IP MAP peers'),
+ck_route(str_contains($html, 'colspan="24"') && str_contains($html, 'No enabled UDP or Raw IP MAP peers'),
     'empty table retains correct column span');
 echo "PASS Packet Routes regression\n";
