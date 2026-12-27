@@ -2,6 +2,15 @@
 
 ## Develop after the 0.5.8 tag
 
+- [x] **Phase 4** — Refuse dirty release builds and package the exact committed source (`aa2ea5c`).
+- [x] **Phase 5** — Pin packaged README documentation links to the source commit (`aa2ea5c`).
+- [x] **Phase 6** — Exercise packaged fresh WordPress installation and upgrade from tag `0.5.8` in isolated disposable sites (`f85bfb2`).
+- [x] Show live received frame counts for JS8Call, JS8Modem and JS8Net (`78052a6`).
+- [x] Restore visible Back and ESC/Left Arrow navigation across graphical terminal menus (`2c7b516`).
+- [x] Persist each caller's terminal theme across sessions (`56b9b48`).
+- [x] Verify the group at `000f031`: 364 PHP lint files, 114 regression scripts, 34 RF/FBB probe checks and 56 terminal sysop probe checks passed; development ZIP passed integrity verification.
+- [ ] Obtain live client, radio and installed worker acceptance from the sysop. Keep the 24-hour soak as a separate local task.
+- [ ] Begin Phase 7 only after the sysop reviews this checkpoint and authorizes the next scope.
 - [x] Shared Inbox and Sent, mode-aware replies and forwarding, audited mailbox review and scoped emergency RF permissions (`f88d11d`).
 - [x] Eight WordPress sections, dashboard, guided setup and task search (`3a5ff74`).
 - [x] Shared interactive terminal menu, guided drafts, station news, staff roles and caller preview (`07c0f1d`).

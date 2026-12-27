@@ -2,7 +2,22 @@
 
 ## Resume from the current development branch
 
-The last application checkpoint covered here is [bff841f](https://github.com/cmolnar65/cm_fido/commit/bff841f80fabf87dfadb83b17c3090d55f9dd0ec). Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features.
+The last application checkpoint recorded here is `000f031a5803896df30f2ac1e4194d5d3520cf69`. Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. The earlier `bff841f` checkpoint and its results remain below as historical evidence.
+
+## Phases 4–6 and caller terminal checkpoint
+
+The original offline environment's 19 staged files were unavailable. Development resumed from the verified `9ed25a2` push after preserving newer history. The missing work was implemented in small commits on `develop`:
+
+| Commit | Change |
+| --- | --- |
+| `aa2ea5c` | Phase 4 release packaging refuses dirty trees; release inputs come from the exact commit. Phase 5 packaged README links point to that commit's source documentation. |
+| `f85bfb2` | Phase 6 tests a packaged fresh installation and an upgrade from tag `0.5.8` in isolated disposable WordPress sites. |
+| `78052a6` | Live received frame counters for JS8Call, JS8Modem and JS8Net, including connected zero and unavailable status. |
+| `2c7b516` | Visible Back navigation and ESC/Left Arrow handling in Web Terminal, SSH and ANSI Telnet menus. |
+| `56b9b48` | Per-caller terminal theme saved across sessions, with default, classic, amber and green choices. |
+| `000f031` | Mailbox regression initializes its disposable site as administrator before installing the fixture schema. |
+
+At `000f031`, `scripts/check-plugin.sh` passed: 364 PHP files linted, 114 scripts passed, zero failed or skipped. The separate `rf_fbb_schedule_probe.php` passed 34 checks and `fido_terminal_sysop.php` passed 56 checks. A clean development package `anything-goes-bbs-000f031a5803.zip` built successfully, passed ZIP integrity verification and reported revision `000f031a5803`. These are disposable or simulated results, not live radio, production terminal, installation or overnight acceptance. Plugin Check, production deployment, the 24-hour soak, C++ work, a release tag and a main merge were not part of this checkpoint. Stop before Phase 7 until the sysop authorizes it.
 
 | Change | Where to look | Verification |
 | --- | --- | --- |
