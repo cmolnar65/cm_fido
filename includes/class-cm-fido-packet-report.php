@@ -249,7 +249,7 @@ final class CM_FIDO_Packet_Report
     {
         global $wpdb;
         echo '<h2>' . esc_html__('AX/IP inbound spool', 'anything-goes-bbs') . '</h2>';
-        echo '<p><a href="' . esc_url(admin_url('tools.php?page=cm-fido-axip-spool')) . '">' . esc_html__('Review spool and archive', 'anything-goes-bbs') . '</a></p>';
+        echo '<p><a href="' . esc_url(CM_FIDO_Packet_Bulletins::spool_url()) . '">' . esc_html__('Review spool and archive', 'anything-goes-bbs') . '</a></p>';
         $directory = @opendir(self::SPOOL);
         if ($directory === false) {
             echo '<p>' . esc_html__('The AX/IP spool directory is unavailable.', 'anything-goes-bbs') . '</p>';

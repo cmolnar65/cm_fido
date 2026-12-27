@@ -43,7 +43,7 @@ performs its own journal operations under its connection's peer lock.
    reset unresolved claims, uncertain sends or partial checkpoints.
 
 Only the child waits synchronously for confirmations. Shutdown leaves
-unconfirmed work for review in **Tools → FBB Recovery**. The parent still
+unconfirmed work for review in **Anything Goes BBS → FBB Recovery**. The parent still
 performs disk retirement and outbound claim writes synchronously.
 Configuration, queue hints and initial scheduled message searches use
 separate WordPress readers in supervised mode.
@@ -397,7 +397,7 @@ intent. A later distinct intent may proceed after local queue acceptance; no
 remote message acceptance is inferred.
 
 Checkpoint and intent records remain in the database for sysop review. The
-**Tools → FBB Recovery** page redacts checkpoint payloads and records explicit
+**Anything Goes BBS → FBB Recovery** page redacts checkpoint payloads and records explicit
 decisions with a WordPress account, note, and optimistic version check.
 Resolving a send as `do_not_retry` continues blocking that peer. Changing an
 accepted or unknown result to `confirmed_not_sent` requires independent

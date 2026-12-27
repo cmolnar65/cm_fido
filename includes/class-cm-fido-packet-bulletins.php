@@ -610,6 +610,7 @@ final class CM_FIDO_Packet_Bulletins
             $table, 'B', $per_page, ($page - 1) * $per_page));
 
         echo '<div class="wrap"><h1>' . esc_html__('Anything Goes BBS Bulletin Quarantine', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Review quarantined bulletin messages and their source details. Personal and NTS messages remain in private deferred storage and are not shown here.', 'anything-goes-bbs') . '</p>';
+        echo '<p><a class="button" href="#axip-spool">AX/IP inbound spool and bulk actions</a></p>';
         if (!$items) {
             echo '<p>' . esc_html__('No quarantined bulletins are available.', 'anything-goes-bbs') . '</p>';
         } else {
@@ -656,11 +657,27 @@ final class CM_FIDO_Packet_Bulletins
         echo '</div>';
     }
 
-    /** Show the AX/IP worker's inbound AX.25 spool without changing any records. */
-    private static function render_inbound_packet_section(): void
+    public static function spool_url(array $args = []): string
     {
-        $directory = '/var/lib/cm-fido-packet/ax25-inbound';
-        echo '<hr /><h2>' . esc_html__('AX/IP inbound spool', 'anything-goes-bbs') . '</h2><p>' . esc_html__('This is the AX/IP worker spool for received AX.25 frames. Pending records remain available for receive recovery; debug-retained processed records may also appear. This page only reads records and never processes or removes them.', 'anything-goes-bbs') . '</p>';
+        return add_query_arg(['page' => 'cm-fido-packet-quarantine'] + $args, admin_url('admin.php')) . '#axip-spool';
+    }
+
+    private static function render_inbound_packet_section(string $directory = CM_FIDO_AXIP_Inventory::ROOT): void
+    {
+        echo '<hr><h2 id="axip-spool">AX/IP inbound spool</h2>';
+        CM_FIDO_AXIP_Maintenance_Admin::controls();
+        echo '<h2>Offline manual controls</h2><p>Preview while the worker runs. Stop the AX/IP worker before moving files or cleaning debug records. Archive preserves the file. Restore returns it for review without replaying it.</p>';
+        $debug = !empty($_GET['axip_debug']);
+        $archive = !$debug && !empty($_GET['archived']);
+        $view = $debug ? ['axip_debug' => 1] : ['archived' => (int) $archive];
+        $page = max(1, min(100000, absint($_GET['cm_fido_axip_page'] ?? 1)));
+        echo '<nav class="subsubsub" style="float:none">';
+        foreach (['Pending' => ['archived' => 0], 'Archive' => ['archived' => 1], 'Debug and temporary files' => ['axip_debug' => 1]] as $label => $args) {
+            if ($label !== 'Pending') echo ' | ';
+            echo '<a href="' . esc_url(self::spool_url($args)) . '"' . ($args === $view ? ' class="current" aria-current="page"' : '') . '>' . esc_html($label) . '</a>';
+        }
+        echo '</nav>';
+        if (isset($_GET['moved'])) echo !empty($_GET['moved']) ? '<p>Frame moved.</p>' : '<p>Move refused. Check worker, recovery holds, file changes and permissions.</p>';
         if (!is_dir($directory) || is_link($directory) || !is_readable($directory)) {
             echo '<div class="notice notice-warning inline"><p>' . esc_html__('The default AX/IP inbound spool is unavailable to WordPress. Confirm the worker spool path and directory permissions.', 'anything-goes-bbs') . '</p></div>';
             return;
@@ -670,6 +687,60 @@ final class CM_FIDO_Packet_Bulletins
             echo '<div class="notice notice-warning inline"><p>' . esc_html__('The AX/IP inbound spool path could not be resolved safely.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
+        if (isset($_GET['decode_axip']) && is_string($_GET['decode_axip'])) {
+            $source = $resolved_directory . ($archive ? '/.quarantine' : '');
+            if (is_dir($source) && !is_link($source)) {
+                self::render_decoded_axip_record($source, wp_unslash($_GET['decode_axip']), $view);
+            }
+        }
+        if ($debug) {
+            self::render_axip_debug_files($resolved_directory);
+            return;
+        }
+        try {
+            $inventory=new CM_FIDO_AXIP_Inventory($resolved_directory);
+            $rows=iterator_to_array($inventory->rows($archive,($page-1)*50,51));
+        } catch (Throwable $error) {
+            echo '<p>Spool unavailable.</p>';
+            return;
+        }
+        CM_FIDO_AXIP_Bulk::controls($archive);
+        if (!$rows) echo '<p>No frames on this page.</p>';
+        echo '<table class="widefat striped"><thead><tr><th class="column-cb"><input type="checkbox" data-spool-all aria-label="Check eligible files on this page"></th>';
+        foreach (['Frame','MAP','From / To','Age','Classification','Recovery','Stored / proposed','Action'] as $label) echo '<th>'.esc_html($label).'</th>';
+        echo '</tr></thead><tbody>';
+        foreach (array_slice($rows,0,50) as $row) {
+            $id=$row['id'];
+            echo '<tr><th class="column-cb">';
+            if (CM_FIDO_AXIP_Bulk::eligible($row, $archive)) {
+                echo '<input type="checkbox" data-spool-frame value="'.esc_attr($id).'" aria-label="Select '.esc_attr($id).'">';
+            }
+            echo '</th>';
+            foreach ([$id,$row['peer'] ?? '',($row['source'] ?? '').' / '.($row['destination'] ?? ''),
+                isset($row['age']) ? human_time_diff(time()-$row['age'],time()) : '',$row['kind'] ?? '',
+                $row['status'],($row['stored'] ?? 0).' / '.($row['proposals'] ?? 0)] as $value) echo '<td>'.esc_html($value).'</td>';
+            echo '<td>';
+            $decode = self::spool_url($view + ['cm_fido_axip_page' => $page, 'decode_axip' => $id]);
+            echo '<a class="button" href="' . esc_url($decode) . '">Decode Packet</a>';
+            if ($row['block']==='') {
+                echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
+                foreach (['cm_fido_axip_page'=>$page,'action'=>'cm_fido_spool_move','frame'=>$id,'digest'=>$row['digest'],'operation'=>$archive?'restore':'archive'] as $name=>$value) {
+                    echo '<input type="hidden" name="'.esc_attr($name).'" value="'.esc_attr($value).'">';
+                }
+                wp_nonce_field('cm_fido_spool_'.$id.$row['digest'].(int)$archive,'_wpnonce',false);
+                echo '<button class="button">'.($archive?'Restore':'Archive').'</button></form>';
+            }
+            echo '</td></tr>';
+        }
+        echo '</tbody></table>';
+        foreach (['Previous'=>$page-1,'Next'=>$page+1] as $label=>$number) {
+            if ($number<1 || ($number>$page && count($rows)<=50)) continue;
+            echo ' <a href="'.esc_url(self::spool_url($view + ['cm_fido_axip_page' => $number])).'">'.esc_html($label).'</a>';
+        }
+    }
+
+    private static function render_axip_debug_files(string $resolved_directory): void
+    {
         $entries = @scandir($resolved_directory);
         if (!is_array($entries)) {
             echo '<div class="notice notice-error inline"><p>' . esc_html__('WordPress cannot read the AX/IP inbound spool. Check directory permissions for the web server account.', 'anything-goes-bbs') . '</p></div>';
@@ -691,8 +762,7 @@ final class CM_FIDO_Packet_Bulletins
             $record_id = '';
             $state = __('Other entry', 'anything-goes-bbs');
             if (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.json$/D', $name, $matches)) {
-                $record_id = $matches[1];
-                $state = __('Pending in spool', 'anything-goes-bbs');
+                continue; // Pending files are listed only in the recovery-aware inventory.
             } elseif (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.processed\.json$/D', $name, $matches)) {
                 $record_id = $matches[1];
                 $state = __('Processed debug record', 'anything-goes-bbs');
@@ -723,7 +793,7 @@ final class CM_FIDO_Packet_Bulletins
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
         $page = min(max(1, absint($_GET['cm_fido_axip_page'] ?? 1)), $pages);
         $page_rows = array_slice($rows, ($page - 1) * $per_page, $per_page);
-        $base_url = add_query_arg('page', 'cm-fido-packet-quarantine', admin_url('admin.php'));
+        $base_url = self::spool_url(['axip_debug' => 1]);
         /* translators: Number of bulletin entries. */
         echo '<p><code>' . esc_html($resolved_directory) . '</code> · ' . esc_html(sprintf(_n('%s entry', '%s entries', $total, 'anything-goes-bbs'), number_format_i18n($total))) . '</p>';
         if (!$page_rows) {
@@ -754,11 +824,7 @@ final class CM_FIDO_Packet_Bulletins
                 }
                 echo '<tr><td><code>' . esc_html((string) $row['name']) . '</code></td><td>' . esc_html($from) . '</td><td>' . esc_html($to) . '</td><td>' . esc_html($type) . (isset($decoded['pid']) ? '<br />PID ' . esc_html(sprintf('0x%02X', (int) $decoded['pid'])) : '') . '</td><td>' . esc_html($received) . '</td><td>' . esc_html($peer_path !== '' ? $peer_path : '—') . '</td><td>' . esc_html($endpoint !== '' ? $endpoint : '—') . '</td><td>' . esc_html($row_state) . '<br />' . esc_html($row['size'] !== null ? size_format((int) $row['size']) : '—') . '</td><td>';
                 if ($row['record_id'] !== '' && $row['record'] !== null && (int) $row['size'] <= 65536) {
-                    $decode_url = add_query_arg([
-                        'page' => 'cm-fido-packet-quarantine',
-                        'cm_fido_axip_page' => $page,
-                        'decode_axip' => (string) $row['record_id'],
-                    ], admin_url('admin.php'));
+                    $decode_url = self::spool_url(['axip_debug' => 1, 'cm_fido_axip_page' => $page, 'decode_axip' => $row['record_id']]);
                     echo '<a class="button" href="' . esc_url($decode_url) . '">' . esc_html__('Decode Packet', 'anything-goes-bbs') . '</a>';
                 } else {
                     echo '—';
@@ -784,7 +850,7 @@ final class CM_FIDO_Packet_Bulletins
         if (isset($_GET['axip_cleanup_removed']) || isset($_GET['axip_cleanup_error'])) {
             // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
             if (isset($_GET['axip_cleanup_error'])) {
-                echo '<div class="notice notice-error inline"><p>' . esc_html__('The spool cleanup could not run. Check the AX/IP spool directory and permissions.', 'anything-goes-bbs') . '</p></div>';
+                echo '<div class="notice notice-error inline"><p>' . esc_html__('The spool cleanup could not run. Stop the worker and check the AX/IP spool directory and permissions.', 'anything-goes-bbs') . '</p></div>';
             } else {
                 // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
                 $removed = max(0, absint($_GET['axip_cleanup_removed']));
@@ -798,18 +864,9 @@ final class CM_FIDO_Packet_Bulletins
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '" class="cm-fido-axip-cleanup-form">';
         wp_nonce_field('cm_fido_cleanup_axip_spool');
         echo '<input type="hidden" name="action" value="cm_fido_cleanup_axip_spool" />';
-        echo '<p>' . esc_html__('Clean safe old records: temporary files older than one hour, processed debug records older than seven days, and confirmed L3RTT and XID frames immediately, and other recognized beacons or handled control frames older than 24 hours. Records tied to an active FBB session and uncertain frames are kept.', 'anything-goes-bbs') . '</p>';
-        submit_button(__('Clean safe old records', 'anything-goes-bbs'), 'secondary', 'submit', false);
+        echo '<p>' . esc_html__('Permanently remove temporary files older than one hour and handled debug records older than seven days. Pending and archived frames are never deleted.', 'anything-goes-bbs') . '</p>';
+        submit_button(__('Clean old debug and temporary files', 'anything-goes-bbs'), 'secondary', 'submit', false);
         echo '</form>';
-
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
-        $decode_id = isset($_GET['decode_axip']) && is_scalar($_GET['decode_axip'])
-            // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The read-only record viewer validates the filename against the spool directory.
-            ? (string) wp_unslash($_GET['decode_axip'])
-            : '';
-        if ($decode_id !== '') {
-            self::render_decoded_axip_record($resolved_directory, $decode_id);
-        }
     }
 
     /** Run administrator-requested, age-bounded cleanup of safely classified spool files. */
@@ -820,21 +877,15 @@ final class CM_FIDO_Packet_Bulletins
         }
         check_admin_referer('cm_fido_cleanup_axip_spool');
         $result = self::cleanup_safe_axip_spool_records();
-        $url = add_query_arg(
-            $result['error'] === ''
-                ? ['page' => 'cm-fido-packet-quarantine', 'axip_cleanup_removed' => $result['removed']]
-                : ['page' => 'cm-fido-packet-quarantine', 'axip_cleanup_error' => 1],
-            admin_url('admin.php')
-        );
-        wp_safe_redirect($url);
+        $notice = $result['error'] === '' ? ['axip_cleanup_removed' => $result['removed']] : ['axip_cleanup_error' => 1];
+        wp_safe_redirect(self::spool_url(['axip_debug' => 1] + $notice));
         exit;
     }
 
-    /** Delete only expired temporary/processed records and stale, identified frames. */
-    private static function cleanup_safe_axip_spool_records(): array
+    /** Delete only expired temporary/processed records. */
+    private static function cleanup_safe_axip_spool_records(string $directory = CM_FIDO_AXIP_Inventory::ROOT): array
     {
         $result = ['removed' => 0, 'error' => ''];
-        $directory = '/var/lib/cm-fido-packet/ax25-inbound';
         if (!is_dir($directory) || is_link($directory) || !is_readable($directory) || !wp_is_writable($directory)) {
             $result['error'] = 'spool_unavailable';
             return $result;
@@ -845,12 +896,14 @@ final class CM_FIDO_Packet_Bulletins
             return $result;
         }
         try {
+            $lock = CM_FIDO_AXIP_Inventory::lock($directory);
             $claims = CM_FIDO_FBB_Recovery_DB::frameInventory();
         } catch (Throwable $error) {
             $result['error'] = 'inventory_unavailable';
             return $result;
         }
         $session_protection = self::axip_session_protection($directory . '/.fbb-sessions');
+        if ($session_protection === null) return ['removed' => 0, 'error' => 'session_unavailable'];
         $entries = @scandir($directory);
         if (!is_array($entries)) {
             $result['error'] = 'spool_unreadable';
@@ -866,7 +919,8 @@ final class CM_FIDO_Packet_Bulletins
             if (!is_array($stat) || is_link($path) || (($stat['mode'] & 0170000) !== 0100000)) {
                 continue;
             }
-            if (isset($claims[explode('.', $name, 2)[0]])) continue;
+            $id = explode('.', $name, 2)[0];
+            if (isset($claims[$id]) || isset($session_protection['queue_ids'][$id])) continue;
             $mtime = (int) ($stat['mtime'] ?? 0);
             $remove = false;
             if (substr($name, -4) === '.tmp') {
@@ -874,22 +928,9 @@ final class CM_FIDO_Packet_Bulletins
             } elseif (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.processed\.json$/D', $name)) {
                 $record = self::read_axip_spool_record($directory, $name);
                 $processed = is_array($record) ? strtotime((string) ($record['processed_at'] ?? '')) : false;
-                $remove = is_array($record) && (string) ($record['processing_result'] ?? '') === 'handled'
+                $remove = is_array($record) && !self::axip_record_is_session_protected($record, $id, $session_protection)
+                    && (string) ($record['processing_result'] ?? '') === 'handled'
                     && $processed !== false && $now - $processed >= 7 * DAY_IN_SECONDS;
-            } elseif (preg_match('/^([0-9]{14}-[a-f0-9]{16})\.json$/D', $name, $matches)) {
-                $record = self::read_axip_spool_record($directory, $name);
-                $received = is_array($record) ? strtotime((string) ($record['received_at'] ?? '')) : false;
-                if (!is_array($record)) {
-                    continue;
-                }
-                $id = $matches[1];
-                if (self::axip_record_is_safe_old_frame($record, true)
-                    || ($received !== false && $now - $received >= DAY_IN_SECONDS
-                        && is_array($session_protection)
-                        && !self::axip_record_is_session_protected($record, $id, $session_protection)
-                        && self::axip_record_is_safe_old_frame($record))) {
-                    $remove = true;
-                }
             }
             // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Count only successful unlinks of validated local spool records.
             if ($remove && @unlink($path)) {
@@ -944,50 +985,6 @@ final class CM_FIDO_Packet_Bulletins
     {
         $peer = strtoupper(trim((string) ($record['peer_callsign'] ?? '')));
         return isset($protection['queue_ids'][$id]) || ($peer !== '' && isset($protection['active_peers'][$peer]));
-    }
-
-    /** Only stale frames known to be non-mail beacons or handled link controls are removed. */
-    private static function axip_record_is_safe_old_frame(array $record, bool $control_only = false): bool
-    {
-        $frame = base64_decode((string) ($record['frame_base64'] ?? ''), true);
-        $decoded = is_string($frame) ? self::decode_ax25_frame($frame) : null;
-        if (!is_array($decoded)) {
-            return false;
-        }
-        $packet = get_option('cm_fido_packet_mail_config', []);
-        $local_call = is_array($packet) ? strtoupper(trim((string) ($packet['nodecall'] ?? ''))) : '';
-        $destination = strtoupper(trim((string) ($record['destination'] ?? '')));
-        $control = (int) $decoded['control'];
-        $address_count = count($decoded['addresses']);
-        $pid = $decoded['pid'];
-        if (CM_FIDO_AXIP_Spool_Control::is_disposable($frame, $control, $address_count, $destination, $local_call)) {
-            return true;
-        }
-        if ($control_only) {
-            return false;
-        }
-        if ($destination === 'ID' && ($control & 0x03) === 0x03) {
-            return true;
-        }
-        if ($local_call === '' || $destination !== $local_call) {
-            return false;
-        }
-        if (($control & 0x03) === 0x03 && $pid === 0xF0) {
-            return true;
-        }
-        if (($control & 0x01) === 0 && $pid === 0xF0) {
-            $text = preg_replace('/[[:cntrl:]]+/', ' ', (string) $decoded['payload']) ?? '';
-            return stripos($text, 'Welcome to ') === 0
-                && stripos($text, 'Network Node') !== false
-                && stripos($text, 'Commands:') !== false;
-        }
-        if ($address_count !== 2) {
-            return false;
-        }
-        if (($control & 0x03) === 0x01) {
-            return in_array($control & 0x0F, [0x01, 0x05, 0x09], true);
-        }
-        return ($control & 0x03) === 0x03 && in_array($control & 0xEF, [0x2F, 0x63, 0x43, 0x0F, 0x87], true);
     }
 
     /** Read a bounded JSON record with a strict spool filename; never follow symlinks. */
@@ -1075,15 +1072,15 @@ final class CM_FIDO_Packet_Bulletins
         ];
     }
 
-    private static function render_decoded_axip_record(string $directory, string $record_id): void
+    private static function render_decoded_axip_record(string $directory, string $record_id, array $view): void
     {
         echo '<h3>' . esc_html__('Decoded AX/IP packet', 'anything-goes-bbs') . '</h3>';
         if (!preg_match('/^[0-9]{14}-[a-f0-9]{16}$/D', $record_id)) {
             echo '<div class="notice notice-error inline"><p>' . esc_html__('That AX/IP spool record identifier is invalid.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
-        $record = self::read_axip_spool_record($directory, $record_id . '.json');
-        if ($record === null) {
+        $record = isset($view['axip_debug']) ? null : self::read_axip_spool_record($directory, $record_id . '.json');
+        if ($record === null && empty($view['archived'])) {
             $record = self::read_axip_spool_record($directory, $record_id . '.processed.json');
         }
         if ($record === null) {
@@ -1092,11 +1089,7 @@ final class CM_FIDO_Packet_Bulletins
         }
         $frame = base64_decode((string) $record['frame_base64'], true);
         $decoded = is_string($frame) ? self::decode_ax25_frame($frame) : null;
-        $back_url = add_query_arg([
-            'page' => 'cm-fido-packet-quarantine',
-            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query parameter only selects a read-only view.
-            'cm_fido_axip_page' => max(1, absint($_GET['cm_fido_axip_page'] ?? 1)),
-        ], admin_url('admin.php'));
+        $back_url = self::spool_url($view + ['cm_fido_axip_page' => max(1, absint($_GET['cm_fido_axip_page'] ?? 1))]);
         echo '<p><a class="button" href="' . esc_url($back_url) . '">← ' . esc_html__('Back to AX/IP inbound spool', 'anything-goes-bbs') . '</a></p>';
         echo '<dl class="cm-fido-axip-record-summary">';
         foreach ([

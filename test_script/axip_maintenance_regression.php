@@ -14,9 +14,11 @@ $peer=fbb_test_peer(15);
 $bid='T'.strtoupper(bin2hex(random_bytes(5)));
 $old=get_option('cm_fido_packet_mail_config',null);
 $local='K0ABC-7';
-$write=static function(int $n,string $data,int $sequence=0) use ($root,$peer,$local) {
+// Restoration history is keyed by frame ID, even across different peers.
+$run=bin2hex(random_bytes(6));
+$write=static function(int $n,string $data,int $sequence=0) use ($root,$peer,$local,$run) {
     $time=1700000000+$n;
-    $id=gmdate('YmdHis',$time).'-'.sprintf('%016x',$n);
+    $id=gmdate('YmdHis',$time).'-'.$run.sprintf('%04x',$n);
     $raw=cm_fido_ax25_encode_address($local,false,true).cm_fido_ax25_encode_address($peer,true)
         .($sequence<0 ? "\x3f" : chr($sequence<<1)."\xf0".$data);
     $record=cm_fido_ax25_inspect_frame($raw);

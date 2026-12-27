@@ -17,7 +17,8 @@ final class CM_FIDO_FBB_Recovery_Admin
         add_action('admin_post_cm_fido_axip_summary', [self::class, 'download']);
         add_action('wp_ajax_' . CM_FIDO_AXIP_Bulk::ACTION, [CM_FIDO_AXIP_Bulk::class, 'request']);
         add_action('admin_post_cm_fido_spool_move',[self::class,'moveFrame']);
-        add_action('admin_menu', [self::class, 'menu']);
+        // Register after the Anything Goes BBS parent menu.
+        add_action('admin_menu', [self::class, 'menu'], 20);
         add_action('admin_post_cm_fido_fbb_recovery_resolve', [self::class, 'resolve']);
         add_action('admin_post_cm_fido_fbb_bid_resolve', [self::class, 'resolveBid']);
     }
@@ -54,7 +55,7 @@ final class CM_FIDO_FBB_Recovery_Admin
         require_once dirname(__DIR__) . '/worker/class-cm-fido-packet-terminal-data.php';
         $ok = CM_FIDO_Packet_Sysop::dashboardAction(sanitize_key($_POST['operation'] ?? ''),
             strtoupper(sanitize_text_field(wp_unslash($_POST['peer'] ?? ''))),get_current_user_id());
-        wp_safe_redirect(add_query_arg(['page'=>'cm-fido-fbb-recovery','queued'=>(int)$ok],admin_url('tools.php')));
+        wp_safe_redirect(add_query_arg(['page'=>'cm-fido-fbb-recovery','queued'=>(int)$ok],admin_url('admin.php')));
         exit;
     }
 
@@ -80,8 +81,29 @@ final class CM_FIDO_FBB_Recovery_Admin
 
     public static function menu(): void
     {
-        add_submenu_page('tools.php','AX/IP spool','AX/IP spool','manage_options','cm-fido-axip-spool',[self::class,'spool']);
-        add_submenu_page('tools.php', __('FBB Recovery', 'anything-goes-bbs'), __('FBB Recovery', 'anything-goes-bbs'),
+        global $pagenow;
+        // Redirect former Tools bookmarks before WordPress checks the old page hook.
+        if ($pagenow === 'tools.php' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
+            && ($_GET['page'] ?? '') === 'cm-fido-fbb-recovery' && current_user_can('manage_options')) {
+            $args = ['page' => 'cm-fido-fbb-recovery'];
+            foreach (['peer', 'bid', 'pending', 'paged', 'queued', 'resolved'] as $key) {
+                if (isset($_GET[$key]) && is_string($_GET[$key])) {
+                    $args[$key] = rawurlencode(sanitize_text_field(wp_unslash($_GET[$key])));
+                }
+            }
+            wp_safe_redirect(add_query_arg($args, admin_url('admin.php')));
+            exit;
+        }
+
+        if ($pagenow === 'tools.php' && ($_SERVER['REQUEST_METHOD'] ?? '') === 'GET'
+            && ($_GET['page'] ?? '') === 'cm-fido-axip-spool' && current_user_can('manage_options')) {
+            wp_safe_redirect(CM_FIDO_Packet_Bulletins::spool_url([
+                'archived' => (int) !empty($_GET['archived']),
+                'cm_fido_axip_page' => max(1, absint($_GET['paged'] ?? 1)),
+            ]));
+            exit;
+        }
+        add_submenu_page(CM_FIDO_Settings::PAGE_SLUG, __('FBB Recovery', 'anything-goes-bbs'), __('FBB Recovery', 'anything-goes-bbs'),
             'manage_options', 'cm-fido-fbb-recovery', [self::class, 'render']);
     }
 
@@ -95,59 +117,11 @@ final class CM_FIDO_FBB_Recovery_Admin
         try {
             $ok=CM_FIDO_AXIP_Inventory::move(CM_FIDO_AXIP_Inventory::ROOT,$id,$digest,$restore,get_current_user_id());
         } catch (Throwable $error) { $ok=false; }
-        wp_safe_redirect(add_query_arg(['page'=>'cm-fido-axip-spool','archived'=>(int)$restore,'moved'=>(int)$ok],admin_url('tools.php')));
+        wp_safe_redirect(CM_FIDO_Packet_Bulletins::spool_url([
+            'archived' => (int) $restore, 'moved' => (int) $ok,
+            'cm_fido_axip_page' => max(1, absint($_POST['cm_fido_axip_page'] ?? 1)),
+        ]));
         exit;
-    }
-
-    public static function spool(): void
-    {
-        if (!current_user_can('manage_options')) wp_die(esc_html__('Administrator access required.', 'anything-goes-bbs'));
-        $archive=!empty($_GET['archived']);
-        $page=max(1,min(100000,absint($_GET['paged'] ?? 1)));
-        $url=admin_url('tools.php?page=cm-fido-axip-spool');
-        echo '<div class="wrap"><h1>AX/IP spool</h1>';
-        if (isset($_GET['moved'])) echo !empty($_GET['moved']) ? '<p>Frame moved.</p>' : '<p>Move refused. Check worker, recovery holds, file changes and permissions.</p>';
-        CM_FIDO_AXIP_Maintenance_Admin::controls();
-        echo '<h2>Offline manual controls</h2><p>Stop the AX/IP worker before moving frames. Archive preserves the file. Restore returns it for review without replaying it.</p>';
-        echo '<p><a href="'.esc_url($url).'">Pending</a> | <a href="'.esc_url($url.'&archived=1').'">Archive</a></p>';
-        try {
-            $inventory=new CM_FIDO_AXIP_Inventory(CM_FIDO_AXIP_Inventory::ROOT);
-            $rows=iterator_to_array($inventory->rows($archive,($page-1)*50,51));
-        } catch (Throwable $error) {
-            echo '<p>Spool unavailable.</p></div>';
-            return;
-        }
-        CM_FIDO_AXIP_Bulk::controls($archive);
-        echo '<table class="widefat striped"><thead><tr><th class="column-cb"><input type="checkbox" data-spool-all aria-label="Check eligible files on this page"></th>';
-        foreach (['Frame','MAP','From / To','Age','Classification','Recovery','Stored / proposed','Action'] as $label) echo '<th>'.esc_html($label).'</th>';
-        echo '</tr></thead><tbody>';
-        foreach (array_slice($rows,0,50) as $row) {
-            $id=$row['id'];
-            echo '<tr><th class="column-cb">';
-            if (CM_FIDO_AXIP_Bulk::eligible($row, $archive)) {
-                echo '<input type="checkbox" data-spool-frame value="'.esc_attr($id).'" aria-label="Select '.esc_attr($id).'">';
-            }
-            echo '</th>';
-            foreach ([$id,$row['peer'] ?? '',($row['source'] ?? '').' / '.($row['destination'] ?? ''),
-                isset($row['age']) ? human_time_diff(time()-$row['age'],time()) : '',$row['kind'] ?? '',
-                $row['status'],($row['stored'] ?? 0).' / '.($row['proposals'] ?? 0)] as $value) echo '<td>'.esc_html($value).'</td>';
-            echo '<td>';
-            if ($row['block']==='') {
-                echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">';
-                foreach (['action'=>'cm_fido_spool_move','frame'=>$id,'digest'=>$row['digest'],'operation'=>$archive?'restore':'archive'] as $name=>$value) {
-                    echo '<input type="hidden" name="'.esc_attr($name).'" value="'.esc_attr($value).'">';
-                }
-                wp_nonce_field('cm_fido_spool_'.$id.$row['digest'].(int)$archive,'_wpnonce',false);
-                echo '<button class="button">'.($archive?'Restore':'Archive').'</button></form>';
-            }
-            echo '</td></tr>';
-        }
-        echo '</tbody></table>';
-        foreach (['Previous'=>$page-1,'Next'=>$page+1] as $label=>$number) {
-            if ($number<1 || ($number>$page && count($rows)<=50)) continue;
-            echo ' <a href="'.esc_url(add_query_arg(['paged'=>$number,'archived'=>(int)$archive],$url)).'">'.esc_html($label).'</a>';
-        }
-        echo '</div>';
     }
 
     public static function resolve(): void
@@ -164,7 +138,7 @@ final class CM_FIDO_FBB_Recovery_Admin
         } catch (Throwable $error) {
             $ok = false;
         }
-        $target = add_query_arg(['page'=>'cm-fido-fbb-recovery','resolved'=>$ok ? '1' : '0'], admin_url('tools.php'));
+        $target = add_query_arg(['page'=>'cm-fido-fbb-recovery','resolved'=>$ok ? '1' : '0'], admin_url('admin.php'));
         wp_safe_redirect($target);
         exit;
     }
@@ -179,7 +153,7 @@ final class CM_FIDO_FBB_Recovery_Admin
         $note = sanitize_textarea_field((string) ($_POST['resolution_note'] ?? ''));
         try { $ok = CM_FIDO_FBB_Recovery_DB::resolveReceivingBid($peer, $bid, $decision, $note, get_current_user_id()); }
         catch (Throwable $error) { $ok = false; }
-        $target = add_query_arg(['page'=>'cm-fido-fbb-recovery','resolved'=>$ok ? '1' : '0'], admin_url('tools.php'));
+        $target = add_query_arg(['page'=>'cm-fido-fbb-recovery','resolved'=>$ok ? '1' : '0'], admin_url('admin.php'));
         wp_safe_redirect($target);
         exit;
     }

@@ -51,7 +51,7 @@ final class CM_FIDO_AXIP_Bulk
             <p>
                 <button type="button" class="button button-primary" data-apply hidden></button>
                 <button type="button" class="button" data-stop hidden>Stop after current batch</button>
-                <a href="<?php echo esc_url(admin_url('tools.php?page=cm-fido-axip-spool&archived=' . (int)$archive)); ?>" hidden data-refresh>Refresh list</a>
+                <a href="<?php echo esc_url(CM_FIDO_Packet_Bulletins::spool_url(['archived' => (int) $archive])); ?>" hidden data-refresh>Refresh list</a>
             </p>
         </form>
         <?php
