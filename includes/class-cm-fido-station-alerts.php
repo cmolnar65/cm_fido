@@ -141,6 +141,7 @@ final class CM_FIDO_Station_Alerts
         if (!is_email($email)) return;
         global $wpdb;
         $lock = 'cm_fido_alert_'.md5($wpdb->options);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Acquire the connection-owned advisory lock before reading or changing shared state.
         if ((string)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!=='1') return;
         try {
             wp_cache_delete(self::LAST,'options');
@@ -151,6 +152,7 @@ final class CM_FIDO_Station_Alerts
             wp_mail($email,'Anything Goes BBS operational alerts',implode("\n",$alerts)
                 ."\n\nReview the BBS Dashboard and Worker Status before taking action.");
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the advisory lock on the same connection that acquired it.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
         }
     }
@@ -159,7 +161,7 @@ final class CM_FIDO_Station_Alerts
     {
         if (!current_user_can('manage_options')) wp_die('Access denied.', '', ['response'=>403]);
         check_admin_referer(self::ACTION);
-        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- Verified above.
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Nonce verified above and validate() allowlists keys and bounds the alert settings.
         $input = is_array($_POST['alerts'] ?? null) ? wp_unslash($_POST['alerts']) : [];
         update_option(self::OPTION, self::validate($input), false);
         self::schedule();

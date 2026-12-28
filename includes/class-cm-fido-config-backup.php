@@ -171,6 +171,7 @@ final class CM_FIDO_Config_Backup
             if (!isset($sections[$group]) || ($sections[$group]===[] && $group!=='netmail_routes')) continue;
             [$option,$branch,$rule] = $registry[$group];
             if (!array_key_exists($option,$raw)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the serialized row for the guarded comparison during restore.
                 $raw[$option] = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',$wpdb->options,$option));
                 if ($wpdb->last_error!=='') throw new RuntimeException('Cannot read current settings for restore.');
                 $previous[$option] = (array)maybe_unserialize($raw[$option]);
@@ -191,7 +192,9 @@ final class CM_FIDO_Config_Backup
         }
         // The settings screens use form-specific sanitizers. These already validated merges
         // must keep unrelated keys and commit as a unit, including when a normal save races.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Inspect the current storage engine before attempting a transactional restore.
         $engine = $wpdb->get_row($wpdb->prepare('SHOW TABLE STATUS WHERE Name=%s',$wpdb->options),ARRAY_A);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Begin the database transaction on this connection.
         if (strcasecmp((string)($engine['Engine'] ?? ''),'InnoDB')!==0 || $wpdb->query('START TRANSACTION')===false) {
             throw new RuntimeException('Restore requires a transactional WordPress options table.');
         }
@@ -200,14 +203,18 @@ final class CM_FIDO_Config_Backup
                 if ($data===$previous[$option]) continue;
                 $encoded = maybe_serialize($data);
                 $result = $raw[$option]===null
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Insert only when this validated settings option had no row.
                     ? $wpdb->query($wpdb->prepare("INSERT IGNORE INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')",$wpdb->options,$option,$encoded))
                     : $wpdb->query($wpdb->prepare('UPDATE %i SET option_value=%s WHERE option_name=%s AND BINARY option_value=BINARY %s',
                         $wpdb->options,$encoded,$option,$raw[$option]));
                 if ($result!==1) throw new RuntimeException('Settings changed during restore or the database rejected the update. Preview again.');
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Commit the settings restore as a single operation.
             if ($wpdb->query('COMMIT')===false) throw new RuntimeException('Unable to commit the configuration restore.');
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Roll back the entire restore if any selected option cannot be written.
             $wpdb->query('ROLLBACK');
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The exception carries plain text; the restore handler HTML-escapes it.
             throw new RuntimeException($error->getMessage(),0,$error);
         }
         foreach (array_keys($options) as $option) wp_cache_delete($option,'options');
@@ -298,6 +305,7 @@ final class CM_FIDO_Config_Backup
         }
         $before = array_column(self::configurationFindings($previous),'code');
         foreach (self::configurationFindings($options) as $issue) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- This plain-text error is escaped by the web handler at output.
             if (!in_array($issue['code'],$before,true)) throw new RuntimeException($issue['message']);
         }
     }
@@ -306,6 +314,7 @@ final class CM_FIDO_Config_Backup
     {
         if (get_option('cm_fido_winlink_schema')!=='3') return false;
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check current Winlink credential presence before allowing endpoint changes.
         $found = $wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE secret<>'' LIMIT 1",$wpdb->prefix.'cm_fido_winlink_accounts'));
         return $found!==null || $wpdb->last_error!=='';
     }
@@ -335,6 +344,7 @@ final class CM_FIDO_Config_Backup
         nocache_headers();
         header('Content-Type: application/json; charset=utf-8');
         header('Content-Disposition: attachment; filename="anything-goes-bbs-settings-'.gmdate('Ymd-His').'.json"');
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Authorized JSON attachment encoded by wp_json_encode.
         echo $json."\n";
         exit;
     }
@@ -343,6 +353,7 @@ final class CM_FIDO_Config_Backup
     {
         if (!current_user_can('manage_options')) wp_die('Access denied.', '', ['response'=>403]);
         check_admin_referer(self::PREVIEW);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- PHP upload metadata is checked below against the actual uploaded file.
         $file = $_FILES['backup'] ?? [];
         if (!is_array($file) || ($file['error'] ?? UPLOAD_ERR_NO_FILE)!==UPLOAD_ERR_OK
             || (int)($file['size'] ?? 0)>self::MAX_BYTES || !is_uploaded_file($file['tmp_name'] ?? '')) {
@@ -385,7 +396,8 @@ final class CM_FIDO_Config_Backup
         if (!is_array($preview) || ($preview['administrator'] ?? 0)!==get_current_user_id() || !hash_equals((string)$preview['before'],self::fingerprint())) {
             wp_die('Restore preview expired or current settings changed. Upload the backup again.', '', ['response'=>409]);
         }
-        $requested=is_array($_POST['restore_sections'] ?? null) ? array_keys($_POST['restore_sections']) : [];
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only keys in the validated, administrator-owned preview are accepted below.
+        $requested=is_array($_POST['restore_sections'] ?? null) ? array_keys(wp_unslash($_POST['restore_sections'])) : [];
         $selected=array_values(array_intersect(array_keys($preview['sections']),$requested));
         if (!$selected) wp_die('Select at least one section to restore.');
         $changed=[];
@@ -404,12 +416,13 @@ final class CM_FIDO_Config_Backup
     public static function render(): void
     {
         echo '<h2 id="bbs-config-backup">Configuration backup and selective restore</h2><p>Export station, port, routing and service settings. Keep the JSON private because it contains endpoints and routes. Credentials, access grants, local files and free-form forwarding commands stay on this station. Download a current copy before applying selected sections.</p>';
-        echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="'.self::EXPORT.'">';
+        echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="'.esc_attr(self::EXPORT).'">';
         wp_nonce_field(self::EXPORT);
         echo '<button class="button" type="submit">Download configuration backup</button></form>';
-        echo '<form method="post" enctype="multipart/form-data" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="'.self::PREVIEW.'">';
+        echo '<form method="post" enctype="multipart/form-data" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="'.esc_attr(self::PREVIEW).'">';
         wp_nonce_field(self::PREVIEW);
         echo '<p><label>Backup JSON <input type="file" name="backup" accept=".json,application/json" required></label> <button class="button" type="submit">Preview backup</button></p></form>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This flag only shows a status message on the already-authorized page.
         if (!empty($_GET['restore_done'])) echo '<p role="status">Selected settings were applied. Review configuration consistency and worker status.</p>';
         $audit = array_slice((array)get_option(self::AUDIT,[]),-5);
         if ($audit) {
@@ -425,7 +438,7 @@ final class CM_FIDO_Config_Backup
         $preview=preg_match('/^[a-f0-9]{32}$/D',$token) ? get_transient('cm_fido_restore_'.$token) : false;
         if ($token==='' || !is_array($preview) || ($preview['administrator'] ?? 0)!==get_current_user_id()) return;
         echo '<h3>Backup comparison</h3><p>Source UTC: '.esc_html($preview['created_utc']).'. Select only the sections to apply. A changed current setting requires a new preview.</p>';
-        echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="'.self::APPLY.'"><input type="hidden" name="restore_token" value="'.esc_attr($token).'">';
+        echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'"><input type="hidden" name="action" value="'.esc_attr(self::APPLY).'"><input type="hidden" name="restore_token" value="'.esc_attr($token).'">';
         wp_nonce_field(self::APPLY);
         echo '<table class="widefat striped"><thead><tr><th>Restore</th><th>Section</th><th>Current values</th><th>Backup values</th></tr></thead><tbody>';
         $current=self::sections();

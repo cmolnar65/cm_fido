@@ -37,7 +37,7 @@ final class CM_FIDO_DB_Diagnostics
         }
         if (empty(self::$policy['enabled'])) return 0;
         $stride=max(1,(int)self::$policy['sample_every']);
-        self::$seen ??= mt_rand(0,$stride-1);
+        self::$seen ??= wp_rand(0,$stride-1);
         return (++self::$seen % $stride)===0 ? hrtime(true) : 0;
     }
 
@@ -57,6 +57,7 @@ final class CM_FIDO_DB_Diagnostics
         global $wpdb;
         $previousError=$wpdb->last_error;
         $lock='cm_fido_dbtiming_'.md5($wpdb->options);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Acquire the connection-owned advisory lock before reading or changing shared state.
         if ((string)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!=='1') {
             $wpdb->last_error=$previousError;
             return;
@@ -71,6 +72,7 @@ final class CM_FIDO_DB_Diagnostics
             update_option(self::HISTORY,$history,false);
             self::$pending=[];
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the advisory lock on the same connection that acquired it.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
             $wpdb->last_error=$previousError;
         }

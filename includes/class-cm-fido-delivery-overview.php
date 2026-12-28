@@ -71,8 +71,8 @@ final class CM_FIDO_Delivery_Overview
                 $result[$label] = ['groups'=>[], 'states'=>[], 'unavailable'=>true, 'target'=>$target];
                 continue;
             }
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded state projection without message content.
             $started=CM_FIDO_DB_Diagnostics::begin();
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Read live status from prepared column and table identifiers and the fixed predicates in sources().
             $rows = $wpdb->get_results($wpdb->prepare('SELECT %i AS queue_state, COUNT(*) AS total FROM '.self::tableSql($label).' '.($where?'WHERE '.$where.' ':'').'GROUP BY %i',$column,$table,$column));
             CM_FIDO_DB_Diagnostics::finish('delivery-count',$started,$wpdb->last_error!=='');
             if ($wpdb->last_error) {
@@ -147,6 +147,7 @@ final class CM_FIDO_Delivery_Overview
             if (!$failed) continue;
             $predicate = '%i IN ('.implode(',',array_fill(0,count($failed),'%s')).')';
             $sql = 'SELECT COUNT(*) FROM '.self::tableSql($label).' WHERE %i >= %s AND '.$predicate.($where?' AND '.$where:'');
+            // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bind the table, date, state column and one value per generated state marker to count current failures.
             $counts[$label] = (int)$wpdb->get_var($wpdb->prepare($sql,$table,$date,
                 $epoch?(string)$since:gmdate('Y-m-d H:i:s',$since),$column,...$failed));
         }
@@ -173,12 +174,15 @@ final class CM_FIDO_Delivery_Overview
             if ($group!=='') {
                 $states = array_values(array_filter($states,static fn($state)=>self::group((string)$state)===$group));
                 if (!$states) continue;
+                // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Generate exactly one string marker per state and bind all states after the column identifier.
                 $filter = $wpdb->prepare('%i IN ('.implode(',',array_fill(0,count($states),'%s')).')',$column,...$states);
                 $where = $where ? $where.' AND '.$filter : $filter;
             }
             $stamp = $epoch ? 'DATE_ADD(%s, INTERVAL %i SECOND)' : '%i';
             $args = $epoch ? ['1970-01-01 00:00:00',$date] : [$date];
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Build the projection from fixed templates and the already prepared state predicate.
             $queries[] = $wpdb->prepare("SELECT CAST(%i AS CHAR) AS id, %i AS state, %i AS peer, $stamp AS stamp, %s AS transport FROM ".self::tableSql($label)
+                // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- Bind the internal column identifiers, timestamp inputs, transport label and table to the projection above.
                 .($where?' WHERE '.$where:''),$idColumn,$column,$peer,...array_merge($args,[$label,$table]));
         }
         // Indexed and option-backed transports share the same filters and columns.
@@ -190,6 +194,7 @@ final class CM_FIDO_Delivery_Overview
         }
         if (!$queries) return [];
         $started=CM_FIDO_DB_Diagnostics::begin();
+        // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Combine only prepared source queries and bound paging values for current delivery records.
         $rows = (array)$wpdb->get_results(implode(' UNION ALL ',$queries)
             .$wpdb->prepare(' ORDER BY stamp DESC,transport DESC,id DESC,peer DESC LIMIT %d OFFSET %d',$size+1,$offset),ARRAY_A);
         CM_FIDO_DB_Diagnostics::finish('delivery-list',$started,$wpdb->last_error!=='');
@@ -198,6 +203,7 @@ final class CM_FIDO_Delivery_Overview
 
     private static function renderRecords(array $snapshot,string $transport,string $group): void
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only pagination.
         $page = max(1,min(10000,absint($_GET['queue_page'] ?? 1)));
         $rows = self::records($snapshot,$transport,$group,$page);
         echo '<h3>Delivery records</h3>';
@@ -242,7 +248,7 @@ final class CM_FIDO_Delivery_Overview
                 $port = $row['port'];
                 echo '<form method="post" action="'.esc_url(admin_url('admin-post.php')).'">'
                     .'<input type="hidden" name="action" value="cm_fido_js8_tx_queue">'
-                    .'<input type="hidden" name="queue_port" value="'.$port.'">'
+                    .'<input type="hidden" name="queue_port" value="'.esc_attr((string)$port).'">'
                     .'<input type="hidden" name="queue_action" value="CANCEL '.esc_attr($row['id']).'">';
                 wp_nonce_field('cm_fido_js8_tx_queue_'.$port,'_js8_queue_nonce_'.$port);
                 echo '<button class="button">Cancel queued JS8 request</button></form>';
@@ -261,7 +267,8 @@ final class CM_FIDO_Delivery_Overview
     public static function render(): void
     {
         $snapshot = self::snapshot();
-        $retry = $_GET['netmail_retry'] ?? '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only status message for a completed action.
+        $retry = is_string($_GET['netmail_retry'] ?? null) ? sanitize_key(wp_unslash($_GET['netmail_retry'])) : '';
         if ($retry==='queued' || $retry==='unavailable') {
             echo '<p role="status">'.($retry==='queued'?'Netmail queued for another delivery attempt.':'The failed message could not be queued.').'</p>';
         }

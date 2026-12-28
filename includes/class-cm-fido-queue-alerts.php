@@ -38,6 +38,7 @@ final class CM_FIDO_Queue_Alerts
         $incoming=self::binkpStaging((string)($station['receive_directory'] ?? '/var/lib/cm-fido/inbound'));
         if ($incoming!==null) $rows['binkp-inbound']=['label'=>'BinkP inbound staging','target'=>'cm-fido-fidonet-report']+$incoming;
         if (!($deliveries['FBB journal']['unavailable'] ?? true)) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Sample current FBB recovery records and the age of the oldest pending record.
             $recovery=$wpdb->get_row($wpdb->prepare("SELECT COUNT(*) AS pending, MIN(updated_at) AS oldest
                 FROM %i WHERE state IN ('claimed','uncertain','offered','payload','link_ack','remote_ack','corrupt','unclaimed')",
                 $wpdb->prefix.'cm_fido_fbb_recovery'),ARRAY_A);
@@ -99,6 +100,7 @@ final class CM_FIDO_Queue_Alerts
     {
         global $wpdb;
         $lock='cm_fido_queue_sample_'.md5($wpdb->options);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Acquire the connection-owned advisory lock before reading or changing shared state.
         if ((string)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!=='1') return [];
         try {
             wp_cache_delete(self::OPTION,'options');
@@ -111,6 +113,7 @@ final class CM_FIDO_Queue_Alerts
             }
             return self::findings($samples,$settings,$now);
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the advisory lock on the same connection that acquired it.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
         }
     }

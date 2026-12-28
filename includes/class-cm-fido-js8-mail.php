@@ -172,6 +172,7 @@ final class CM_FIDO_JS8_Mail
             $diagnostic['reason']='guest_storage_disabled';
             return 0;
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the live unexpired guest queue before applying the mailbox limit.
         $guestCount = $user === 0 ? $wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM %i WHERE message_type='G' AND recipient_callsign=%s AND js8_guest_until >= %s",
             $table, $recipient, gmdate('Y-m-d H:i:s', $now)

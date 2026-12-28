@@ -130,8 +130,8 @@ final class CM_FIDO_Mailbox
                 $sql = $count
                     ? "SELECT id,$fields FROM %i WHERE $where AND id>%d ORDER BY id LIMIT %d"
                     : "SELECT id,$fields$payload FROM %i WHERE $where ORDER BY 5 $order,id $order LIMIT %d OFFSET %d";
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Owner and delivery state must reflect live queues.
                 $started=CM_FIDO_DB_Diagnostics::begin();
+                // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bind the table and paging values. The projection is fixed and its prepared owner predicate reads current mailbox state.
                 $records = $wpdb->get_results($wpdb->prepare($sql,$table,...($count?[$cursor,256]:[$key?1:64,$offset])),ARRAY_N);
                 CM_FIDO_DB_Diagnostics::finish('mailbox-list',$started,$wpdb->last_error!=='');
                 if ($wpdb->last_error!=='') throw new RuntimeException('Cannot read mailbox storage.');
@@ -433,9 +433,11 @@ final class CM_FIDO_Mailbox
             case 'Local':
                 if (strtoupper($to)!=='SYSOP') throw new RuntimeException('Local mail goes to SYSOP.');
                 $result=CM_FIDO_Terminal_Callers::submitMail($this->caller,$subject,$body);
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Shared terminal and web error text is escaped at the destination as needed.
                 if ($result!=='Local personal mail saved.') throw new RuntimeException($result);
                 break;
         }
+        // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Keep WP_Error text intact for terminal callers; the web editor escapes it.
         if (is_wp_error($result)) throw new RuntimeException($result->get_error_message());
         if (!$result) throw new RuntimeException('Unavailable or invalid destination, port or message. No fallback attempted.');
         CM_FIDO_Mail_Policy::audit($action.'-'.$mode,$user,$key);

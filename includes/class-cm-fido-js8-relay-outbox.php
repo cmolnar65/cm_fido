@@ -498,6 +498,7 @@ final class CM_FIDO_JS8_Relay_Outbox
     {
         global $wpdb;
         if ($user < 1) return [];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the current persisted outbox shared by workers and WordPress.
         $raw=$wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',$wpdb->options,self::OPTION));
         $result=[];
         foreach ((array) json_decode((string)$raw,true,8) as $id=>$row) {

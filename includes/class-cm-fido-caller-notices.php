@@ -25,6 +25,7 @@ final class CM_FIDO_Caller_Notices
     {
         global $wpdb;
         // Reconnects, persistent terminal workers and the browser use the same saved values.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current preferences shared by terminal and web processes.
         $value=$wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',$wpdb->options,self::option($caller)));
         $saved = (array)maybe_unserialize($value);
         $choices=[];
@@ -56,6 +57,7 @@ final class CM_FIDO_Caller_Notices
             global $wpdb;
             $key=self::option($caller);
             $lock='cm_fido_notice_'.md5($wpdb->options.':'.$key);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Acquire the connection-owned advisory lock before reading or changing shared state.
             if ((string)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,2)',$lock))!=='1') {
                 throw new RuntimeException('Notification preferences are busy. Try again.');
             }
@@ -68,6 +70,7 @@ final class CM_FIDO_Caller_Notices
                     throw new RuntimeException('Could not save notifications.');
                 }
             } finally {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the advisory lock on the same connection that acquired it.
                 $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
             }
         }

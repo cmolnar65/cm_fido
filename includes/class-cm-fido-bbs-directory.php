@@ -156,6 +156,7 @@ final class CM_FIDO_BBS_Directory
         // Terminal workers can receive a search before the upgrade has installed the table.
         $previous = $wpdb->suppress_errors(true);
         try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the current published issue shared by browser and terminal callers.
             return $wpdb->get_row($wpdb->prepare(
                 "SELECT * FROM %i WHERE state IN ('seeded','approved') ORDER BY edition DESC,source_id DESC LIMIT 1",
                 self::table()
@@ -272,12 +273,14 @@ final class CM_FIDO_BBS_Directory
     {
         global $wpdb;
         if (!self::enabled() || !self::install()
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Acquire the connection-owned advisory lock before reading or changing shared state.
             || (string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', self::lock())) !== '1') {
             return;
         }
         try {
             self::scanLocked();
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the advisory lock on the same connection that acquired it.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', self::lock()));
         }
     }
@@ -301,6 +304,7 @@ final class CM_FIDO_BBS_Directory
             CM_FIDO_Packet_Bulletins::bulletins_table(), CM_FIDO_Packet_Bulletins::areas_table(), self::table(),
             '%WORLD%BBS%LISTING%'
         );
+        // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The identifiers and pattern are prepared above. The only appended fragment is a literal limit, and each scan must see current bulletins.
         $candidates = $wpdb->get_results($query . ($seed ? '' : ' LIMIT 20'), ARRAY_A);
         if ($wpdb->last_error) {
             return;
@@ -317,6 +321,7 @@ final class CM_FIDO_BBS_Directory
         foreach ($candidates as $issue) {
             $body = null;
             if ($issue['edition'] && self::newer($issue, $active)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the corresponding received bulletin inside the current scan.
                 $body = $wpdb->get_var($wpdb->prepare('SELECT body FROM %i WHERE id=%d',
                     CM_FIDO_Packet_Bulletins::bulletins_table(), $issue['source_id']));
                 if ($wpdb->last_error) {
@@ -345,6 +350,7 @@ final class CM_FIDO_BBS_Directory
         }
         $fingerprint = $snapshot !== '' ? hash('sha256', $snapshot) : null;
         if ($fingerprint !== null && !$seed) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check the current issue fingerprint while holding the directory lock.
             $duplicate = $wpdb->get_var($wpdb->prepare('SELECT source_id FROM %i WHERE edition=%d AND fingerprint=%s',
                 self::table(), $issue['edition'], $fingerprint));
             if ($wpdb->last_error) {
@@ -355,6 +361,7 @@ final class CM_FIDO_BBS_Directory
                 $fingerprint = null;
             }
         }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Store the reviewed issue in the plugin table before releasing the directory lock.
         return $wpdb->insert(self::table(), [
             'source_id' => $issue['source_id'],
             'bid' => $issue['bid'],
@@ -369,6 +376,7 @@ final class CM_FIDO_BBS_Directory
     public static function pending(?array $active): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the pending issues against the current published baseline.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT source_id,edition,bid FROM %i WHERE state='pending'
                 AND (edition>%d OR (edition=%d AND source_id>%d)) ORDER BY edition DESC,source_id DESC",
@@ -379,6 +387,7 @@ final class CM_FIDO_BBS_Directory
     public static function issue(int $source_id): ?array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the current issue record used by the locked review.
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE source_id=%d', self::table(), $source_id), ARRAY_A);
     }
 
@@ -390,6 +399,7 @@ final class CM_FIDO_BBS_Directory
             return 'invalid';
         }
         if (!self::install()
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Acquire the connection-owned advisory lock before reading or changing shared state.
             || (string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 0)', self::lock())) !== '1') {
             return 'retry';
         }
@@ -406,6 +416,7 @@ final class CM_FIDO_BBS_Directory
                 || !self::newer($issue, $active)) {
                 return 'stale';
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Apply a guarded state change to the current pending record.
             $updated = $wpdb->update(self::table(), [
                 'state' => $decision,
                 'decided_at' => current_time('mysql', true),
@@ -413,6 +424,7 @@ final class CM_FIDO_BBS_Directory
             ], ['source_id' => $source_id, 'state' => 'pending']);
             return $updated === 1 ? $decision : 'retry';
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the advisory lock on the same connection that acquired it.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', self::lock()));
         }
     }

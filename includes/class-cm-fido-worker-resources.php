@@ -114,6 +114,7 @@ final class CM_FIDO_Worker_Resources
         $latest=end($history);
         if ($units===null || ($latest && $now-$latest['at']<120)) return $history;
         $lock='cm_fido_resources_'.md5($wpdb->options);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Acquire the connection-owned advisory lock before reading or changing shared state.
         if ((string)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)',$lock))!=='1') return $history;
         try {
             wp_cache_delete(self::HISTORY,'options');
@@ -125,6 +126,7 @@ final class CM_FIDO_Worker_Resources
                 update_option(self::HISTORY,$history,false);
             }
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the advisory lock on the same connection that acquired it.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
         }
         return $history;

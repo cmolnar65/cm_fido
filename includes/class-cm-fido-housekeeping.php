@@ -503,8 +503,8 @@ final class CM_FIDO_Housekeeping
         if ($preview) $columns.=',m.'.$date.' AS age_at';
         $sql = "SELECT {$columns} FROM {$table} m WHERE " . implode(' AND ', $where) . " ORDER BY m.{$date},m.id LIMIT " . self::BATCH;
         if ($preview) {
-            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Execute the retention query assembled from internal table and column names and prepared cutoffs. Use the prepared plugin query against current database state.
             $started=CM_FIDO_DB_Diagnostics::begin();
+            // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the current retention preview from internal table and column names, fixed predicates and prepared cutoffs.
             $rows = $wpdb->get_results($sql, ARRAY_A);
             CM_FIDO_DB_Diagnostics::finish('retention-preview',$started,$wpdb->last_error!=='');
             self::check_read('Could not preview stored message retention.');

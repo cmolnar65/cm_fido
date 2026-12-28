@@ -358,6 +358,7 @@ final class CM_FIDO_Terminal_Callers
     public static function markMailRead(int $caller,int $id): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Mark only this caller’s matching unread delivery as read.
         $wpdb->query($wpdb->prepare('UPDATE %i SET read_at=%s WHERE caller_id=%d AND id=%d AND from_sysop=1 AND read_at IS NULL',
             self::mailTable(),current_time('mysql',true),$caller,$id));
     }

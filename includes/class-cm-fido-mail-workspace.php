@@ -55,6 +55,7 @@ final class CM_FIDO_Mail_Workspace
     {
         global $wpdb;
         // Terminal workers can keep option caches for the life of a connection.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current drafts and their revisions across terminal and browser sessions.
         $stored = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',$wpdb->options,$option));
         if ($wpdb->last_error!=='') throw new RuntimeException('Cannot read saved mail data.');
         $records = maybe_unserialize($stored);
@@ -66,6 +67,7 @@ final class CM_FIDO_Mail_Workspace
         global $wpdb;
         $option = $this->option($collection);
         $lock = 'cm_fido_mail_edit_'.md5($wpdb->options.':'.$option);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Acquire the connection-owned advisory lock before reading or changing shared state.
         if ((string)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,2)',$lock))!=='1') {
             throw new RuntimeException('Saved mail data is busy. Try again.');
         }
@@ -77,6 +79,7 @@ final class CM_FIDO_Mail_Workspace
             }
             return $result;
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the advisory lock on the same connection that acquired it.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
         }
     }
@@ -85,6 +88,7 @@ final class CM_FIDO_Mail_Workspace
     {
         global $wpdb;
         // All writers for this owner and collection take the same lock.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the option on the locked connection, then invalidate the option caches.
         $saved = $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')
              ON DUPLICATE KEY UPDATE option_value=VALUES(option_value)",
