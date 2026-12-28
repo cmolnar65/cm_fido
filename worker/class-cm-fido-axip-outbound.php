@@ -235,6 +235,43 @@ final class CM_FIDO_AXIP_Outbound
         return $completed;
     }
 
+    /** Opt-in startup policy after durable remote receipts have been recovered. */
+    public static function recoverInterrupted(array $mapPeers, array $legacyRoutes, callable $log): int
+    {
+        global $wpdb;
+        $maps = array_fill_keys($mapPeers, true);
+        $after = '';
+        $released = 0;
+        if ($maps === []) return 0;
+        do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Scan live interrupted attempts after startup receipt reconciliation.
+            $rows = $wpdb->get_results($wpdb->prepare(
+                "SELECT * FROM %i WHERE record_type='outbound' AND state IN ('offered','payload','queued','link_ack')
+                 AND resolution='' AND resolved_by IS NULL AND record_id>%s ORDER BY record_id LIMIT 256",
+                CM_FIDO_FBB_Recovery_DB::table(), $after), ARRAY_A);
+            if ($wpdb->last_error !== '' || !is_array($rows)) throw new RuntimeException('Interrupted outbound inventory unavailable.');
+            foreach ($rows as $row) {
+                $after = $row['record_id'];
+                $target = self::target($row);
+                $peer = $row['peer'];
+                if (!$target || array_key_exists('receipt', $target) || !isset($maps[$peer]) || !preg_match('/^[a-f0-9]{64}$/D', $after)
+                    || (array_key_exists('transport', $target) ? $target['transport'] !== 'ax25' : ($legacyRoutes[$target['partner']] ?? '') !== $peer)
+                    || !CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer)) continue;
+                $attempt = new self($after, $target, (int) $row['version']);
+                try {
+                    if ($attempt->lock() && $attempt->finish('ready_route', 'startup_retry', 'Retry interrupted outbound BIDs on restart is enabled.')) {
+                        ++$released;
+                        $log(['event'=>'packet_fbb_outbound_retry_released','peer'=>$peer,'bid'=>$target['bid'],'previous_state'=>$row['state']]);
+                    }
+                } finally {
+                    $attempt->release();
+                    CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+                }
+            }
+        } while (count($rows) === 256);
+        return $released;
+    }
+
     private static function target(array $row): ?array
     {
         $t = json_decode($row['payload'],true);

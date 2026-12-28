@@ -123,6 +123,7 @@ final class CM_FIDO_Packet_Mail_Settings
                 'enable_inp3' => 0,
                 'netrom_transit' => 0,
                 'allow_terminal_restart' => 0,
+                'retry_outbound_on_restart' => 0,
                 'prefer_inp3_routes' => 0,
                 'broadcasts' => ['', '', ''],
                 'maps' => [[
@@ -1107,6 +1108,7 @@ final class CM_FIDO_Packet_Mail_Settings
         $port['allow_inp3'] = self::checkbox_value($port_input['allow_inp3'] ?? null);
         $port['enable_inp3'] = self::checkbox_value($port_input['enable_inp3'] ?? null);
         $port['allow_terminal_restart'] = self::checkbox_value($port_input['allow_terminal_restart'] ?? null);
+        $port['retry_outbound_on_restart'] = self::checkbox_value($port_input['retry_outbound_on_restart'] ?? null);
         $port['netrom_transit'] = self::checkbox_value($port_input['netrom_transit'] ?? null);
         $port['prefer_inp3_routes'] = self::checkbox_value($port_input['prefer_inp3_routes'] ?? null);
         $port['auto_connect'] = self::checkbox_value($port_input['auto_connect'] ?? null);
@@ -1477,6 +1479,7 @@ final class CM_FIDO_Packet_Mail_Settings
                     </tbody></table></details>
                     <table class="form-table" role="presentation"><tbody>
                         <?php self::render_checkbox_row('Allow terminal AX/IP restart', 'allow_terminal_restart', $port['allow_terminal_restart'], __('Allow an authorized sysop to use RESTART AXIP. Requires the systemd self-restart settings. Defaults off.', 'anything-goes-bbs'), 'port1'); ?>
+                        <?php self::render_checkbox_row('Retry interrupted outbound BIDs on restart', 'retry_outbound_on_restart', $port['retry_outbound_on_restart'], __('On AX/IP startup, return interrupted outbound attempts without a recorded remote outcome to forwarding. The next poll offers the original BID. Leave disabled if a partner cannot reject a repeated BID reliably.', 'anything-goes-bbs'), 'port1'); ?>
                         <?php self::render_checkbox_row('Automatic link initiation', 'auto_connect', $port['auto_connect'], __('Initiate an AX.25 link to enabled UDP, Raw IP, and ready TCP MAP peers and reconnect after a link closes.', 'anything-goes-bbs'), 'port1'); ?>
                     </tbody></table>
                     <details><summary>Advanced NET/ROM pacing and retries</summary><table class="form-table" role="presentation"><tbody>

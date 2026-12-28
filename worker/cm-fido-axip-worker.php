@@ -437,6 +437,7 @@ function cm_fido_axip_load_config(): array
         'nodealias' => trim((string) ($config['nodealias'] ?? '')),
         'port_quality' => $quality === false ? 0 : (int) $quality,
         'auto_connect' => !array_key_exists('auto_connect', $port) || !empty($port['auto_connect']),
+        'retry_outbound_on_restart' => !empty($port['retry_outbound_on_restart']),
         'frack_ms' => $frack_ms === false ? 5000 : (int) $frack_ms,
         'retries' => $retries === false ? 5 : (int) $retries,
         'reconnect_delay' => $reconnect_delay === false ? 300 : (int) $reconnect_delay,
@@ -942,6 +943,12 @@ function cm_fido_axip_run(array $options): int
         $released = CM_FIDO_AXIP_Outbound::recoverOffers($legacyRoutes);
         foreach ($released as $event) cm_fido_axip_log($event, $log_path, $options['syslog']);
         $recovery['offers_released'] = count($released);
+        if (!empty($config['retry_outbound_on_restart'])) {
+            $recovery['outbound_retries_released'] = CM_FIDO_AXIP_Outbound::recoverInterrupted(array_keys($config['peers']), $legacyRoutes,
+                static function (array $event) use ($log_path, $options): void {
+                    cm_fido_axip_log($event, $log_path, $options['syslog']);
+                });
+        }
         $recovery['unclaimed'] = 0;
         $claims = CM_FIDO_FBB_Recovery_DB::frameInventory(false);
         $recovery['archived'] = 0;

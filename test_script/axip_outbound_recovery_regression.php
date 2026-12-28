@@ -28,6 +28,7 @@ if (($argv[1] ?? '') === '--attempt') {
     exit;
 }
 $peer = fbb_test_peer(15);
+$restartPeer = fbb_test_peer(7);
 $out = CM_FIDO_Packet_Bulletins::outgoing_table();
 $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
 $ids = [];
@@ -166,10 +167,63 @@ try {
         outbound_check(!CM_FIDO_AXIP_Outbound::recoverOffers(),"no automatic release at $boundary");
         outbound_check($decide(),"operator unlocks interrupted $boundary after owner exit");
     }
+
+    $restartRows = [];
+    foreach (['offered'=>'P','payload'=>'P','queued'=>'B','link_ack'=>'B','kiss'=>'P','remote_ack'=>'P'] as $boundary=>$type) {
+        $bid = strtoupper(bin2hex(random_bytes(6)));
+        $row = ['bid_key'=>$bid,'message_type'=>$type,'from_user_id'=>0,'route_lines'=>'','raw_headers'=>'',
+            'raw_message'=>'startup fixture','route_peer'=>$restartPeer,'route_target'=>'TEST','state'=>'ready_route',
+            'last_error'=>'','created_at'=>$now,'updated_at'=>$now];
+        outbound_check($wpdb->insert($out, $row) === 1, "create $boundary outbound restart fixture");
+        $ids[] = $row['id'] = (int) $wpdb->insert_id;
+        if ($type === 'B') {
+            $row['delivery_peer'] = $restartPeer;
+            outbound_check($wpdb->insert($deliveries, ['outgoing_id'=>$row['id'],'route_peer'=>$restartPeer,
+                'state'=>'ready_route','updated_at'=>$now]) === 1, 'track the bulletin delivery independently');
+        }
+        $attempt = CM_FIDO_AXIP_Outbound::reserve($restartPeer, (object) $row, $boundary === 'kiss' ? 'kiss' : 'ax25');
+        if (!$attempt) throw new RuntimeException('Cannot reserve restart fixture');
+        $stage = 'offered';
+        foreach (['payload','queued','link_ack'] as $next) {
+            if ($stage === $boundary) break;
+            outbound_check($attempt->advance($stage, $next), "commit $next for $boundary restart fixture");
+            $stage = $next;
+        }
+        $attempt->release();
+        if ($boundary === 'remote_ack') {
+            $receipt = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE peer=%s AND frame_id=%s',
+                CM_FIDO_FBB_Recovery_DB::table(), $restartPeer, $bid), ARRAY_A);
+            $payload = json_decode($receipt['payload'], true) + ['receipt'=>'remote_duplicate'];
+            $wpdb->update(CM_FIDO_FBB_Recovery_DB::table(), ['state'=>'remote_ack','payload'=>json_encode($payload)], ['record_id'=>$receipt['record_id']]);
+        }
+        $restartRows[$boundary] = $bid;
+    }
+    $events = [];
+    $logger = static function (array $event) use (&$events): void { $events[$event['previous_state']] = $event['bid']; };
+    outbound_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($restartPeer), 'simulate an occupied restart MAP');
+    try {
+        outbound_check(CM_FIDO_AXIP_Outbound::recoverInterrupted([$restartPeer], [], $logger) === 0,
+            'startup retry respects an active peer owner');
+    } finally {
+        CM_FIDO_FBB_Recovery_DB::releaseOwner($restartPeer);
+    }
+    outbound_check(CM_FIDO_AXIP_Outbound::recoverInterrupted([$restartPeer], [], $logger) === 4
+        && $events == array_intersect_key($restartRows, array_flip(['offered','payload','queued','link_ack']))
+        && CM_FIDO_AXIP_Outbound::recoverInterrupted([$restartPeer], [], $logger) === 0,
+        'startup releases exactly the interrupted AX/IP BIDs once');
+    foreach ($restartRows as $boundary=>$bid) {
+        $actual = CM_FIDO_FBB_Recovery_DB::listRecent(1, 0, $restartPeer, $bid)[0];
+        $expected = match ($boundary) { 'kiss'=>'link_ack', 'remote_ack'=>'remote_ack', default=>'resolved' };
+        outbound_check($actual['state'] === $expected && ($expected !== 'resolved' || $actual['resolution'] === 'startup_retry'),
+            "$boundary keeps the correct durable restart outcome");
+    }
+    outbound_check(CM_FIDO_AXIP_Outbound::recover() >= 1 &&
+        CM_FIDO_FBB_Recovery_DB::listRecent(1, 0, $restartPeer, $restartRows['remote_ack'])[0]['resolution'] === 'remote_duplicate',
+        'recorded remote receipt remains resolved without retry');
 } finally {
     foreach ($ids as $id) {
         $wpdb->delete($deliveries,['outgoing_id'=>$id]);
         $wpdb->delete($out,['id'=>$id]);
     }
-    fbb_test_cleanup($peer);
+    fbb_test_cleanup($peer, $restartPeer);
 }
