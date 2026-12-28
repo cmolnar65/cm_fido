@@ -116,6 +116,32 @@ record instead reconciles the BID ledger to that record. Every decision keeps
 an audit row with the sysop account and note. No frame cleanup or send replay
 happens as a side effect of a sysop resolution.
 
+#### Retire an interrupted receiver from WP-CLI
+
+Use this when the outcome of an old receiver reply is unknown and a fresh
+exchange should be allowed. Run as a WordPress administrator. Supply the exact
+claimed frame ID or a unique 14-digit UTC frame timestamp followed by a hyphen.
+Use the same spool path as the worker if it differs from the default.
+
+```bash
+wp --user=cmolnar cm-fido fbb-retire-receiver N2NOV-7 20261227030527-
+wp --user=cmolnar cm-fido fbb-retire-receiver N2NOV-7 20261227030527- \
+  --apply=PREVIEW_TOKEN --note='Retire the interrupted December 27 receiver and preserve its unknown send outcome.'
+```
+
+Review the peer, session, frames and receiving BIDs before applying the token.
+The peer must be idle. The command checks the original frames and requires the
+intent, claims and any current checkpoint to refer to the same interrupted
+receiver. A changed record or spool file requires a fresh preview. It archives
+the original recovery rows, checkpoint and exact frame bytes in a private
+`rx_retirement` recovery record. The report identifies that archive. The
+original spool files remain protected and the claims prevent their replay.
+
+The operation leaves the outcome unknown and preserves receiving BID
+reservations, stored mail and all outbound attempts. Review any retained
+receiving BIDs separately. A new reverse poll uses a fresh session and can
+complete on the existing schedule.
+
 ### 3l. Live receiver ownership and durable frame handoff — implemented
 
 The existing live AX/IP receiver now uses the database checkpoint and claim

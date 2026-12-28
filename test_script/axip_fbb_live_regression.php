@@ -5,6 +5,7 @@ declare(strict_types=1);
 // No listeners, external peers, scheduled forwarding or remote mailbox writes.
 require __DIR__ . '/fixtures/fbb_test_database.php';
 require_once dirname(__DIR__) . '/worker/cm-fido-axip-worker.php';
+require_once dirname(__DIR__) . '/worker/class-cm-fido-fbb-retire-receiver.php';
 
 function live_check(bool $ok, string $label): void
 {
@@ -87,6 +88,8 @@ $service = new CM_FIDO_AXIP_FBB_Service($wpRoot, 'localhost', $spool, $node,
 $forwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $send, $log,
     [$service, 'beginFbbConversation'], [$service, 'stop']);
 $handled = [];
+$outboxIds = [];
+$receivingBid = '';
 try {
     $id = $stage($direct, "BBS\r");
     cm_fido_axip_dispatch_fbb($forwarder, $service, $direct, "BBS\r", $id, false, $handled);
@@ -228,6 +231,95 @@ try {
         && is_file("$spool/$held.json") && is_file("$spool/$retry.json") && !live_record($jnos, 'claim', $retry),
         'JNOS recovery refusal reports its cause and preserves existing and new frames');
 
+    // Retire that exact failed receiver while keeping unrelated outbound transfers and inbound BID reservations held.
+    $actor = (int) (get_users(['role'=>'administrator', 'number'=>1, 'fields'=>'ID'])[0] ?? 0);
+    $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
+    $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
+    $outbound = [];
+    foreach (['P', 'B'] as $type) {
+        $bid = strtoupper(bin2hex(random_bytes(6)));
+        $utc = gmdate('Y-m-d H:i:s');
+        $message = ['bid_key'=>$bid, 'message_type'=>$type, 'from_user_id'=>0, 'route_lines'=>'', 'raw_headers'=>'',
+            'raw_message'=>'isolated recovery fixture', 'route_peer'=>$jnos, 'route_target'=>'TEST', 'state'=>'ready_route',
+            'last_error'=>'', 'created_at'=>$utc, 'updated_at'=>$utc];
+        live_check($wpdb->insert($outgoing, $message) === 1, "create isolated $type outbox");
+        $outboxIds[] = $message['id'] = (int) $wpdb->insert_id;
+        if ($type === 'B') {
+            live_check($wpdb->insert($deliveries, ['outgoing_id'=>$message['id'], 'route_peer'=>$jnos,
+                'state'=>'ready_route', 'updated_at'=>$utc]) === 1, 'create isolated bulletin delivery');
+            $message['delivery_peer'] = $jnos;
+        }
+        $attempt = CM_FIDO_AXIP_Outbound::reserve($jnos, (object) $message);
+        live_check($attempt && $attempt->advance('offered', 'payload') && $attempt->advance('payload', 'queued'), "hold isolated $type send after queue acceptance");
+        $attempt->release();
+        $outbound[$bid] = live_record($jnos, 'outbound', $bid);
+    }
+    $receivingBid = 'RX' . strtoupper(bin2hex(random_bytes(6)));
+    live_check($wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), ['bid_key'=>$receivingBid, 'message_type'=>'B',
+        'storage_type'=>'incoming', 'state'=>'receiving', 'source_map_peer'=>$jnos, 'source_bbs'=>'TEST',
+        'received_at'=>$utc, 'updated_at'=>$utc]) === 1, 'retain a separate incomplete inbound BID');
+    $journal = CM_FIDO_FBB_Recovery_DB::table();
+    $checkpoint = $wpdb->get_var($wpdb->prepare("SELECT payload FROM %i WHERE peer=%s AND record_type='checkpoint'", $journal, $jnos));
+    $originalFrame = file_get_contents("$spool/$held.json");
+    $receivedBids = CM_FIDO_FBB_Recovery_DB::listReceivingBids(0, 0, $jnos);
+    $retire = static fn(?string $token = null) => CM_FIDO_FBB_Retire_Receiver::run(
+        $jnos, substr($held, 0, 15), $spool, $token, 'Off-air receiver retirement fixture', $actor);
+    $preview = $retire();
+    live_check($preview['action'] === 'preview' && $preview['preserved_frames'] === [$held]
+        && $preview['receiving_bids_retained'] === [$receivingBid] && live_record($jnos, 'claim', $held)['state'] === 'claimed',
+        'retirement preview chooses the exact hold without changing it');
+    $expectRefusal = static function (Closure $command, string $reason): bool {
+        try {
+            $command();
+        } catch (RuntimeException $error) {
+            return str_contains($error->getMessage(), $reason);
+        }
+        return false;
+    };
+    live_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($jnos), 'fixture holds receiver ownership');
+    try {
+        live_check($expectRefusal(static fn() => $retire($preview['preview_token']), 'owns this peer'),
+            'retirement is refused while a receiver owns the peer');
+    } finally {
+        CM_FIDO_FBB_Recovery_DB::releaseOwner($jnos);
+    }
+    file_put_contents("$spool/$held.json", $originalFrame . "\n");
+    live_check($expectRefusal(static fn() => $retire($preview['preview_token']), 'records or spool changed')
+        && !live_record($jnos, 'rx_retirement'), 'stale evidence cannot clear any hold');
+    file_put_contents("$spool/$held.json", $originalFrame);
+    $result = $retire($preview['preview_token']);
+    $oldErrors = $wpdb->suppress_errors(true);
+    try {
+        $reclaimed = CM_FIDO_FBB_Recovery_DB::claim($jnos, str_repeat('a', 32), $held);
+    } finally {
+        $wpdb->suppress_errors($oldErrors);
+    }
+    live_check($result['action'] === 'retired'
+        && live_record($jnos, 'claim', $held)['resolution'] === 'retired_no_replay'
+        && live_record($jnos, 'intent')['resolution'] === 'retired_no_replay'
+        && isset(CM_FIDO_FBB_Recovery_DB::frameInventory(false)[$held])
+        && !$reclaimed,
+        'retired intent and claim persist while the old frame is ineligible for replay or cleanup');
+    $archive = json_decode($wpdb->get_var($wpdb->prepare("SELECT payload FROM %i WHERE record_id=%s", $journal, $result['archive_id'])), true);
+    $archivedCheckpoint = array_values(array_filter($archive['records'], static fn($row) => $row['record_type'] === 'checkpoint'))[0];
+    live_check($archivedCheckpoint['payload'] === $checkpoint && base64_decode($archive['frames'][$held], true) === $originalFrame
+        && file_get_contents("$spool/$held.json") === $originalFrame && is_file("$spool/$retry.json"),
+        'original recovery data and spool bytes are kept intact');
+    $forwarder->tickNetrom($links, $node);
+    $openJnos();
+    $freshPoll = $jnosInput("\x01\x02\x05FF\r");
+    live_wait($service, static fn() => !$service->hasActiveConversation($jnos), 'fresh JNOS reverse poll after retirement');
+    live_check(($forwarder->activePeers()[$jnos]['phase'] ?? '') === 'finished'
+        && (live_record($jnos, 'claim', $freshPoll)['resolution'] ?? '') === 'checkpoint_committed'
+        && json_decode($wpdb->get_var($wpdb->prepare("SELECT payload FROM %i WHERE record_id=%s", $journal, $result['archive_id'])), true) === $archive,
+        'fresh JNOS reverse poll completes and leaves the saved checkpoint unchanged');
+    foreach ($outbound as $bid => $row) {
+        live_check($row === live_record($jnos, 'outbound', $bid) && $row['state'] === 'queued',
+            'receiver retirement and the fresh poll leave the separate outbound BID held');
+    }
+    live_check(CM_FIDO_FBB_Recovery_DB::listReceivingBids(0, 0, $jnos) === $receivedBids,
+        'incomplete inbound BID reservation is preserved');
+
     $open = static function ($destination, $source) use ($spool, $finish, $log, $service): CM_FIDO_AXIP_Inbound_FBB {
         return new CM_FIDO_AXIP_Inbound_FBB($source, $destination, ['allow_binary'=>true,'use_b1'=>true],
             $spool, static fn($frame) => $frame['queue_id'], $finish, $log, $source, 'fixture:', $service);
@@ -304,6 +396,11 @@ try {
     $service->shutdown();
     CM_FIDO_FBB_Recovery_DB::releaseOwner($blocked);
     fbb_test_cleanup(...$peers);
+    foreach ($outboxIds as $id) {
+        $wpdb->delete(CM_FIDO_Packet_Bulletins::bulletin_deliveries_table(), ['outgoing_id'=>$id]);
+        $wpdb->delete(CM_FIDO_Packet_Bulletins::outgoing_table(), ['id'=>$id]);
+    }
+    if ($receivingBid !== '') $wpdb->delete(CM_FIDO_Packet_Bulletins::bids_table(), ['bid_key'=>$receivingBid]);
     foreach (glob($spool . '/*.json') ?: [] as $file) unlink($file);
     foreach (glob($spool . '/.fbb-sessions/*') ?: [] as $file) unlink($file);
     @rmdir($spool . '/.fbb-sessions');

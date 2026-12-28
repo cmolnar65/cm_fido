@@ -226,7 +226,7 @@ final class CM_FIDO_FBB_Recovery_DB
         try {
             $claim = self::get(hash('sha256','claim:'.$id));
             $checkpoint = self::loadCheckpoint($peer,true);
-            if (($claim && $claim['state'] !== 'resolved') || !self::canStartReceiver($peer)
+            if (($claim && ($claim['state'] !== 'resolved' || $claim['resolution'] === 'retired_no_replay')) || !self::canStartReceiver($peer)
                 || in_array($id,(array)($checkpoint['pending_queue_ids'] ?? []),true)) return false;
             $archive = "$spool/.quarantine";
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Quarantine the verified frame by atomic rename into a private local directory while the peer lock is held.
@@ -245,7 +245,8 @@ final class CM_FIDO_FBB_Recovery_DB
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
         $ids = $wpdb->get_col($wpdb->prepare(
-            "SELECT frame_id FROM %i WHERE (record_type='claim' AND state='claimed') OR (%d=1 AND record_type='spool')", self::table(),(int)$includeSpool));
+            "SELECT frame_id FROM %i WHERE (record_type='claim' AND (state='claimed' OR resolution='retired_no_replay'))
+             OR (%d=1 AND record_type='spool')", self::table(),(int)$includeSpool));
         if ($wpdb->last_error !== '') throw new RuntimeException('Cannot list pending frames.');
         return array_fill_keys($ids, true);
     }

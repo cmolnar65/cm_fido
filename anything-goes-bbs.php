@@ -116,6 +116,11 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-file-hatch.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-files.php';
 
 if (defined('WP_CLI') && WP_CLI) {
+    require_once CM_FIDO_DIR . 'worker/class-cm-fido-fbb-retire-receiver.php';
+    WP_CLI::add_command('cm-fido fbb-retire-receiver', [CM_FIDO_FBB_Retire_Receiver::class, 'cli'], [
+        'shortdesc' => 'Preview or retire an interrupted FBB receiver session while preserving its evidence.',
+        'synopsis' => '<peer> <frame-id-or-prefix> [--spool=<path>] [--apply=<preview-token>] [--note=<note>]',
+    ]);
     WP_CLI::add_command('cm-fido tic-stage', [CM_FIDO_TIC::class, 'cli'], [
         'shortdesc' => 'Stage a local file echo test object for review.',
         'synopsis' => '<path> --link=<name> --from=<AKA> --to=<AKA> --map=<TAG:area-id> [--wire=<filename>]',
