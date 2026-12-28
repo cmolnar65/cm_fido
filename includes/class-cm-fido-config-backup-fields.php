@@ -123,7 +123,7 @@ final class CM_FIDO_Config_Backup_Fields
             return $result;
         }
         if (is_array($rule) && (isset($rule['list']) || isset($rule['map']))) {
-            if (!is_array($value) || count($value)>1000 || (isset($rule['list']) && !array_is_list($value))) {
+            if (!is_array($value) || count($value)>1000 || (isset($rule['list']) && !self::isList($value))) {
                 throw new RuntimeException('Invalid settings list.');
             }
             $result = [];
@@ -194,6 +194,16 @@ final class CM_FIDO_Config_Backup_Fields
             'band'=>preg_match('/^[a-z0-9][a-z0-9._-]{0,15}$/D',$key)===1,
             default=>false,
         };
+    }
+
+    /** PHP 8.0 and WordPress 6.2 do not provide array_is_list(). */
+    private static function isList(array $values): bool
+    {
+        $next = 0;
+        foreach ($values as $key => $_) {
+            if ($key !== $next++) return false;
+        }
+        return true;
     }
 
     /** Lists replace their portable values. Records retain credentials and local bindings by key. */

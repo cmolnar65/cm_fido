@@ -62,16 +62,34 @@ try {
     if ($beforePacket===null) delete_option($packetOption); else update_option($packetOption,$beforePacket,false);
 }
 $nodesOption=CM_FIDO_Settings::NODES_OPTION_NAME;
+$routesOption=CM_FIDO_Settings::ROUTES_OPTION_NAME;
 $radioOption=CM_FIDO_KISS_Port_Settings::OPTION_NAME;
 $beforeNodes=get_option($nodesOption,null);
+$beforeRoutes=get_option($routesOption,null);
 $beforeRadio=get_option($radioOption,null);
 $address='1:2/345@fidonet';
 try {
     update_option($nodesOption,[$address=>['address'=>$address,'enabled'=>false,'endpoint_host'=>'example.test',
         'endpoint_port'=>24554,'binkp_password'=>'BINKP_SENTINEL']],false);
-    $portable=CM_FIDO_Config_Backup::document();
+    $route=['id'=>'backup-route','match_type'=>'zone','match_value'=>'1','next_hop'=>$address,'enabled'=>false];
+    update_option($routesOption,[$route],false);
+    $portable=json_decode(wp_json_encode(CM_FIDO_Config_Backup::document()),true,24,JSON_THROW_ON_ERROR);
     backup_check(isset($portable['sections']['binkp_nodes'][$address]['endpoint_host'])
         && !str_contains(wp_json_encode($portable),'BINKP_SENTINEL'),'Backup exports BinkP endpoint without credentials');
+    $validated=CM_FIDO_Config_Backup::validate($portable);
+    backup_check($validated['netmail_routes']===[$route],'Backup JSON exports a populated route list');
+    update_option($routesOption,[],false);
+    $restoreFingerprint=CM_FIDO_Config_Backup::fingerprint();
+    backup_check(CM_FIDO_Config_Backup::apply($validated,['netmail_routes'],expected:$restoreFingerprint)===['netmail_routes']
+        && get_option($routesOption)===[$route],'Selective restore round-trips the list through WordPress storage');
+    $sparse=$portable;
+    $sparse['sections']['netmail_routes']=[1=>$route];
+    try {
+        CM_FIDO_Config_Backup::validate($sparse);
+        throw new LogicException('Sparse route list accepted');
+    } catch (RuntimeException $error) {
+        backup_check($error->getMessage()==='Invalid settings list.','Restore rejects sparse route lists');
+    }
     $radio=['portnum'=>250,'driver'=>'kiss','host'=>'127.0.0.1','tcpport'=>11001,'channel'=>0,'enabled'=>0];
     $changes=CM_FIDO_Config_Backup::apply(['radio_ports'=>[250=>$radio],
         'binkp_nodes'=>[$address=>['poll_minutes'=>60]]],['radio_ports','binkp_nodes']);
@@ -89,6 +107,7 @@ try {
     }
 } finally {
     if ($beforeNodes===null) delete_option($nodesOption); else update_option($nodesOption,$beforeNodes,false);
+    if ($beforeRoutes===null) delete_option($routesOption); else update_option($routesOption,$beforeRoutes,false);
     if ($beforeRadio===null) delete_option($radioOption); else update_option($radioOption,$beforeRadio,false);
 }
 ob_start();
