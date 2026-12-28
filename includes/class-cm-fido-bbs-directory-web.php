@@ -167,22 +167,24 @@ final class CM_FIDO_BBS_Directory_Web
     public static function directory(): void
     {
         $url = CM_FIDO_BBS_URL::url('packet/bbs-directory/');
-        echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content"><section class="cm-fido-packet-pages"><p><a href="'
+        echo '<main class="cm-fido-packet-home cm-fido-bbs-directory"><header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="'
             . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">' . esc_html__('Packet home', 'anything-goes-bbs')
-            . '</a></p><h1>' . esc_html__('World BBS Directory', 'anything-goes-bbs') . '</h1>';
+            . '</a><h1 id="cm-fido-bbs-directory-title">' . esc_html__('World BBS Directory', 'anything-goes-bbs') . '</h1>';
         CM_FIDO_BBS_Directory::seedIfNeeded();
         $issue = CM_FIDO_BBS_Directory::install() ? CM_FIDO_BBS_Directory::active() : null;
         if (!$issue) {
-            echo '<p>' . esc_html__('No F1OYP issue is available to browse yet.', 'anything-goes-bbs') . '</p></section></div></main>';
+            echo '<p>' . esc_html__('No F1OYP issue is available to browse yet.', 'anything-goes-bbs') . '</p></header></main>';
             return;
         }
         $query = self::input($_GET, 'bbs_search');
         echo '<p>' . esc_html(self::label($issue)) . '</p><p>'
             . esc_html__('F1OYP publishes these station details for reference. Verify access details with the station operator.', 'anything-goes-bbs')
-            . '</p><form method="get" action="' . esc_url($url) . '"><label>'
-            . esc_html__('Search by callsign, country or listing details', 'anything-goes-bbs')
-            . ' <input type="search" name="bbs_search" value="' . esc_attr($query) . '"></label> <button type="submit">'
-            . esc_html__('Search', 'anything-goes-bbs') . '</button></form>';
+            . '</p></header><form class="cm-fido-bbs-directory-search" method="get" action="' . esc_url($url)
+            . '"><label for="cm-fido-bbs-directory-search">' . esc_html__('Search by callsign, country or listing details', 'anything-goes-bbs')
+            . '</label><div class="cm-fido-bbs-directory-search-controls">'
+            . '<input id="cm-fido-bbs-directory-search" type="search" name="bbs_search" value="' . esc_attr($query)
+            . '"><button class="cm-fido-packet-node-sort-button" type="submit">'
+            . esc_html__('Search', 'anything-goes-bbs') . '</button></div></form>';
         $rows = CM_FIDO_BBS_Directory::search($issue, $query, true);
         $per_page = 50;
         $last = (int) ceil(count($rows) / $per_page);
@@ -190,33 +192,34 @@ final class CM_FIDO_BBS_Directory_Web
         if (!$rows) {
             echo '<p>' . esc_html__('No directory entries match that search.', 'anything-goes-bbs') . '</p>';
         } else {
-            echo '<table><thead><tr><th scope="col">' . esc_html__('Callsign', 'anything-goes-bbs') . '</th><th scope="col">'
+            echo '<div class="cm-fido-packet-route-table-wrap"><table class="cm-fido-packet-route-table" aria-labelledby="cm-fido-bbs-directory-title">'
+                . '<thead><tr><th scope="col">' . esc_html__('Callsign', 'anything-goes-bbs') . '</th><th scope="col">'
                 . esc_html__('Country', 'anything-goes-bbs') . '</th><th scope="col">' . esc_html__('Listing details', 'anything-goes-bbs')
                 . '</th></tr></thead><tbody>';
             foreach (array_slice($rows, ($page - 1) * $per_page, $per_page, true) as $key => $lines) {
                 [$country, $call] = explode('|', $key, 2);
                 echo '<tr><th scope="row">' . esc_html($call) . '</th><td>' . esc_html($country) . '</td><td>' . self::details($lines) . '</td></tr>';
             }
-            echo '</tbody></table>';
+            echo '</tbody></table></div>';
         }
         if ($last > 1) {
-            echo '<nav aria-label="' . esc_attr__('Directory pages', 'anything-goes-bbs') . '"><p>';
+            echo '<nav class="cm-fido-packet-node-sort" aria-label="' . esc_attr__('Directory pages', 'anything-goes-bbs') . '">';
             if ($page > 1) {
                 self::pageLink($url, $query, $page - 1, __('Previous', 'anything-goes-bbs'));
             }
             /* translators: 1: current page number, 2: last page number. */
-            echo ' ' . esc_html(sprintf(__('Page %1$d of %2$d', 'anything-goes-bbs'), $page, $last)) . ' ';
+            echo '<span>' . esc_html(sprintf(__('Page %1$d of %2$d', 'anything-goes-bbs'), $page, $last)) . '</span>';
             if ($page < $last) {
                 self::pageLink($url, $query, $page + 1, __('Next', 'anything-goes-bbs'));
             }
-            echo '</p></nav>';
+            echo '</nav>';
         }
-        echo '</section></div></main>';
+        echo '</main>';
     }
 
     private static function pageLink(string $url, string $query, int $page, string $label): void
     {
-        echo '<a href="' . esc_url(add_query_arg(['bbs_search' => rawurlencode($query), 'directory_page' => $page], $url))
+        echo '<a class="cm-fido-packet-node-sort-button" href="' . esc_url(add_query_arg(['bbs_search' => rawurlencode($query), 'directory_page' => $page], $url))
             . '">' . esc_html($label) . '</a>';
     }
 }
