@@ -368,7 +368,8 @@ function cm_fido_kiss_run(array $options): void
             return;
         }
         $bridge = $circuit['bridge'];
-        if (!$bridge?->owns($peer) && !isset($netrom?->peers()[$peer])) {
+        $terminalOwned = $bridge?->owns($peer) ?? false;
+        if (!$terminalOwned && !isset($netrom?->peers()[$peer])) {
             return;
         }
         $link = $circuit['link'];
@@ -383,7 +384,7 @@ function cm_fido_kiss_run(array $options): void
         $connected = $link->isConnected($peer);
         if ($reset || $connected !== $wasConnected) {
             $bridge?->linkChanged($peer, $connected, $reset);
-            if ($reset && $bridge?->owns($peer)) {
+            if ($reset && $terminalOwned) {
                 $link->releaseTerminalPeer($peer, $circuit['send'], $circuit['log']);
             }
         }

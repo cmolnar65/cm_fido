@@ -28,7 +28,10 @@ final class CM_FIDO_DB_Diagnostics
     {
         $now=time();
         if ($now>=self::$settingsUntil) {
-            if (PHP_SAPI==='cli' && function_exists('wp_cache_delete')) wp_cache_delete(self::SETTINGS,'options');
+            if (PHP_SAPI==='cli' && function_exists('wp_cache_delete')) {
+                wp_cache_delete(self::SETTINGS,'options');
+                wp_cache_delete('notoptions','options');
+            }
             self::$policy=self::settings();
             self::$settingsUntil=$now+60;
         }
@@ -77,7 +80,7 @@ final class CM_FIDO_DB_Diagnostics
         add_action('admin_menu',static function (): void {
             add_submenu_page(CM_FIDO_Settings::PAGE_SLUG,'Database diagnostics','Database diagnostics','manage_options',
                 'cm-fido-database-diagnostics',[self::class,'render']);
-        });
+        },20);
         add_action('admin_post_cm_fido_database_diagnostics',[self::class,'save']);
         add_action('shutdown',static function (): void { self::flush(true); });
     }

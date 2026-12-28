@@ -14,6 +14,9 @@ require_once __DIR__ . '/class-cm-fido-terminal-door.php';
 require_once __DIR__ . '/class-cm-fido-terminal-download.php';
 require_once __DIR__ . '/class-cm-fido-terminal-upload.php';
 require_once __DIR__ . '/class-cm-fido-terminal-zmodem-upload.php';
+if (!class_exists(CM_FIDO_Packet_Terminal_Activity::class,false)) {
+    require_once __DIR__ . '/class-cm-fido-packet-terminal-activity.php';
+}
 require_once dirname(__DIR__) . '/includes/class-cm-fido-telnet-login-screen.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-terminal-screens.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-native-help.php';

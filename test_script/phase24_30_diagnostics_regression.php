@@ -38,3 +38,20 @@ phase_check($assessment===['cpu_percent'=>3.3,'growth'=>['memory','tasks','socke
 $events[2]['rows']['cm-fido-kiss.service']['generation']='new/44';
 phase_check(CM_FIDO_Worker_Resources::assess($events,'cm-fido-kiss.service')===['cpu_percent'=>null,'growth'=>[]],
     'Restarted worker counters do not generate false growth or CPU usage');
+
+global $wpdb;
+$definition=$wpdb->get_row($wpdb->prepare('SHOW CREATE TABLE %i',$wpdb->usermeta),ARRAY_N);
+phase_check($definition && $wpdb->query('CREATE TEMPORARY TABLE '.substr($definition[1],strlen('CREATE TABLE ')))!==false,
+    'Restore-window checks use isolated metadata');
+foreach ([12=>time()-600,13=>time()-7200] as $id=>$at) {
+    $wpdb->insert($wpdb->usermeta,['user_id'=>4,'meta_key'=>'_cm_fido_box_deleted_if'.$id,'meta_value'=>'1']);
+    $wpdb->insert($wpdb->usermeta,['user_id'=>4,'meta_key'=>'_cm_fido_box_trashed_if'.$id,'meta_value'=>(string)$at]);
+}
+$cutoff=new ReflectionProperty(CM_FIDO_Housekeeping::class,'restoreCutoff');
+$cutoff->setAccessible(true);
+$cutoff->setValue(null,time()-3600);
+$predicate=new ReflectionMethod(CM_FIDO_Housekeeping::class,'outsideTrash');
+$predicate->setAccessible(true);
+$filter=$predicate->invoke(null,'recipient_user_id','_cm_fido_box_','if');
+$eligible=$wpdb->get_col("SELECT m.id FROM (SELECT 4 AS recipient_user_id,12 AS id UNION ALL SELECT 4,13 UNION ALL SELECT 4,14) m WHERE $filter ORDER BY m.id");
+phase_check(array_map('intval',$eligible)===[13,14], 'MariaDB retention excludes restorable FTN trash and allows expired trash and ordinary eligible mail');

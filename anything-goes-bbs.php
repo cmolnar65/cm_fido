@@ -49,7 +49,8 @@ spl_autoload_register(static function (string $class): void {
         'cm-fido-web-terminal','cm-fido-qwk-codec','cm-fido-qwk-mail','cm-fido-tic','cm-fido-mailbox',
         'cm-fido-mail-workspace','cm-fido-mail-editor','cm-fido-terminal-guide','cm-fido-caller-settings',
         'cm-fido-caller-notices','cm-fido-first-login','cm-fido-js8-reachability','cm-fido-aprs-views',
-        'cm-fido-fbb-recovery-admin','cm-fido-axip-maintenance-admin','cm-fido-packet-heard',
+        'cm-fido-fbb-recovery-admin','cm-fido-axip-maintenance-admin','cm-fido-axip-maintenance',
+        'cm-fido-axip-bulk','cm-fido-axip-inventory','cm-fido-axip-partners','cm-fido-packet-heard',
         'cm-fido-retention-admin',
     ];
     if (in_array($file,$optional,true)) require_once CM_FIDO_DIR.'includes/class-'.$file.'.php';
@@ -155,8 +156,17 @@ register_deactivation_hook(CM_FIDO_FILE, static function (): void {
 });
 
 add_action('plugins_loaded', static function (): void {
-    if (is_admin()) CM_FIDO_FBB_Recovery_Admin::init();
-    else add_action('cm_fido_axip_maintenance',[CM_FIDO_AXIP_Maintenance_Admin::class,'run']);
+    add_action('cm_fido_axip_maintenance',[CM_FIDO_AXIP_Maintenance_Admin::class,'run']);
+    add_action('wp_ajax_cm_fido_axip_maintenance',[CM_FIDO_AXIP_Maintenance_Admin::class,'request']);
+    add_action('wp_ajax_cm_fido_axip_bulk',[CM_FIDO_AXIP_Bulk::class,'request']);
+    add_action('admin_post_cm_fido_axip_control',[CM_FIDO_FBB_Recovery_Admin::class,'control']);
+    add_action('admin_post_cm_fido_axip_summary',[CM_FIDO_FBB_Recovery_Admin::class,'download']);
+    add_action('admin_post_cm_fido_axip_partners',[CM_FIDO_AXIP_Partners::class,'download']);
+    add_action('admin_post_cm_fido_spool_move',[CM_FIDO_FBB_Recovery_Admin::class,'moveFrame']);
+    add_action('admin_post_cm_fido_fbb_recovery_resolve',[CM_FIDO_FBB_Recovery_Admin::class,'resolve']);
+    add_action('admin_post_cm_fido_fbb_bid_resolve',[CM_FIDO_FBB_Recovery_Admin::class,'resolveBid']);
+    // Attach recovery tools after the Anything Goes BBS parent menu.
+    add_action('admin_menu',[CM_FIDO_FBB_Recovery_Admin::class,'menu'],20);
     if (!CM_FIDO_FBB_Recovery_DB::install()) {
         add_action('admin_notices', static function (): void {
             if (current_user_can('manage_options')) {

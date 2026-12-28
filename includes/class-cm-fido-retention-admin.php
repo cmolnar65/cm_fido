@@ -17,7 +17,7 @@ final class CM_FIDO_Retention_Admin
         add_action('admin_menu',static function (): void {
             add_submenu_page(CM_FIDO_Settings::PAGE_SLUG,'Retention and cleanup','Retention and cleanup','manage_options',
                 'cm-fido-retention',[self::class,'render']);
-        });
+        },20);
         add_action('admin_post_cm_fido_retention_save',[self::class,'save']);
     }
 

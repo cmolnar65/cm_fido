@@ -10,21 +10,6 @@ require_once __DIR__.'/class-cm-fido-axip-maintenance-admin.php';
 /** Authorized WordPress view and explicit resolution for retained FBB records. */
 final class CM_FIDO_FBB_Recovery_Admin
 {
-    public static function init(): void
-    {
-        add_action(CM_FIDO_AXIP_Maintenance::HOOK,[CM_FIDO_AXIP_Maintenance_Admin::class,'run']);
-        add_action('wp_ajax_'.CM_FIDO_AXIP_Maintenance::HOOK,[CM_FIDO_AXIP_Maintenance_Admin::class,'request']);
-        add_action('admin_post_cm_fido_axip_control', [self::class, 'control']);
-        add_action('admin_post_cm_fido_axip_summary', [self::class, 'download']);
-        add_action('admin_post_cm_fido_axip_partners', [CM_FIDO_AXIP_Partners::class, 'download']);
-        add_action('wp_ajax_' . CM_FIDO_AXIP_Bulk::ACTION, [CM_FIDO_AXIP_Bulk::class, 'request']);
-        add_action('admin_post_cm_fido_spool_move',[self::class,'moveFrame']);
-        // Register after the Anything Goes BBS parent menu.
-        add_action('admin_menu', [self::class, 'menu'], 20);
-        add_action('admin_post_cm_fido_fbb_recovery_resolve', [self::class, 'resolve']);
-        add_action('admin_post_cm_fido_fbb_bid_resolve', [self::class, 'resolveBid']);
-    }
-
     /** Export only numeric counters. Omit peers, addresses, routes, messages and notes. */
     public static function summary(array $snapshot): array
     {

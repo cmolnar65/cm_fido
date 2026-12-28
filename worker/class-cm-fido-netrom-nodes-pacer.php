@@ -5,7 +5,7 @@ if (PHP_SAPI !== 'cli') {
     defined('ABSPATH') || exit;
 }
 
-/** Independent AX/IP timers. Only the parent supplies the actual send callback. */
+/** Per-neighbor timers. The caller supplies the actual send callback. */
 final class CM_FIDO_NETROM_Nodes_Pacer
 {
     private const RETRY_GAP = 60.0;
@@ -15,7 +15,7 @@ final class CM_FIDO_NETROM_Nodes_Pacer
     private array $attempts = [];
     private int $gap;
 
-    public function __construct(int $gap = 5, private int $refreshSeconds = self::REFRESH_INTERVAL)
+    public function __construct(int $gap = 5, private float $refreshSeconds = self::REFRESH_INTERVAL)
     {
         $this->gap = $gap >= 1 && $gap <= 60 ? $gap : 5;
     }
