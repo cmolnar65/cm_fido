@@ -253,7 +253,17 @@ final class CM_FIDO_Help_Registry
                     'AREA <tag>' => __('Select a bulletin area by its tag.', 'anything-goes-bbs'),
                     'LB' => __('List bulletins.', 'anything-goes-bbs'),
                     'SR 123' => __('Compose a follow-up to bulletin 123 in the selected area.', 'anything-goes-bbs')],
-                'related' => ['packet-personal', 'offline-mail'],
+                'related' => ['packet-personal', 'offline-mail', 'bbs-directory'],
+            ],
+            'bbs-directory' => [
+                'title' => __('World BBS Directory', 'anything-goes-bbs'),
+                'summary' => __('Search stations in the latest published F1OYP World BBS Listing.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Open Packet Station, then World BBS Directory. Search by callsign, country, or advertised listing details. Verify current access information with the station operator.', 'anything-goes-bbs'),
+                    __('On upgrade, the directory starts with the newest valid F1OYP issue already received in the BBS bulletin area. Subsequent issues are published after sysop approval.', 'anything-goes-bbs'),
+                ],
+                'links' => ['packet/bbs-directory/' => __('Open World BBS Directory', 'anything-goes-bbs')],
+                'related' => ['packet-bulletins', 'packet-stations'],
             ],
             'fidonet' => [
                 'title' => __('FidoNet NetMail and EchoMail', 'anything-goes-bbs'),
@@ -498,7 +508,7 @@ final class CM_FIDO_Help_Registry
         $files = CM_FIDO_Files::enabled();
         $disabled = [];
         foreach ([
-            'Packet Station'=>[$packetEnabled, ['packet-stations','packet-personal','packet-bulletins','packet-forwarding','radio']],
+            'Packet Station'=>[$packetEnabled, ['packet-stations','packet-personal','packet-bulletins','bbs-directory','packet-forwarding','radio']],
             'APRS'=>[CM_FIDO_APRS::enabled(), ['aprs-gateway']],
             'JS8'=>[$js8, ['js8','js8-status']],
             'Files'=>[$files, ['files']],
@@ -635,7 +645,7 @@ final class CM_FIDO_Help_Registry
             'users' => ['Verify the linked callsign and BBS flag. Load the intended permission scope before saving. Check emergency expiry.', 'security', 'sysop', 'staff', 'display'],
             'ports' => ['Match the driver to the modem. On KISS, set the NET/ROM neighbours, QUALITY and a learned-route advertisement cap from 0 to 25. Zero advertises the home station only. Check receive activity and TX permission.', 'radio', 'js8-status', 'aprs-gateway'],
             'mail' => ['Delivery and forwarding queues show filterable records and totals. Use the row actions for eligible FTN retries, JS8 cancellations and file cancellations. Open controls for native recovery. Check the destination, route, partner schedule and negotiated capabilities before a recovery action.', 'mailbox', 'delivery', 'packet-forwarding', 'offline-mail'],
-            'content' => ['Check caller access and transport requirements. Review topic mappings before bridging local chat.', 'files', 'doors', 'chat', 'packet-bulletins'],
+            'content' => ['Check caller access and transport requirements. Review monthly F1OYP directory changes in one diff. Approve All publishes the issue and Decline keeps the current directory.', 'files', 'doors', 'chat', 'packet-bulletins', 'bbs-directory'],
             'reports' => ['Compare worker health with the retained AX/IP partner and NET/ROM history in Forwarding activity. Open Bulletin trace for ingress, duplicate proposals and peer outcomes. Use RF transmission history for port and stage filters.', 'operations', 'radio', 'js8-status', 'packet-forwarding'],
             'maintenance' => ['Inspect claims in FBB Recovery and preview AX/IP spool selections in Packet Bulletin Quarantine. Use Retention and cleanup to preview database batches and worker files. Database diagnostics and Worker Status provide query timings and resource trends. Configuration backup compares saved settings before selective restore. Download a current backup before restoring and preserve unresolved mail and BID evidence.', 'operations', 'packet-forwarding', 'sysop'],
         ];

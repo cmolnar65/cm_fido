@@ -1,5 +1,13 @@
 # Anything Goes BBS development handoff — 0.5.8
 
+## World BBS Directory local acceptance
+
+On an upgraded disposable copy with received F1OYP issues already in the **BBS** area, open **Anything Goes BBS → Content & Services → World BBS Directory**. Confirm the published month and BID match the newest complete issue, even if older issues arrived later. Open **Packet Station → World BBS Directory** as an ordinary signed-in caller and look up a known station. The supplied December 2026 issue provides 1,613 distinct country-and-callsign entries. Its UK section refers readers elsewhere.
+
+Receive a later issue on the test station and let your normal WordPress cron run. Confirm that one pending diff appears and that callers still see the published issue. Compare at least one addition, change and removal against the bulletin. Select **Decline** and verify that the published BID and search results stay the same. For a different issue, select **Approve All** once. Check the published BID and search results, then compare Packet forwarding settings, AX/IP maps, NET/ROM routing configuration and White Pages with your baseline. A late duplicate or an older issue should not reopen the review.
+
+The scanner reads accepted Packet bulletins from WordPress storage. It runs on WordPress cron and when the sysop opens the review screen. Use an off-air feed or a disposable copy of received data for these checks. See the [sysop guide](../Web-Sysop-Guide.md#world-bbs-directory).
+
 ## Resume from the current development branch
 
 Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. Earlier checkpoints remain below as historical evidence.

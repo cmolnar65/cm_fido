@@ -161,6 +161,14 @@ For a large backlog, open **Anything Goes BBS → Maintenance & Recovery → AX/
 
 Open **Maintenance & Recovery → Bulletin quarantine** (page slug cm-fido-packet-quarantine) to review the source, BID, reason, and received message. Personal Mail and NTS traffic use separate private storage. Expand **View message** to see routing and control details. The AX/IP spool section shows staged records and allows diagnostic decoding. Use **Debug and temporary files** with the worker stopped to remove expired temporary files and handled debug records. Pending frames use reversible archive and restore. Recovery references in the Packet Report identify frame IDs used by saved FBB sessions.
 
+### World BBS Directory
+
+Open **Anything Goes BBS → Content & Services → World BBS Directory**. On the first run after upgrading, Anything Goes scans received bulletins in the **BBS** area and publishes the newest valid F1OYP *World BBS Listing* by issue month. If no matching complete issue is stored, the directory waits for the first review. WordPress cron checks for new issues hourly. Opening the review page also checks.
+
+Each pending issue shows one diff against the published issue, with the source BID and added, changed and no-longer-listed entries. **Approve All** publishes that issue in one click. **Decline** keeps the current directory and records the decision. Older issues cannot replace a newer published edition. An updated diff is required if another administrator has published an issue while a review was open.
+
+Signed-in callers open **Packet Station → World BBS Directory** to search by callsign, country or advertised details. Listing data goes to the directory only. Packet forwarding, routing, AX/IP maps, NET/ROM and White Pages use their existing sources. The directory lists individual rows from the bulletin. Regions the publisher refers to an external list require consulting that source.
+
 ### NTS Traffic and legacy bulletin pages
 
 - **NTS Traffic:** Review traffic by record or **Active alerts**. Use **Enter a radiogram for review** to save a new radiogram, then follow the actions offered for its current state. Check relay outcome and any outstanding delivery or disposition before closing the record. See [Packet NTS traffic](INSTALL.md#packet-nts-traffic).

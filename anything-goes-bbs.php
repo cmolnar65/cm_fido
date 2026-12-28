@@ -99,6 +99,8 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-js8-bulletins.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-telnet-login-screen.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-terminal-screens.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-white-pages.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-bbs-directory.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-bbs-directory-web.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-wp-outbound.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-bpq-import.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-terminal-callers.php';
@@ -137,6 +139,7 @@ register_activation_hook(CM_FIDO_FILE, static function (): void {
     }
     CM_FIDO_EchoMail::activate();
     CM_FIDO_Packet_Bulletins::activate();
+    CM_FIDO_BBS_Directory::seedIfNeeded();
     CM_FIDO_Packet_Users::activate();
     CM_FIDO_Packet_White_Pages::install();
 });
@@ -153,6 +156,7 @@ register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_EchoMail::deactivate();
     CM_FIDO_Packet_Chat::deactivate();
     CM_FIDO_Packet_Bulletins::deactivate();
+    wp_clear_scheduled_hook(CM_FIDO_BBS_Directory::HOOK);
 });
 
 add_action('plugins_loaded', static function (): void {
@@ -214,6 +218,8 @@ add_action('plugins_loaded', static function (): void {
     CM_FIDO_JS8_PSK_Reporter::init();
     CM_FIDO_EchoMail::init();
     CM_FIDO_Packet_Bulletins::init();
+    CM_FIDO_BBS_Directory::init();
+    CM_FIDO_BBS_Directory_Web::init();
     CM_FIDO_JS8_Bulletins::init();
     CM_FIDO_Legacy_Bulletins::init();
     CM_FIDO_Packet_NTS::init();

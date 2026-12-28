@@ -65,6 +65,6 @@ Implemented on `develop` and covered by the Convers worker, codec, recovery, fin
 - [ ] **25. Native Winlink Hybrid operation** — Add radio-only HF forwarding and Message Pickup Station routing when an interoperability path is available.
 
 
-## Future exploration
+## Local acceptance
 
-- [ ] Evaluate whether the BBS listing in the [monthly bulletin](https://cmolnar.com/b/625) could support routing or other station uses. Check its fields, update cadence, and suitability before considering integration. Future research.
+- [ ] Verify the World BBS Directory after a local plugin upgrade. Check that the newest complete [F1OYP bulletin](https://cmolnar.com/b/580) in the BBS area seeds the directory, then exercise one-click approval and decline on subsequent editions. See the [handoff](Anything_Goes_BBS_Development_Handoff_058.md#world-bbs-directory-local-acceptance).

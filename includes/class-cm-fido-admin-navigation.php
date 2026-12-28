@@ -64,6 +64,7 @@ final class CM_FIDO_Admin_Navigation
             ['QWKnet exchange','qwknet-exchange','Review QWKnet exchange operations.'],
         ],
         'content'=>[
+            ['World BBS Directory','bbs-directory','Review monthly F1OYP additions, changes and removals.'],
             ['Bulletins & microblog','js8-bulletin-areas','Manage JS8 bulletin areas and posts.'],
             ['File areas','files','Configure file distribution and receipts.'],
             ['Pending uploads','files','Review uploaded files.','bbs-uploads'],

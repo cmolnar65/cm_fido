@@ -44,7 +44,7 @@ foreach ([true,false] as $enabled) {
     do_action('admin_menu','');
     $pages=array_column($submenu[$parent],2);
     $legacy=array_values(array_filter($pages,static fn($slug)=>!str_starts_with($slug,'cm-fido-admin-')));
-    nav_assert(count($legacy)===($enabled?26:21),'Registered screens with Packet Mail '.($enabled?'on':'off'));
+    nav_assert(count($legacy)===($enabled?27:21),'Registered screens with Packet Mail '.($enabled?'on':'off'));
     nav_assert(in_array('cm-fido-database-diagnostics',$legacy,true) && in_array('cm-fido-retention',$legacy,true),
         'Maintenance screens are registered');
     nav_assert(($_parent_pages['cm-fido-qwknet-mail']??'')==='users.php','Ordinary QWKnet user page remains separate');
