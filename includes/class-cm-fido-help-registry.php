@@ -133,6 +133,7 @@ final class CM_FIDO_Help_Registry
                 'browser' => [
                     __('KISS needs the correct TNC endpoint and channel. Use CONNECT with that port to use its learned NET/ROM routes when enabled. For VARA HF check the modem connection and radio availability.', 'anything-goes-bbs'),
                     __('For AX/IP check Packet Routes for recent communication and outbound NET/ROM NODES. A temporary link alone does not confirm a current route.', 'anything-goes-bbs'),
+                    __('Sysops can use MON TRACE port peer on AX/IP, KISS or BPQtoAGW to follow setup, retransmissions and disconnects. Enable short payload capture for that peer on the forwarding settings page before using MON TRACE port peer PAYLOAD.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
                     'GUIDE RADIO' => __('Review connect and monitor commands.', 'anything-goes-bbs'),
@@ -195,6 +196,7 @@ final class CM_FIDO_Help_Registry
                     __('Sysops enable a forwarding partner and FBB blocked mode in Mail & Forwarding under Forwarding partners. Use C 1 XX9XXX for a direct AX/IP MAP, or C 3 XX9XXX for a configured, enabled and transmit-capable KISS, BPQtoAGW or VARA HF port with logical number 3. Use one command per line, followed by BBS if needed. XX9XXX is a remote placeholder.', 'anything-goes-bbs'),
                     __('Allowed times and TIMES script bands use the WordPress time zone. Set forward and reverse intervals and Request reverse as desired. Disable NET/ROM mailbox for direct RF ports. The selected worker runs the exchange and uses the same mail delivery queue. Port 2 and JS8 cannot be selected for FBB.', 'anything-goes-bbs'),
                     __('For a Port 1 MAP, Maintain link opts that peer into reconnect and idle AX.25 validation while Automatic link initiation is enabled. It defaults off. Direct FBB sessions may still disconnect; reconnect respects FBB and terminal reservations. Restart the AX/IP worker after saving.', 'anything-goes-bbs'),
+                    __('Set the link bit rate under Forwarding partners. Use the next-message estimate before a poll, and use the active transfer counters to compare application size, link progress and the last mailbox confirmation.', 'anything-goes-bbs'),
                     __('Check the forwarding card for status and next poll, and the selected radio worker for diagnostics. Failed outbound exchanges defer all automatic attempts to that peer on that port for five minutes, without changing partner cards. SID failures report capability reasons; timeouts report the session phase in the journal. A modem connection alone does not establish message delivery. Known inbound BIDs are rejected without duplicate inserts; active reservations are deferred, and genuine reservation errors appear in the worker journal. VARA HF supports outbound calls and reverse pickup within those sessions; ordinary incoming terminal connections are unchanged.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
@@ -371,6 +373,7 @@ final class CM_FIDO_Help_Registry
                 'links' => ['?caller_files=1' => __('Open Files', 'anything-goes-bbs')],
                 'commands' => ['GUIDE FILE' => __('Search the file catalog.', 'anything-goes-bbs'),
                     'FILES' => __('Open the Files menu from the Node prompt.', 'anything-goes-bbs'),
+                    'GET ID [YAPP]' => __('Download a published file on a connected AX.25 port with YAPP enabled. Start YAPP receive in your terminal. The port applies file size and estimated airtime limits.', 'anything-goes-bbs'),
                     'NEW [date]' => __('Scan since your previous Files visit, or use a publication date in YYYY-MM-DD format.', 'anything-goes-bbs'),
                     'BROWSE ID [page]' => __('List supported ZIP, TAR, 7z, RAR, ARJ and LZH archive contents without extracting files; additional formats require the optional server decoder.', 'anything-goes-bbs'),
                     'MARK ID / UNMARK ID' => __('Select or deselect files for a batch of up to 20.', 'anything-goes-bbs'),

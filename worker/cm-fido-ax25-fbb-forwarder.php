@@ -40,6 +40,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private int $netromId = 0;
     private array $queuedRetry = [];
     private array $connectionRetry = [];
+    private array $lastTransferProgress = [];
     private const CONNECTION_RETRY_SECONDS = 300;
     private const QUEUED_RETRY_BASE = 30;
     private const QUEUED_RETRY_MAX = 300;
@@ -1053,10 +1054,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $row = $state['message'];
                 $title = preg_replace('/[\x00-\x1f\x7f]/', ' ', (string) $row->subject);
                 $ending = empty($state['partner']['ctrl_z']) ? "/ex\r" : "\x1a";
-                if (!$this->markInTransfer($row) || !(($this->sendText)($peer, substr($title, 0, 240) . "\r" . $state['mbl_body'] . $ending))) {
+                $bytes = substr($title, 0, 240) . "\r" . $state['mbl_body'] . $ending;
+                if (!$this->markInTransfer($row) || !(($this->sendText)($peer, $bytes))) {
                     $this->fail($peer, 'mbl_payload_queue_failed');
                     return true;
                 }
+                $state['transfer'] = ['bytes' => strlen($bytes), 'queued' => strlen($bytes)];
                 $state['sent_payload'] = true;
                 if (isset($state['message']->attempt)) {
                     $state['await_link'] = $state['message']->attempt->advance('payload','queued');
@@ -1069,7 +1072,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     $reason = strcasecmp(trim($line), 'NO - TRY LATER') === 0 ? 'remote_rejected' : 'remote_refused';
                     $this->deferMessage($state['message'], $reason);
                 }
-                unset($state['message']);
+                unset($state['message'], $state['transfer']);
                 $state['phase'] = 'mbl_ready';
             }
             return true;
@@ -1152,7 +1155,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return ['phase'=>$session['phase'] ?? 'failed',
             'remaining'=>($session['phase'] ?? '')==='turn' ? base64_encode($session['buffer']) : '',
             'sent'=>!empty($session['sent_payload']),
-            'await_link'=>!empty($session['await_link']),'partial'=>!empty($session['buffer'])];
+            'await_link'=>!empty($session['await_link']),'partial'=>!empty($session['buffer']),
+            'transfer'=>$session['transfer'] ?? null, 'last_transfer'=>$this->lastTransferProgress[$peer] ?? null];
     }
 
     /** Nonblocking and fair across peers. A write receipt is issued only after complete local admission. */
@@ -1176,6 +1180,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     if ($result['phase']==='failed') throw new RuntimeException('Outbound application failed.');
                     $state['sent_payload'] = $result['sent'];
                     $state['await_link'] = $result['await_link'] ?? false;
+                    $state['transfer'] = $result['transfer'] ?? null;
+                    if (is_array($result['last_transfer'] ?? null)) {
+                        $this->rememberTransfer($peer, $result['last_transfer']);
+                    }
                     $incoming = $result['waiting'] ?? [];
                     if (($result['remaining'] ?? '') !== '') {
                         array_unshift($incoming,[['data'=>$result['remaining']],$result['frame']]);
@@ -1244,6 +1252,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private function finishSending(string $peer, array &$state, bool $alreadySending = false): void
     {
         unset($state['message']);
+        unset($state['transfer']);
         $state['sent_payload'] = false;
         if ($this->insideApplication) {
             $state['phase']='turn';
@@ -1377,6 +1386,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $this->fail($peer, 'mbl_proposal_send_failed');
                 return;
             }
+            $ending = empty($state['partner']['ctrl_z']) ? "/ex\r" : "\x1a";
+            $state['transfer'] = ['bytes' => min(240, strlen((string) $row->subject)) + 1 + strlen($state['mbl_body']) + strlen($ending),
+                'queued' => 0];
             $state['phase'] = 'mbl_offer';
             return;
         }
@@ -1406,6 +1418,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return;
         }
         $state['wire_payload'] = $encoded;
+        $payloadBytes = strlen($encoded);
+        $state['transfer'] = ['bytes' => $payloadBytes + 2 * (int) ceil($payloadBytes / 250)
+            + min(240, strlen((string) $row->subject)) + 12, 'queued' => 0];
         $state['proposal_line'] = $line;
         $state['phase'] = 'proposal_sent';
         $state['started_at'] = microtime(true);
@@ -1479,6 +1494,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $this->fail($peer, 'payload_queue_failed');
             return;
         }
+        $state['transfer'] = ['bytes' => strlen($bytes), 'queued' => strlen($bytes)];
         $state['sent_payload'] = true;
         if (isset($state['message']->attempt)) {
             $state['await_link'] = $state['message']->attempt->advance('payload','queued');
@@ -1761,6 +1777,20 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 } elseif ($this->automaticRetryAfter($peer) > $now) {
                     $entry['state'] = 'retry_backoff';
                 }
+                if (is_array($transfer = $this->sessions[$peer]['transfer'] ?? null)) {
+                    $queued = (int) $transfer['queued'];
+                    $netrom = $this->usesNetrom($peer);
+                    $remaining = $netrom ? null : $links->unacknowledgedApplicationBytes($peer);
+                    if ($netrom && isset($this->netrom[$peer]) && $links instanceof CM_FIDO_AX25_Link_Engine
+                        && $this->netrom[$peer]['pending'] === '' && $this->netrom[$peer]['circuit']->ready()
+                        && $links->transitWindowReady($peer)) {
+                        $remaining = 0;
+                    }
+                    $entry['transfer'] = $transfer + ['drained' => $remaining === null ? null : max(0, $queued - $remaining)];
+                }
+                if (isset($this->lastTransferProgress[$peer])) {
+                    $entry['last_confirmed'] = $this->lastTransferProgress[$peer];
+                }
                 if (!empty($route['fbb_blocked'])) {
                     [$last, $interval, $reverseInterval] = $this->schedule($route, $peer, $now);
                     $due = (int) ($last['forward'] ?? 0) + $interval;
@@ -2019,6 +2049,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (!isset($state['message']) || !is_object($state['message'])) {
             return;
         }
+        if ($detail === 'forwarded' && !empty($state['transfer']['queued'])) {
+            $this->rememberTransfer($peer, ['bytes' => (int) $state['transfer']['queued'], 'at' => time()]);
+        }
         global $wpdb;
         $row = $state['message'];
         if (isset($row->attempt)) {
@@ -2052,6 +2085,18 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 + $this->deliveryFields($row));
         } else {
             ($this->log)(['event'=>'axip_outbound_review_required','peer'=>$peer,'reason'=>'delivery_update_failed']);
+        }
+    }
+
+    private function rememberTransfer(string $peer, array $transfer): void
+    {
+        if (($this->lastTransferProgress[$peer] ?? null) === $transfer) {
+            return;
+        }
+        unset($this->lastTransferProgress[$peer]);
+        $this->lastTransferProgress[$peer] = $transfer;
+        if (count($this->lastTransferProgress) > 128) {
+            array_shift($this->lastTransferProgress);
         }
     }
 

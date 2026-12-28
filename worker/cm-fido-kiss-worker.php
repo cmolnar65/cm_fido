@@ -19,6 +19,7 @@ require_once __DIR__ . '/cm-fido-ax25-link-engine.php';
 require_once __DIR__ . '/class-cm-fido-ax25-terminal-bridge.php';
 require_once __DIR__ . '/class-cm-fido-axip-monitor.php';
 require_once __DIR__ . '/class-cm-fido-kiss-netrom.php';
+require_once __DIR__ . '/class-cm-fido-kiss-callers.php';
 
 if (PHP_SAPI !== 'cli') {
     exit(1);
@@ -288,9 +289,16 @@ function cm_fido_kiss_run(array $options): void
             } else {
                 cm_fido_kiss_log('mail_poll_unavailable', ['port' => $number, 'error' => 'KISS mail spool is not writable.']);
             }
+            $linkOptions = CM_FIDO_Radio_Link_Options::configured($number);
+            $callers = !empty($linkOptions['yapp']) ? new CM_FIDO_KISS_Callers($link, [$root, $server], [
+                'mail_access_port' => $number, 'ax25_file_port' => $number, 'ax25_file_paclen' => (int) $port['paclen'],
+                'node' => trim((string) ($packet['nodealias'] ?? '') . ':' . $local, ':'),
+                'bbs' => explode('-', $local, 2)[0], 'welcome' => (string) ($packet['ctext'] ?? ''),
+                'info' => (string) ($packet['infomsg'] ?? ''), 'version' => CM_FIDO_VERSION,
+            ], $send, $log) : null;
             $circuits[$number] = [
                 'endpoint' => $endpoint, 'path' => $path, 'bridge' => $bridge, 'link' => $link,
-                'send' => $send, 'log' => $log, 'mail_poll' => $mailPoll,
+                'send' => $send, 'log' => $log, 'mail_poll' => $mailPoll, 'callers' => $callers,
                 'netrom'=>($port['driver'] ?? '')==='kiss' && !empty($port['netrom_peers']) && !empty($port['quality']) && $port['paclen']>=40
                     ? new CM_FIDO_KISS_NETROM($local,$number,$port,(string)($packet['nodealias'] ?? ''),$log) : null,
             ];
@@ -368,6 +376,15 @@ function cm_fido_kiss_run(array $options): void
             return;
         }
         $bridge = $circuit['bridge'];
+        if ($circuit['callers']) {
+            $reserved = (bool) ($bridge?->reservedPeers() ?: $mailPoll?->ownedPeers()) || isset($netrom?->peers()[$peer]);
+            if (!$reserved && ($frame['control'] & 0xEF) === 0x2F) {
+                $reserved = in_array($peer, CM_FIDO_AX25_FBB_Forwarder::rfPeers($forwardingRoutes, $port), true);
+            }
+            if ($circuit['callers']->handle($frame, $peer, $reserved)) {
+                return;
+            }
+        }
         $terminalOwned = $bridge?->owns($peer) ?? false;
         if (!$terminalOwned && !isset($netrom?->peers()[$peer])) {
             return;
@@ -391,6 +408,7 @@ function cm_fido_kiss_run(array $options): void
     };
 
     $nextStatus = 0.0;
+    $nextCaptureRefresh = 0;
     $nextMailFor = $nextMailForFrame = [];
     $stationIds = $nextStationId = [];
     $stationIdMessage = (string) ($packet['idmsg'] ?? '');
@@ -469,6 +487,7 @@ function cm_fido_kiss_run(array $options): void
                             unset($mailForQueues[$number],$beaconRetries[$number],$mailFailures[$number],$idFailures[$number]);
                             if (isset($circuits[$number])) {
                                 $circuits[$number]['link']->resetKissTransport();
+                                $circuits[$number]['callers']?->reset();
                                 $circuits[$number]['netrom']?->resetTransport();
                                 $poll?->reset();
                             }
@@ -490,6 +509,7 @@ function cm_fido_kiss_run(array $options): void
                             $number = $card['portnum'];
                             if (!isset($circuits[$number])) continue;
                             $circuits[$number]['link']->resetKissTransport();
+                            $circuits[$number]['callers']?->reset();
                             $circuits[$number]['netrom']?->resetTransport();
                             $circuits[$number]['mail_poll']?->reset();
                         }
@@ -515,6 +535,7 @@ function cm_fido_kiss_run(array $options): void
                         $number = $port['portnum'];
                         if (isset($circuits[$number])) {
                             $circuits[$number]['link']->resetKissTransport();
+                            $circuits[$number]['callers']?->reset();
                             $circuits[$number]['netrom']?->resetTransport();
                             if ($circuits[$number]['mail_poll'] !== null) {
                                 $circuits[$number]['mail_poll']->reset();
@@ -538,17 +559,20 @@ function cm_fido_kiss_run(array $options): void
                     continue;
                 }
                 $link->tick($circuit['send'], $circuit['log']);
+                $callers = $circuit['callers'];
+                $callers?->tick();
+                $callerPeers = $callers?->peers() ?? [];
                 $mailPoll = $circuit['mail_poll'];
                 $netrom = $circuit['netrom'];
                 if (!$stop && $mailPoll !== null && $connections[$circuit['endpoint']]->connected()) {
-                    $mailPoll->tick($forwardingRoutes, $bridge === null ? [] : $bridge->reservedPeers());
+                    $mailPoll->tick($forwardingRoutes, ($bridge?->reservedPeers() ?? []) + $callerPeers);
                 }
                 if ($bridge !== null) {
-                    $bridge->tick($link, [], $mailPoll === null ? [] : $mailPoll->ownedPeers(),
+                    $bridge->tick($link, [], ($mailPoll?->ownedPeers() ?? []) + $callerPeers,
                         $circuit['send'], $circuit['log'], $netrom ? [$netrom,'nodes'] : null, $local);
                 }
                 if ($netrom && $connections[$circuit['endpoint']]->connected()) {
-                    $busy=($bridge?->reservedPeers() ?? [])+($mailPoll?->ownedPeers() ?? []);
+                    $busy=($bridge?->reservedPeers() ?? [])+($mailPoll?->ownedPeers() ?? [])+$callerPeers;
                     $netrom->tick($now,$wall,$link,$busy,$mailPoll?->ownedPeers() ?? [],$circuit['send']);
                 }
 
@@ -686,6 +710,12 @@ function cm_fido_kiss_run(array $options): void
             if ($now >= $nextStatus || $stop) {
                 CM_FIDO_RF_History::flush('packet');
                 CM_FIDO_DB_Diagnostics::flush();
+                if ($wall >= $nextCaptureRefresh) {
+                    foreach ($monitors as $number => $monitor) {
+                        $monitor->capture(CM_FIDO_Radio_Link_Options::configured($number, true), [$local]);
+                    }
+                    $nextCaptureRefresh = $wall + 10;
+                }
                 foreach ($monitors as $monitor) {
                     $monitor->publish();
                 }
@@ -728,6 +758,8 @@ function cm_fido_kiss_run(array $options): void
         }
         CM_FIDO_RF_History::flush('packet');
         foreach ($circuits as $circuit) {
+            $circuit['link']->resetKissTransport();
+            $circuit['callers']?->reset();
             $circuit['mail_poll']?->reset();
             if ($circuit['path'] !== null) {
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Keep KISS worker locks, native stream I/O, and atomic local state publication.

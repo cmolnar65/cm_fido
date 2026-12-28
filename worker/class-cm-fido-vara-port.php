@@ -101,6 +101,11 @@ final class CM_FIDO_VARA_Port
         return true;
     }
 
+    public function unacknowledgedApplicationBytes(string $peer): ?int
+    {
+        return $this->isConnected($peer) ? strlen($this->toRadio) + $this->buffered : null;
+    }
+
     public function disconnectPeer(string $peer, callable $send, callable $log, bool $waitForDelivery = false): bool
     {
         if ($this->isConnecting($peer)) {

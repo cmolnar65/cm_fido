@@ -51,7 +51,7 @@ spl_autoload_register(static function (string $class): void {
         'cm-fido-caller-notices','cm-fido-first-login','cm-fido-js8-reachability','cm-fido-aprs-views',
         'cm-fido-fbb-recovery-admin','cm-fido-axip-maintenance-admin','cm-fido-axip-maintenance',
         'cm-fido-axip-bulk','cm-fido-axip-inventory','cm-fido-axip-partners','cm-fido-packet-heard',
-        'cm-fido-retention-admin',
+        'cm-fido-retention-admin','cm-fido-radio-link-options',
     ];
     if (in_array($file,$optional,true)) require_once CM_FIDO_DIR.'includes/class-'.$file.'.php';
 });

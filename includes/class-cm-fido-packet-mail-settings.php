@@ -35,6 +35,7 @@ final class CM_FIDO_Packet_Mail_Settings
         add_action('admin_menu', [self::class, 'add_menu']);
         add_action('admin_init', [self::class, 'register_settings']);
         add_action('admin_post_cm_fido_save_packet_forwarding', [self::class, 'save_forwarding_page']);
+        add_action('admin_post_cm_fido_radio_link_options', [CM_FIDO_Radio_Link_Options::class, 'save']);
     }
 
     /** @return array<string, mixed> */
@@ -401,6 +402,7 @@ final class CM_FIDO_Packet_Mail_Settings
             <p><?php echo esc_html__('Configure scheduled FBB forwarding for approved packet users with the administrator-assigned BBS flag. Port 1 uses enabled MAP peers; an explicit initial C port callsign selects a transmit-capable KISS, BPQtoAGW or VARA HF port. Each worker uses the same queued Personal Mail, bulletin and FBB transfer settings. Failed outbound sessions pause automatic attempts to that peer for five minutes by default; no partner card change is required. Known inbound BIDs are rejected or deferred without duplicate inserts. Genuine reservation failures are retryable and recorded in the receiving worker journal.', 'anything-goes-bbs'); ?></p>
             <?php if ($notice === '1') : ?><div class="notice notice-success is-dismissible"><p><?php echo esc_html__('Packet BBS forwarding settings saved.', 'anything-goes-bbs'); ?></p></div><?php endif; ?>
             <?php if ($notice === 'error') : ?><div class="notice notice-error"><p><?php echo esc_html__('Forwarding settings could not be saved. Review the fields and try again.', 'anything-goes-bbs'); ?></p></div><?php endif; ?>
+            <?php CM_FIDO_Radio_Link_Options::render(); ?>
             <?php CM_FIDO_Packet_Mail_Rules::render(); ?>
             <?php
             $profiles = self::forwarding_partner_profiles();
@@ -548,6 +550,11 @@ final class CM_FIDO_Packet_Mail_Settings
             <?php echo esc_html(sprintf(/* translators: Time and direction of the last successful transfer. */ __('Last successful transfer: %s', 'anything-goes-bbs'), $last_transfer)); ?> ·
             <?php echo esc_html(sprintf(/* translators: Next scheduled poll time. */ __('Next poll due: %s', 'anything-goes-bbs'), $due > 0 ? ($due <= time() ? __('Due now', 'anything-goes-bbs') : $date($due)) : __('Unavailable', 'anything-goes-bbs'))); ?>
         </p>
+        <?php
+        if ($enabled && $steps !== null) {
+            self::render_link_progress($call, $port ?: 1, $steps, $entry, $fresh);
+        }
+        ?>
         <?php if ($fresh && is_array($diagnostics)): ?>
             <details>
                 <summary><?php esc_html_e('Recent forwarding diagnostics', 'anything-goes-bbs'); ?></summary>
@@ -574,6 +581,66 @@ final class CM_FIDO_Packet_Mail_Settings
             </details>
         <?php endif; ?>
         <?php
+    }
+
+    private static function render_link_progress(string $call, int $port, array $steps, array $entry, bool $fresh): void
+    {
+        $card = CM_FIDO_KISS_Port_Settings::ports()[$port] ?? [];
+        $packet = ($card['driver'] ?? '') !== 'vara';
+        $rate = (int) (CM_FIDO_Radio_Link_Options::configured($port)['rate'] ?? 0);
+        $paclen = (int) ($card['paclen'] ?? 180);
+        $estimate = static fn(int $bytes): ?int => CM_FIDO_Radio_Link_Options::airtime($bytes, $rate, $paclen, $packet);
+        $progress = $fresh ? ($entry['transfer'] ?? null) : null;
+        if (is_array($progress) && ($bytes = (int) $progress['bytes']) > 0) {
+            $queued = (int) $progress['queued'];
+            $time = $estimate($bytes);
+            $text = sprintf('Current message: %d application bytes, %d queued.', $bytes, $queued);
+            if ($time !== null) {
+                $text .= sprintf(' Estimated airtime %d s.', $time);
+            }
+            if ($queued && isset($progress['drained'])) {
+                $text .= $packet ? sprintf(' %d bytes link-acknowledged.', (int) $progress['drained'])
+                    : sprintf(' %d bytes outside the reported modem and worker buffers.', (int) $progress['drained']);
+            }
+            if ($queued) {
+                $text .= ' Awaiting mailbox confirmation.';
+            }
+            echo '<p>' . esc_html($text) . '</p>';
+        }
+        $confirmed = $fresh ? ($entry['last_confirmed'] ?? null) : null;
+        if (is_array($confirmed)) {
+            echo '<p>' . esc_html(sprintf('Last mailbox confirmation: %d application bytes at %s UTC.',
+                (int) $confirmed['bytes'], gmdate('Y-m-d H:i:s', (int) $confirmed['at']))) . '</p>';
+        }
+        if ($rate < 1 || ($port > 1 && (empty($card['enabled']) || !empty($card['listen_only'])
+            || !in_array($card['driver'] ?? 'kiss', ['kiss', 'agw', 'vara'], true)))) {
+            return;
+        }
+        // This link asks for a read-only preview of one partner's normal next candidate.
+        $selected = is_string($_GET['airtime_peer'] ?? null) ? strtoupper(wp_unslash($_GET['airtime_peer'])) : '';
+        if ($selected !== $call) {
+            echo '<p><a href="' . esc_url(add_query_arg('airtime_peer', $call, admin_url('admin.php?page=cm-fido-packet-forwarding')))
+                . '#bbs-airtime-' . esc_attr($call) . '">Estimate airtime for next queued message</a></p>';
+            return;
+        }
+        $peer = $steps['peer'] ?: (string) ($entry['peer'] ?? $call);
+        $packetSettings = (array) get_option(self::OPTION_NAME, []);
+        $maps = (array) ($packetSettings['port1']['maps'] ?? []);
+        $peers = $port === 1 ? array_column(array_filter($maps, static fn(array $map): bool => !empty($map['enabled'])), 'callsign') : [$peer];
+        $probe = new CM_FIDO_AX25_FBB_Forwarder((string) ($packetSettings['nodecall'] ?? ''),
+            static fn(): bool => false, static function (): void {}, transportPort: $port);
+        try {
+            $row = $probe->selectScheduled($call, $peer, self::configured_outgoing_routes(), $peers);
+        } catch (RuntimeException $error) {
+            $row = null;
+        }
+        $text = 'No eligible queued message for the current route.';
+        if ($row) {
+            $size = strlen((string) $row->raw_message);
+            $seconds = $estimate($size + min(240, strlen((string) $row->subject)) + 140);
+            $text = sprintf('Next queued message: %d stored bytes, approximately %d s before compression and retries.', $size, $seconds);
+        }
+        echo '<p id="bbs-airtime-' . esc_attr($call) . '">' . esc_html($text) . '</p>';
     }
 
     /** @return array<string,mixed> */

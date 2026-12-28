@@ -152,6 +152,7 @@ final class CM_FIDO_AXIP_Terminal
     public bool $closing = false;
     private CM_FIDO_AXIP_Application $app;
     private float $nextTick = 0;
+    private bool $yapp = false;
 
     public function __construct(array $environment,array $station,string $address,string $application,string $call)
     {
@@ -178,9 +179,11 @@ final class CM_FIDO_AXIP_Terminal
                 if ($bytes === false || strlen($this->output)+strlen($bytes)>1048576) throw new RuntimeException();
                 $this->output .= $bytes;
                 $this->closing = $result['closing'];
+                $this->yapp = !empty($result['yapp']);
             }
             $now = hrtime(true)/1e9;
-            if (!$this->closing && $this->app->idle() && $now >= $this->nextTick && strlen($this->output)<65536) {
+            if (!$this->closing && $this->app->idle() && $now >= $this->nextTick
+                && ($this->yapp ? $this->output === '' : strlen($this->output) < 65536)) {
                 $this->app->submit(['op'=>'tick']);
                 $this->nextTick = $now+0.25;
             }

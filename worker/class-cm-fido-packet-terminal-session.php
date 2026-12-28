@@ -50,6 +50,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private array $traceOptions = [];
     private array $textMonitorPorts = [];
     private array $monitorLines = [];
+    private ?CM_FIDO_AX25_Link_Trace $linkTrace = null;
     private ?array $js8Console = null;
     private int $monitorPaneTop = 0;
     private array $traceCursors = [];
@@ -155,7 +156,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private ?CM_FIDO_Terminal_Door $door = null;
     private string $browserDoorId = '';
     private bool $browserGeneralDoor = false;
-    private CM_FIDO_Terminal_Download|CM_FIDO_Terminal_Upload|CM_FIDO_Terminal_Zmodem_Upload|null $download = null;
+    private CM_FIDO_Terminal_Download|CM_FIDO_Terminal_Upload|CM_FIDO_Terminal_Zmodem_Upload|CM_FIDO_Terminal_Yapp|null $download = null;
     private ?Closure $downloadConfirmed = null;
     private bool $doorAfterLaunch = false;
     private float $doorShortcutUntil = 0.0;
@@ -483,6 +484,20 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
             if ($this->download !== null) {
+                if ($this->download instanceof CM_FIDO_Terminal_Yapp) {
+                    if ($this->afterCr) {
+                        $this->afterCr = false;
+                        if ($byte === "\n" || $byte === "\0") {
+                            continue;
+                        }
+                    }
+                    $this->download->input($byte, hrtime(true) / 1e9);
+                    $this->pumpDownload();
+                    if ($this->download === null) {
+                        return;
+                    }
+                    continue;
+                }
                 $literalIac = $this->telnetState === 1 && $byte === "\xff";
                 $command = $this->consumeTelnet(ord($byte));
                 if (!$this->binaryInput || !$this->binaryOutput) {
@@ -1465,8 +1480,19 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function fileCaller(): ?array
     {
-        return !$this->packet && !$this->bpqTerm && class_exists('CM_FIDO_Files') && CM_FIDO_Files::terminal_enabled()
+        return !$this->bpqTerm && (!$this->packet || $this->yappPolicy() !== [])
+            && class_exists('CM_FIDO_Files') && CM_FIDO_Files::terminal_enabled()
             ? CM_FIDO_QWK_State::caller($this->userId, $this->packetId) : null;
+    }
+
+    private function yappPolicy(bool $refresh = false): array
+    {
+        $port = (int) ($this->station['ax25_file_port'] ?? 0);
+        if (!$this->packet || $port < 1 || !class_exists('CM_FIDO_Radio_Link_Options')) {
+            return [];
+        }
+        $policy = CM_FIDO_Radio_Link_Options::configured($port, $refresh);
+        return !empty($policy['yapp']) && !empty($policy['rate']) ? $policy : [];
     }
 
     private function showFileAreas(): void
@@ -1508,10 +1534,14 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $this->printScreenHelp();
         $this->printLine('AREAS, AREA <id>, LIST, SEARCH <words>, NEW [YYYY-MM-DD], MORE, PREV');
-        $this->printLine('INFO <id>, BROWSE <id> [page], GET <id> [YMODEM|ZMODEM]');
+        $this->printLine('INFO <id>, BROWSE <id> [page], GET <id>' . ($this->packet ? ' [YAPP]' : ' [YMODEM|ZMODEM]'));
         $this->printLine('Browse ZIP, TAR, ARJ, and with the optional decoder 7z, RAR, LZH and extended/compressed TAR.');
-        $this->printLine('MARK <ids>, UNMARK <ids>, BATCH [LIST|CLEAR|YMODEM|ZMODEM]');
-        $this->printLine('UPLOAD [YMODEM|ZMODEM] <area-id> <description>, BACK');
+        if (!$this->packet) {
+            $this->printLine('MARK <ids>, UNMARK <ids>, BATCH [LIST|CLEAR|YMODEM|ZMODEM]');
+            $this->printLine('UPLOAD [YMODEM|ZMODEM] <area-id> <description>, BACK');
+        } else {
+            $this->printLine('Start YAPP receive in your packet terminal. BACK returns to the node.');
+        }
         $this->printLine('Transit-only file echoes are private; sysops manage FileFix and downlinks in File Settings.');
     }
 
@@ -1814,6 +1844,10 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function downloadCatalogFile(string $argument, string $caller_key): void
     {
+        if ($this->packet) {
+            $this->downloadYapp($argument, $caller_key);
+            return;
+        }
         if (!preg_match('/^([1-9][0-9]*)(?: +(YMODEM|ZMODEM))?$/iD', $argument, $parts)) {
             $this->printLine('Use GET <id> [YMODEM|ZMODEM].');
             return;
@@ -1831,6 +1865,50 @@ final class CM_FIDO_Packet_Terminal_Session
         $protocol = strtolower($parts[2] ?? ($this->callerPreferences()['protocol'] ?? 'zmodem'));
         $this->beginDownload($protocol, $file['filename'], $file['stream'], $file['length'],
             static fn(): bool => CM_FIDO_Files::record_terminal_download($id, $caller_key, $protocol));
+    }
+
+    private function downloadYapp(string $argument, string $callerKey): void
+    {
+        if (!preg_match('/^([1-9][0-9]{0,18})(?: +YAPP)?$/iD', $argument, $parts)) {
+            $this->printLine('Use GET <id> [YAPP].');
+            return;
+        }
+        $policy = $this->yappPolicy(true);
+        $id = (int) $parts[1];
+        $details = CM_FIDO_Files::file_details($id);
+        if (!$policy || !$details || !$details['can_download']) {
+            $this->printLine('File unavailable or download access is disabled.');
+            return;
+        }
+        $length = (int) $details['byte_count'];
+        $paclen = max(1, (int) ($this->station['ax25_file_paclen'] ?? 180));
+        $block = max(1, min(250, $paclen - 3));
+        $budget = static fn(int $bytes): ?int => CM_FIDO_Radio_Link_Options::airtime(
+            $bytes + 120 + 3 * (int) ceil($bytes / $block), (int) $policy['rate'], $paclen
+        );
+        $estimate = $budget($length);
+        if ($length > (int) $policy['max_bytes'] || $estimate === null || $estimate > (int) $policy['max_seconds']) {
+            $this->printLine('File exceeds this port\'s YAPP size or estimated airtime limit.');
+            return;
+        }
+        $file = CM_FIDO_Files::terminal_download($id);
+        if (!$file || $file['length'] !== $length) {
+            if ($file) {
+                fclose($file['stream']);
+            }
+            $this->printLine('File unavailable or changed. Try again.');
+            return;
+        }
+        require_once __DIR__ . '/class-cm-fido-terminal-yapp.php';
+        try {
+            $this->download = new CM_FIDO_Terminal_Yapp($file['stream'], $file['filename'], $length, $block, hrtime(true) / 1e9);
+        } catch (InvalidArgumentException $error) {
+            fclose($file['stream']);
+            $this->printLine('Could not start YAPP.');
+            return;
+        }
+        $this->downloadConfirmed = static fn(): bool => CM_FIDO_Files::record_terminal_download($id, $callerKey, 'yapp');
+        $this->printLine(sprintf('%s (%d bytes, ~%d s airtime). Start YAPP receive.', $file['filename'], $length, $estimate));
     }
 
     private function downloadQwk(string $protocol): void
@@ -1924,7 +2002,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private function pumpDownload(): void
     {
         $transfer = $this->download;
-        $this->output .= str_replace("\xff", "\xff\xff", $transfer->output());
+        $bytes = $transfer->output();
+        $this->output .= $transfer instanceof CM_FIDO_Terminal_Yapp ? $bytes : str_replace("\xff", "\xff\xff", $bytes);
         if ($transfer->result() === null) {
             return;
         }
@@ -1963,6 +2042,11 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->batchFailure = '';
         $this->prompt();
+    }
+
+    public function sendingYapp(): bool
+    {
+        return $this->download instanceof CM_FIDO_Terminal_Yapp;
     }
 
     private function clearTerminalScreen(): void
@@ -2046,6 +2130,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 $this->printLine('MHEARD port [callsign pattern] shows elapsed time. MHU shows UTC; JS8 entries are observations.');
                 $this->printLine('MON port [port ...] shows AX.25 headers, VARA events, and JS8 RX/TX activity. MON OFF stops monitoring.');
+                if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+                    $this->printLine('MON TRACE port peer [PAYLOAD] follows one local AX.25 link.');
+                }
                 $this->printLine('UNPROTO port [destination[,digipeaters]] sends UI frames on an enabled KISS port.');
                 if (CM_FIDO_Packet_Chat::enabled()) {
                     $this->printLine('CHAT [topic] - Join packet chat');
@@ -3403,7 +3490,8 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         $this->suspendMonitorPane();
-        $this->js8Console = ['port' => $port, 'local_time' => !empty($ports[$port]['js8_console_local_time']), 'mailbox_request' => null, 'mailbox_offer' => null, 'driver' => (string) ($ports[$port]['driver'] ?? ''), 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines]];
+        $this->js8Console = ['port' => $port, 'local_time' => !empty($ports[$port]['js8_console_local_time']), 'mailbox_request' => null, 'mailbox_offer' => null, 'driver' => (string) ($ports[$port]['driver'] ?? ''), 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines, $this->linkTrace]];
+        $this->linkTrace = null;
         $this->js8Console['DEBUG'] = get_user_meta($this->userId, 'cm_fido_js8_debug', true) === 'on';
         $this->js8Console['SHOWHB'] = get_user_meta($this->userId, 'cm_fido_js8_showhb', true) !== 'off';
         $this->js8Console['pending'] = [];
@@ -3420,7 +3508,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function closeJs8Console(): void
     {
-        [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines] = $this->js8Console['previous'];
+        [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines, $this->linkTrace] = $this->js8Console['previous'] + [3 => null];
         $this->js8Console = null;
         $this->menu = [];
         if ($this->ansiDisplay()) {
@@ -4042,6 +4130,10 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('Sign in as an approved linked packet user.');
             return;
         }
+        if (preg_match('/^TRACE(?:\s|$)/iD', $argument)) {
+            $this->configureLinkTrace($argument);
+            return;
+        }
         if (!preg_match('/^[1-9][0-9]{0,2}(?: +[1-9][0-9]{0,2})*$/D', $argument)) {
             $this->printLine('Use MON port [port ...], for example MON 3 4 5, or MON OFF.');
             return;
@@ -4058,6 +4150,10 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($ports !== $this->textMonitorPorts) {
             $this->monitorLines = [];
         }
+        if ($this->linkTrace !== null) {
+            $this->linkTrace = null;
+            $this->monitorLines = $this->traceCursors = [];
+        }
         $this->textMonitorPorts = $ports;
         $this->traceCursors = array_intersect_key($this->traceCursors, array_flip($ports));
         if ($this->splitMonitor()) {
@@ -4065,6 +4161,39 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->printLine('Monitoring ' . (count($ports) === 1 ? 'Port ' : 'Ports ')
             . implode(', ', $ports) . ' in UTC. Use MON OFF to stop.');
+    }
+
+    private function configureLinkTrace(string $argument): void
+    {
+        if (!CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+            $this->printLine('Sysop access required for link trace.');
+            return;
+        }
+        if (!preg_match('/^TRACE +([1-9][0-9]{0,2}) +([A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?)(?: +(PAYLOAD))?$/iD', $argument, $parts)) {
+            $this->printLine('Use MON TRACE <port> <peer> [PAYLOAD] or MON OFF.');
+            return;
+        }
+        $port = (int) $parts[1];
+        $card = $port === 1 ? ['enabled' => true, 'driver' => 'axip'] : (CM_FIDO_KISS_Port_Settings::ports()[$port] ?? []);
+        if (empty($card['enabled']) || !in_array($card['driver'] ?? 'kiss', ['axip', 'kiss', 'agw'], true)) {
+            $this->printLine('Choose an enabled AX/IP, KISS, or BPQtoAGW port.');
+            return;
+        }
+        $settings = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
+        $keys = $port === 1 ? ['nodecall', 'bbs_appl_call', 'chat_appl_call'] : ['nodecall'];
+        $local = [];
+        foreach ($keys as $key) {
+            $local[] = preg_replace('/-0$/D', '', strtoupper(trim((string) ($settings[$key] ?? ''))));
+        }
+        $peer = preg_replace('/-0$/D', '', strtoupper($parts[2]));
+        require_once __DIR__ . '/class-cm-fido-ax25-link-trace.php';
+        $this->linkTrace = new CM_FIDO_AX25_Link_Trace($peer, array_filter($local), isset($parts[3]));
+        $this->textMonitorPorts = [$port];
+        $this->traceCursors = $this->monitorLines = [];
+        if ($this->splitMonitor()) {
+            $this->redrawMonitorView();
+        }
+        $this->printLine(sprintf('Link trace for %s on Port %d in UTC. Use MON OFF to stop.', $peer, $port));
     }
 
     private function configureTrace(string $line): void
@@ -4222,23 +4351,43 @@ final class CM_FIDO_Packet_Terminal_Session
         $generation = (string) $snapshot['generation'];
         $latest = (int) $snapshot['latest'];
         $cursor = $this->traceCursors[$port] ?? null;
-        if ($cursor === null) {
+        $trace = $this->linkTrace;
+        if ($trace !== null && !CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+            $this->stopTextMonitor();
+            return;
+        }
+        if ($cursor === null && $trace === null) {
             $this->traceCursors[$port] = ['generation' => $generation, 'sequence' => $latest];
             return;
         }
-        $after = $cursor['generation'] === $generation ? $cursor['sequence'] : 0;
+        $sameGeneration = ($cursor['generation'] ?? '') === $generation;
+        $after = $sameGeneration ? $cursor['sequence'] : 0;
+        if (!$sameGeneration) {
+            $trace?->reset();
+        }
         $console = $this->js8Console !== null && $this->js8Console['port'] === $port;
         $now = time();
         $poll = $console && !empty($this->js8Console['watch']) && $now >= ($this->js8Console['poll_at'] ?? 0)
             && strlen($this->output) < 16384;
-        if (!$poll && $cursor['generation'] === $generation && $latest <= $after && (!$console || !$this->js8Console['pending'])) {
+        if (!$poll && $sameGeneration && $latest <= $after && (!$console || !$this->js8Console['pending'])) {
             return;
         }
         $this->traceCursors[$port] = ['generation' => $generation, 'sequence' => $latest];
         $monitorLinesBefore = $this->monitorLines;
         $outputBefore = strlen($this->output);
+        $capture = $trace?->payload ? CM_FIDO_Radio_Link_Options::configured($port, true) : [];
+        $showPayload = ($capture['trace_peer'] ?? '') === $trace?->peer && (int) ($capture['trace_until'] ?? 0) > $now;
         foreach ($snapshot['events'] as $event) {
             if ((int) $event['seq'] <= $after || strlen($this->output) >= 16384) {
+                continue;
+            }
+            if ($trace !== null) {
+                $text = $trace->line($event, $port, $showPayload);
+                if ($text !== null) {
+                    foreach (explode("\n", $text) as $part) {
+                        $this->printMonitorLine($part, $port);
+                    }
+                }
                 continue;
             }
             if (isset($event['js8_control'])) {
@@ -4525,7 +4674,8 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->web) {
             return 'Web';
         }
-        return $this->packet ? 'AX/IP' : ($this->bpqTerm ? 'BPQTermTCP' : ($this->telnet ? 'Telnet' : 'SSH'));
+        return $this->packet ? ((int) ($this->station['ax25_file_port'] ?? 1) > 1 ? 'AX.25' : 'AX/IP')
+            : ($this->bpqTerm ? 'BPQTermTCP' : ($this->telnet ? 'Telnet' : 'SSH'));
     }
 
     private function recordPort2Heard(): bool
@@ -4565,7 +4715,15 @@ final class CM_FIDO_Packet_Terminal_Session
     public function tick(): void
     {
         if ($this->download !== null) {
-            $this->download->tick(microtime(true));
+            if ($this->download instanceof CM_FIDO_Terminal_Yapp) {
+                // Send the initial YAPP record after the text has left this application.
+                if ($this->output !== '') {
+                    return;
+                }
+                $this->download->tick(hrtime(true) / 1e9);
+            } else {
+                $this->download->tick(microtime(true));
+            }
             $this->pumpDownload();
             return;
         }
@@ -5898,6 +6056,7 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $this->suspendMonitorPane();
         $this->textMonitorPorts = $this->traceCursors = $this->monitorLines = [];
+        $this->linkTrace = null;
     }
 
     private function callerRows(): int

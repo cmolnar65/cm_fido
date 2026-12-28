@@ -4,6 +4,12 @@
 
 Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. Earlier checkpoints remain below as historical evidence.
 
+## Radio link tools local acceptance
+
+- **Forwarding.** Set the intended port's link bit rate and preview a known queued message on its forwarding card. On a controlled AX/IP, KISS or VARA link, compare the encoded size and link or modem progress with the final mailbox confirmation. Refuse or interrupt a test transfer and check that it does not gain a confirmation.
+- **YAPP.** Enable one test port and confirm an approved caller can browse and download a published file over an interactive AX.25 connection. Check byte and airtime refusals, final receipts, resume, Listen Only, and normal FBB ownership. Compare a real YAPP or YAPP-C client's completed file with the original.
+- **Trace.** Sign in as a sysop and follow a test peer with `MON TRACE port peer`. Exercise connect, repeated packets and disconnect. Arm payload capture for that peer, verify that only the explicit payload view shows its bounded prefix, then verify expiry and normal `MON` behavior.
+
 ## Phases 24–30 local acceptance
 
 Verify the installed and running build before testing. KISS NET/ROM is opt-in per channel. Each directed NODES update includes the home station in its header and at most 25 eligible learned routes by default. Choose zero for a home-station-only announcement. The configured cap applies to advertisements. The channel keeps its learned routes for local routing. See [KISS NET/ROM setup](../INSTALL.md#optional-netrom-over-kiss).

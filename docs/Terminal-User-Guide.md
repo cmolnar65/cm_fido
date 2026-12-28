@@ -175,6 +175,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 | `MHEARD port [pattern]`, `MH port [pattern]`, `M port [pattern]` | Show time elapsed since a station was last heard, as days, hours, minutes, and seconds. |
 | `MHU port [pattern]` | Show the last-heard time in UTC. Both heard commands require a port with MHEARD enabled and accept `*` and `?`. Port 1 tracks heard packet stations. Port 2 tracks authenticated terminal callsigns and transports. Radio ports, including JS8Call, JS8Net and JS8Modem, show recent stations from their persistent per-port logs. JS8 source calls are decoded observations, not authenticated identities; slash callsign patterns are accepted on JS8 ports. |
 | `MON port [port ...]` | Over Telnet, SSH, or the web terminal, monitor multiple ports with a command such as `MON 3 4 5 6`. AX/IP, KISS, and BPQtoAGW show AX.25 frame headers. VARA shows modem events such as busy, signal reports, PTT state, buffer counts, connections, disconnects, and faults. Every record shows UTC and the port number. ANSI mode colors records by port. The feed pauses in BBS, FIDO, or a remote connection. |
+| `MON TRACE port peer [PAYLOAD]` | Sysop only. Follow one local AX/IP, KISS or BPQtoAGW peer's connection requests, confirmations, repeated sequences, reset and disconnect frames. `PAYLOAD` shows captured hex prefixes when the sysop has armed capture for that port and peer. End with `MON OFF`. |
 | `MON OFF`, `MON 0` | Stop monitoring and restore the full terminal. |
 | `CLR` | Clear the screen from a local command prompt and redraw the current prompt or a fresh menu. On legacy packet terminals, screen clearing depends on form-feed support. |
 | `CONNECT [port] callsign-or-alias` | With no port, use Port 1 and its callsign or alias lookup. Specify an enabled transmit-capable radio port and an exact callsign for a direct AX.25 connection. `C`, `CON`, and `NC` use the same handler. Use `/DISCONNECT` to cancel or return. |
@@ -442,7 +443,9 @@ Pending accounts can download public mail. To upload replies, sign in with a ver
 
 ## Caller file areas
 
-Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. From the Main Menu choose **Files and offline mail → Browse files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. Interactive AX.25 and BPQTermTCP sessions do not offer this catalog. Verified callers can upload to an eligible area using YMODEM or ZMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it. FidoNet transit-only file areas are never offered to callers; network subscriptions and replacements are managed by the sysop in WordPress File Settings or by authorized remote FileFix requests, not through the Files menu.
+Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. From the Main Menu choose **Files and offline mail → Browse files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. On an enabled AX.25 port, approved callers can browse the same catalog and download one published file at a time with YAPP. Verified callers can upload to an eligible area using YMODEM or ZMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it. FidoNet transit-only file areas are private worker areas managed in WordPress File Settings or by authorized FileFix requests.
+
+On a connected AX.25 terminal, enter `FILES`, choose a file with `LIST` or `INFO <id>`, then enter `GET <id> YAPP`. Start YAPP receive in your terminal. The port's file-size and estimated airtime limits apply. YAPP-C checksums and client-requested offsets work with compatible receivers. Use the same catalog entry when resuming. The BBS records a receipt after the client acknowledges end of transfer. BPQTermTCP callers can use the web catalog.
 
 | Command | Action |
 | --- | --- |
@@ -456,6 +459,7 @@ Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has en
 | `INFO <id>` | Read the description and see download availability. |
 | `BROWSE <id> [page]` | List eligible archive member names and sizes without extraction. |
 | `GET <id> [YMODEM\|ZMODEM]` | Download one file in a Telnet client with binary mode enabled in both directions. The default protocol comes from Caller Settings. |
+| `GET <id> [YAPP]` | Download one file on a connected AX.25 port with YAPP enabled. |
 | `MARK <ids>` / `UNMARK <ids>` | Select or deselect up to 20 downloadable files; separate IDs with spaces or commas. Marked entries show an asterisk. |
 | `BATCH LIST` / `BATCH CLEAR` | Review or clear the current selection. |
 | `BATCH [YMODEM\|ZMODEM]` | Download selected files in one binary Telnet transfer session. |

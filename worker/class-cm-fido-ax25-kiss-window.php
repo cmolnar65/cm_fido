@@ -84,6 +84,15 @@ final class CM_FIDO_AX25_KISS_Window
         return count($this->pending);
     }
 
+    public function unacknowledgedBytes(): int
+    {
+        $bytes = $this->bytes;
+        foreach ($this->pending as $frame) {
+            $bytes += strlen($frame) - 1;
+        }
+        return $bytes;
+    }
+
     public function queued(): int
     {
         return $this->chunks;

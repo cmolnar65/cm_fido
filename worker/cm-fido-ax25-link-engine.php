@@ -549,6 +549,20 @@ final class CM_FIDO_AX25_Link_Engine
         return array_map(static fn($link) => $link['application_bytes'] ?? 0, $this->links);
     }
 
+    /** Application bytes still queued or awaiting acknowledgment on this direct link. */
+    public function unacknowledgedApplicationBytes(string $peer): ?int
+    {
+        $link = $this->links[$peer] ?? [];
+        if (($link['state'] ?? '') !== 'connected') {
+            return null;
+        }
+        if (isset($link['kiss_window'])) {
+            return $link['kiss_window']->unacknowledgedBytes();
+        }
+        $pending = $link['pending_i_frame'] ?? '';
+        return max(0, strlen($pending) - 18) + $link['application_bytes'] - count($link['application_queue']);
+    }
+
     public function diagnostics(string $peer): array
     {
         $link = $this->links[$peer] ?? [];

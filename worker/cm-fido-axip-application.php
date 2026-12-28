@@ -91,7 +91,8 @@ try {
         } elseif ($terminal) {
             if ($op==='input') $terminal->receive(base64_decode($request['data'],true));
             $terminal->tick();
-            cm_fido_application_reply(['seq'=>$sequence,'data'=>base64_encode($terminal->output),'closing'=>$terminal->closing]);
+            cm_fido_application_reply(['seq'=>$sequence,'data'=>base64_encode($terminal->output),'closing'=>$terminal->closing,
+                'yapp'=>$terminal instanceof CM_FIDO_Packet_Terminal_Session && $terminal->sendingYapp()]);
             $terminal->output = '';
         } else {
             $result = $sender->applicationStep($peer,$request);

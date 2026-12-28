@@ -247,6 +247,12 @@ In **Ports & Radio → Radio ports**, edit the TCP KISS card. Set a nonzero **QU
 
 View learned routes and the next schedule in the live KISS card. `CONNECT port callsign` can use a learned route from that port's table. Transit stays within the KISS channel and respects direct terminal and FBB link ownership. Use the existing FBB Connect script for scheduled direct mailbox forwarding.
 
+### Optional AX.25 YAPP downloads
+
+Enable the file catalog, publish a small test file in a readable area with downloads enabled, and open **Mail & Forwarding → Forwarding partners → Link bit rates, YAPP and trace capture**. Set the port's effective bit rate, byte limit and estimated airtime limit. Enable YAPP for the intended AX/IP, TCP KISS or BPQtoAGW port. Restart the KISS worker when idle to open the optional inbound listener. KISS and BPQtoAGW callers connect to the station's NODECALL on that channel. AX/IP callers use the existing interactive admission and login settings.
+
+On the test link, sign in as an approved caller and use `FILES` then `GET <id> YAPP`. Test with a compatible receiver, including a canceled transfer and a resumed download. Check the resulting bytes and receipt. Listen Only suspends KISS caller sessions, and automatic forwarding retains ownership of links already in use.
+
 ### Optional BPQ IPv4 gateway on Port 1
 
 The **BPQ IPv4 gateway** card in **Anything Goes BBS → Ports & Radio → IP gateway** is off by default and saves independently. Port 1 AX/IP, NET/ROM, and packet applications work independently of the gateway.

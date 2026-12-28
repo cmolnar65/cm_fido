@@ -25,10 +25,11 @@ final class CM_FIDO_AXIP_Login
 
     private function terminal(string $address, string $call): object
     {
+        $station = $this->station + ['ax25_file_port' => 1, 'ax25_file_paclen' => 180];
         if ($this->environment) {
-            return new CM_FIDO_AXIP_Terminal($this->environment,$this->station,$address,$this->application,$call);
+            return new CM_FIDO_AXIP_Terminal($this->environment,$station,$address,$this->application,$call);
         }
-        return new CM_FIDO_Packet_Terminal_Session($this->station,false,$address,true,false,$this->application);
+        return new CM_FIDO_Packet_Terminal_Session($station,false,$address,true,false,$this->application);
     }
 
     public function handle(array $frame, array $maps, $socket, string $remote, string $address, bool $verifiedBaseAlias = false, ?callable $reply = null, ?callable $openForwarding = null): bool

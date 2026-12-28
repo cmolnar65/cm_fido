@@ -17,6 +17,26 @@ final class CM_FIDO_AXIP_Monitor
     private int $published = -1;
     private int $lastPublish = 0;
     private array $events = [];
+    private string $payloadPeer = '';
+    private int $payloadUntil = 0;
+    private array $localCalls = [];
+
+    public function capture(array $options, array $localCalls = []): void
+    {
+        $peer = (string) ($options['trace_peer'] ?? '');
+        $until = (int) ($options['trace_until'] ?? 0);
+        if ($peer === $this->payloadPeer && $until === $this->payloadUntil && $localCalls === $this->localCalls) {
+            return;
+        }
+        $this->payloadPeer = $peer;
+        $this->payloadUntil = $until;
+        $this->localCalls = $localCalls;
+        foreach ($this->events as &$event) {
+            unset($event['payload_hex'], $event['payload_until']);
+        }
+        unset($event);
+        $this->published = -1;
+    }
 
     public function __construct(string $path)
     {
@@ -39,18 +59,29 @@ final class CM_FIDO_AXIP_Monitor
             $pid = isset($raw[$offset]) ? ord($raw[$offset]) : -1;
         }
         $seq = ++$this->sequence;
-        $this->events[$seq % 128] = [
-            'seq' => $seq, 'time' => time(), 'tx' => $tx, 'ui' => $ui,
+        $now = time();
+        $event = [
+            'seq' => $seq, 'time' => $now, 'tx' => $tx, 'ui' => $ui,
             'information' => $information, 'control' => $control, 'pid' => $pid,
             'nodes' => $ui && $pid === 0xCF && $frame['destination'] === 'NODES',
             'from' => (string) $frame['source'], 'to' => (string) $frame['destination'],
             'length' => (int) $frame['frame_bytes'],
         ];
+        if ($information && $pid >= 0 && $now < $this->payloadUntil && $this->payloadPeer !== ''
+            && (($event['from'] === $this->payloadPeer && in_array($event['to'], $this->localCalls, true))
+                || ($event['to'] === $this->payloadPeer && in_array($event['from'], $this->localCalls, true)))) {
+            $event['payload_hex'] = bin2hex(substr($raw, $offset + 1, 32));
+            $event['payload_until'] = $this->payloadUntil;
+        }
+        $this->events[$seq % 128] = $event;
     }
 
     public function publish(): void
     {
         $now = time();
+        if ($this->payloadUntil && $now >= $this->payloadUntil) {
+            $this->capture([]);
+        }
         if ($now === $this->lastPublish || $this->published === $this->sequence) {
             return;
         }

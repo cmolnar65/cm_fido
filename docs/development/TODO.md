@@ -67,5 +67,4 @@ Implemented on `develop` and covered by the Convers worker, codec, recovery, fin
 
 ## Future exploration
 
-- [ ] Review HAMTERM from [bulletin 625](https://cmolnar.com/b/625) and identify features worth adapting for Anything Goes BBS. Future research, outside the phases 14–17 development series.
 - [ ] Evaluate whether the BBS listing in the [monthly bulletin](https://cmolnar.com/b/625) could support routing or other station uses. Check its fields, update cadence, and suitability before considering integration. Future research.

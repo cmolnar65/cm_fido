@@ -2303,6 +2303,7 @@ function cm_fido_axip_run(array $options): int
         }
         if ($now - $last_forwarding_status >= 10) {
             CM_FIDO_DB_Diagnostics::flush();
+            $monitor->capture(CM_FIDO_Radio_Link_Options::configured(1, true), [(string) $config['nodecall'], ...array_keys($application_logins)]);
             $stations = [];
             foreach ($peer_calls as $call) {
                 $stations[$call] = $link_engine->diagnostics($call) + $fbb_forwarder->diagnostics($call);
