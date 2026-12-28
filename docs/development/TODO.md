@@ -15,6 +15,8 @@
 - [ ] Confirm installed behavior using the [phases 14–17 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-1417-local-acceptance).
 - [x] Implement phases 18–23 across contextual help, AX/IP partner and NET/ROM history, BID evidence, RF transmission history and spool alerts.
 - [ ] Confirm installed behavior using the [phases 18–23 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-1823-local-acceptance).
+- [x] Implement phases 24–30 across KISS NET/ROM, database timing, worker resources, retention previews, lazy loading, browser and terminal workflow coverage, and off-air benchmarks.
+- [ ] Confirm installed behavior using the [phases 24–30 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-2430-local-acceptance).
 - [ ] Keep the 0.6.0 version change, Plugin Check, release tag and main merge for explicit release authorization.
 - [x] Shared Inbox and Sent, mode-aware replies and forwarding, audited mailbox review and scoped emergency RF permissions (`f88d11d`).
 - [x] Eight WordPress sections, dashboard, guided setup and task search (`3a5ff74`).
@@ -34,7 +36,7 @@ See the [handoff](Anything_Goes_BBS_Development_Handoff_058.md) and [deferred ro
 
 ## 2. Packet radio and forwarding
 
-- [ ] **9. NET/ROM over KISS** — Extend NET/ROM networking to physical RF packet ports.
+- [ ] **NET/ROM over KISS** — Implemented, pending local testing with a configured KISS peer. Verify the advertised route cap and per-channel isolation.
 - [ ] **13. Shared HF transmitter coordination** — **On hold.** Prevent simultaneous transmissions by Dire Wolf and VARA HF when they share a radio.
 
 ## 3. BPQ IPv4 gateway

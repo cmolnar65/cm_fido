@@ -4,6 +4,20 @@
 
 Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. Earlier checkpoints remain below as historical evidence.
 
+## Phases 24–30 local acceptance
+
+Verify the installed and running build before testing. KISS NET/ROM is opt-in per channel. Each directed NODES update includes the home station in its header and at most 25 eligible learned routes by default. Choose zero for a home-station-only announcement. The configured cap applies to advertisements. The channel keeps its learned routes for local routing. See [KISS NET/ROM setup](../INSTALL.md#optional-netrom-over-kiss).
+
+| Phase | Check after installing locally |
+| --- | --- |
+| 24 | Use a controlled KISS peer. Inspect captured NODES frames with 0, a lower cap and 25 learned routes, including enough eligible routes to exceed the limit. Check quality order, same-channel routing, outbound `CONNECT`, route expiry, Listen only and unchanged AX/IP operation. Verify the configured peer accepts directed NODES updates. |
+| 25 | In **Database diagnostics**, time every read with a temporary low threshold. Compare mail and queue operations with local database timings. Restore representative settings, then compare worker timing with diagnostics enabled and disabled. |
+| 26 | Compare Worker Status memory, CPU, task and socket readings with the local host. Enable sampling, run a controlled workload through several samples, let it drain, then restart a worker and check that the restarted invocation starts a new trend. |
+| 27 | Use a disposable copy with old eligible mail, live deliveries, unresolved recovery records and restorable trash. Preview counts and ages, run the database batch, and compare results. Compare the worker file preview with local logs and staging files. |
+| 28 | Open ordinary WordPress pages and then each enabled optional feature on first use. Exercise cron, a worker restart and the relevant admin actions. Check that inactive features stay deferred and active routes remain available. |
+| 29 | Repeat caller and sysop workflows in your installed web browser, Web Terminal, SSH and ANSI Telnet. Verify help, keyboard navigation, permissions, retention preview and a real scripted BBS connection. |
+| 30 | Run the [off-air benchmark](../Off-Air-Benchmarks.md) twice with the same fixture, host, build and storage path. Compare latency and throughput, and confirm the private spool drains. Keep modem and radio hardware out of this benchmark. |
+
 ## Phases 18–23 local acceptance
 
 After installing on a disposable station, verify the WordPress and worker build revisions before testing. AX/IP partner and NET/ROM history use the retained Port 1 log. RF worker history keeps the current metadata journal and one rotated copy per worker. The Dashboard samples queue trends through WordPress cron and uses the existing opt-in administrator digest. See [WordPress administration](../WordPress-Administration.md).
