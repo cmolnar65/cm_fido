@@ -47,10 +47,12 @@ final class CM_FIDO_RF_History
         if ($path==='' || is_link($path) || is_link($path.'.1')) return;
         clearstatcache(true,$path);
         $size=is_file($path) ? @filesize($path) : 0;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.rename_rename -- Rotate the local journal with a same-filesystem rename.
         if ($size>=self::LIMIT && !@rename($path,$path.'.1')) {
             self::$dropped[$source]=$dropped+count($rows);
             return;
         }
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- The standalone worker needs a local append descriptor for the nonblocking lock.
         $file=@fopen($path,'ab');
         if (!$file) {
             self::$dropped[$source]=$dropped+count($rows);
@@ -59,9 +61,11 @@ final class CM_FIDO_RF_History
         try {
             $payload=$dropped ? json_encode(['omitted'=>$dropped,'at'=>time()])."\n" : '';
             foreach ($rows as $row) $payload.=json_encode($row)."\n";
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Append only while holding the nonblocking lock on this descriptor.
             if (flock($file,LOCK_EX|LOCK_NB) && @fwrite($file,$payload)===strlen($payload)) unset(self::$dropped[$source]);
             else self::$dropped[$source]=$dropped+count($rows);
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the worker's journal descriptor and its lock.
             fclose($file);
         }
     }
@@ -69,6 +73,7 @@ final class CM_FIDO_RF_History
     public static function read(string $path,int $port,string $driver,string $state): ?array
     {
         if (!is_file($path) || is_link($path)) return null;
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Open the local journal for bounded reads and seeking near its tail.
         $file=@fopen($path,'rb');
         if (!$file) return null;
         $rows=[];
@@ -89,6 +94,7 @@ final class CM_FIDO_RF_History
                 if (count($rows)>200) array_shift($rows);
             }
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the bounded journal reader on all exits.
             fclose($file);
         }
         return compact('rows','omitted');
@@ -101,6 +107,7 @@ final class CM_FIDO_RF_History
         $rows=[];
         if ($driver==='' || $driver==='aprs') {
             $table=CM_FIDO_APRS_Messages::table();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check current availability of the optional APRS table before reading its live transmission history.
             if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s',$wpdb->esc_like($table)))===$table) {
                 $aprs=$wpdb->get_results($wpdb->prepare("SELECT id,port,state,created_at,next_attempt,attempts FROM %i
                     WHERE kind='outbound' AND port>=3 AND (%d=0 OR port=%d) ORDER BY id DESC LIMIT 200",$table,$port,$port),ARRAY_A);
@@ -125,8 +132,11 @@ final class CM_FIDO_RF_History
             }
             if ($numbers && CM_FIDO_Packet_Bulletins::mailboxPortColumn()) {
                 $markers=implode(',',array_fill(0,count($numbers),'%d'));
-                $packets=$wpdb->get_results($wpdb->prepare("SELECT id,mail_port,state,state_detail,updated_at FROM %i
-                    WHERE mail_port IN ($markers) ORDER BY id DESC LIMIT 200",CM_FIDO_Packet_Bulletins::outgoing_table(),...$numbers),ARRAY_A);
+                // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current RF queue history with one integer marker per configured port and a bound table name.
+                $packets=$wpdb->get_results($wpdb->prepare(
+                    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- This fragment contains only generated %d markers.
+                    "SELECT id,mail_port,state,state_detail,updated_at FROM %i WHERE mail_port IN ($markers) ORDER BY id DESC LIMIT 200",
+                    CM_FIDO_Packet_Bulletins::outgoing_table(),...$numbers),ARRAY_A);
                 foreach ((array)$packets as $row) {
                     $status=match ($row['state']) {
                         'ready_route','route_selected','waiting_radio','awaiting_route'=>'queued',
@@ -169,21 +179,25 @@ final class CM_FIDO_RF_History
     {
         echo '<h2 id="bbs-rf-history">RF transmission history</h2>';
         if (!current_user_can('manage_options')) return;
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only transport filter.
         $driver=is_string($_GET['rf_driver'] ?? null)?sanitize_key(wp_unslash($_GET['rf_driver'])):'';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only stage filter.
         $state=is_string($_GET['rf_state'] ?? null)?sanitize_key(wp_unslash($_GET['rf_state'])):'';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only port filter.
         $port=isset($_GET['rf_port']) && is_scalar($_GET['rf_port']) ? min(255,absint($_GET['rf_port'])) : 0;
         if (!isset(self::DRIVERS[$driver])) $driver='';
         if (!isset(self::STATES[$state])) $state='';
         echo '<form method="get" action="'.esc_url(admin_url('admin.php').'#bbs-rf-history').'">'
             .'<input type="hidden" name="page" value="cm-fido-packet-report"><input type="hidden" name="rf_history" value="1">'
-            .'<label>Port (0 for all) <input type="number" min="0" max="255" name="rf_port" value="'.$port.'"></label> ';
+            .'<label>Port (0 for all) <input type="number" min="0" max="255" name="rf_port" value="'.esc_attr((string)$port).'"></label> ';
         foreach (['rf_driver'=>['Transport',$driver,self::DRIVERS],'rf_state'=>['Stage',$state,self::STATES]] as $field=>[$label,$value,$choices]) {
             echo '<label>'.esc_html($label).' <select name="'.esc_attr($field).'"><option value="">All</option>';
             foreach ($choices as $key=>$name) echo '<option value="'.esc_attr($key).'"'.selected($key,$value,false).'>'.esc_html($name).'</option>';
             echo '</select></label> ';
         }
         echo '<button class="button">Show history</button></form>';
-        if (($_GET['rf_history'] ?? '')!=='1') return;
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Run the read-only report only when requested.
+        if (!is_string($_GET['rf_history'] ?? null) || sanitize_key(wp_unslash($_GET['rf_history']))!=='1') return;
         $rows=self::native($port,$driver,$state);
         $omitted=0;
         $available=[];

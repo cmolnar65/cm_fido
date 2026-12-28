@@ -1902,6 +1902,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $file = CM_FIDO_Files::terminal_download($id);
         if (!$file || $file['length'] !== $length) {
             if ($file) {
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Discard the worker's download descriptor if the source changed.
                 fclose($file['stream']);
             }
             $this->printLine('File unavailable or changed. Try again.');
@@ -1911,6 +1912,7 @@ final class CM_FIDO_Packet_Terminal_Session
         try {
             $this->download = new CM_FIDO_Terminal_Yapp($file['stream'], $file['filename'], $length, $block, hrtime(true) / 1e9);
         } catch (InvalidArgumentException $error) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Initialization failed before YAPP could take ownership of the descriptor.
             fclose($file['stream']);
             $this->printLine('Could not start YAPP.');
             return;

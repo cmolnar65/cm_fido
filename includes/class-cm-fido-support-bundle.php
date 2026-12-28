@@ -77,24 +77,31 @@ final class CM_FIDO_Support_Bundle
             }
         }
         $directory = sys_get_temp_dir().'/cm-fido-support-'.bin2hex(random_bytes(8));
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Create local staging with owner-only access in the same operation.
         if (!mkdir($directory,0700)) throw new RuntimeException('Cannot create temporary bundle directory.');
-        $archive = $directory.'.zip';
+        $archive = false;
         try {
             foreach ($files as $name=>$content) {
                 if (file_put_contents($directory.'/'.$name,$content)===false) {
                     throw new RuntimeException('Cannot write support bundle content.');
                 }
             }
+            // tempnam creates the archive with mode 0600 before PclZip writes any data.
+            $archive = tempnam(sys_get_temp_dir(),'cm-fido-support-');
+            if ($archive===false) throw new RuntimeException('Cannot reserve a private support archive.');
             $zip = new PclZip($archive);
             if ($zip->create(array_map(static fn($name)=>$directory.'/'.$name,array_keys($files)),
-                PCLZIP_OPT_REMOVE_PATH,$directory)===0 || !chmod($archive,0600)) {
+                PCLZIP_OPT_REMOVE_PATH,$directory)===0) {
                 throw new RuntimeException('Cannot create a private support archive.');
             }
         } catch (Throwable $e) {
-            if (is_file($archive)) unlink($archive);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the local archive created by this request without download or filesystem filters.
+            if ($archive!==false) unlink($archive);
             throw $e;
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove only validated names in this request's private staging directory.
             foreach (array_keys($files) as $name) if (is_file($directory.'/'.$name)) unlink($directory.'/'.$name);
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_rmdir -- Remove the now-empty local staging directory owned by this request.
             rmdir($directory);
         }
         return $archive;
@@ -110,8 +117,10 @@ final class CM_FIDO_Support_Bundle
             header('Content-Type: application/zip');
             header('Content-Disposition: attachment; filename="anything-goes-bbs-support-'.gmdate('Ymd-His').'.zip"');
             header('Content-Length: '.filesize($archive));
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_readfile -- Stream the authorized local ZIP verbatim without buffering the archive.
             readfile($archive);
         } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove the private temporary archive even when streaming fails.
             unlink($archive);
         }
         exit;

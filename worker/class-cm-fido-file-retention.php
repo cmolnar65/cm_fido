@@ -58,6 +58,7 @@ final class CM_FIDO_File_Retention
     public static function preview_log(string $path,int $days,array $fields,int $now): ?array
     {
         if ($days<1) return ['count'=>0,'oldest'=>0,'newest'=>0,'partial'=>false];
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- The local log preview uses a bounded descriptor read in the standalone worker.
         if (is_link($path) || !is_file($path) || !($file=@fopen($path,'rb'))) return null;
         $count=$oldest=$newest=$scanned=0;
         $cutoff=$now-$days*86400;
@@ -72,7 +73,10 @@ final class CM_FIDO_File_Retention
                 $newest=max($newest,$at);
             }
             $partial=!feof($file);
-        } finally { fclose($file); }
+        } finally {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the log preview descriptor on every exit.
+            fclose($file);
+        }
         return compact('count','oldest','newest','partial');
     }
 
@@ -164,6 +168,7 @@ final class CM_FIDO_File_Retention
                 $opened = fstat($handle);
                 $named = @lstat($path);
                 if ($opened && $named && $opened['ino'] === $named['ino'] && $opened['dev'] === $named['dev']
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Unlink only the validated local inode while the worker holds its exclusive lock.
                     && $opened['mtime'] < $now - $days * 86400 && ($preview || @unlink($path))) {
                     ++$count;
                     $oldest=$oldest ? min($oldest,$opened['mtime']) : $opened['mtime'];

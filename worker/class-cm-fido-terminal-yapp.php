@@ -47,6 +47,7 @@ final class CM_FIDO_Terminal_Yapp
         } elseif ($this->state === 'data' && $this->output === '') {
             for ($i = 0; $i < 2 && $this->offset < $this->size; $i++) {
                 $length = min($this->block, $this->size - $this->offset);
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- Read just one bounded protocol block from the owned descriptor.
                 $bytes = fread($this->stream, $length);
                 if ($bytes === false || strlen($bytes) !== $length) {
                     $this->cancel($now, 'File read failed');
@@ -161,6 +162,7 @@ final class CM_FIDO_Terminal_Yapp
     public function close(): void
     {
         if (is_resource($this->stream)) {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Close the transfer descriptor owned by this YAPP session.
             fclose($this->stream);
         }
     }
