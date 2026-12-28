@@ -1,8 +1,8 @@
-# Anything Goes BBS 0.6.0 development handoff
+# Anything Goes BBS 0.6.0 release handoff
 
 ## Current source and verification
 
-Continue from [`develop`](https://github.com/cmolnar65/cm_fido/tree/develop) in `cmolnar65/cm_fido`. Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before building or publishing. This handoff keeps its original filename so existing links resolve. The 0.6.0 plugin header, `CM_FIDO_VERSION` and WordPress `Stable tag` agree. The latest tagged source remains [0.5.8](https://github.com/cmolnar65/cm_fido/tree/0.5.8). Use the Git revision and package fingerprint to distinguish builds.
+The [0.6.0 tag](https://github.com/cmolnar65/cm_fido/tree/0.6.0) records the shared `main` and `develop` revision at release. The plugin header, `CM_FIDO_VERSION` and WordPress `Stable tag` agree. Build `dist/anything-goes-bbs-0.6.0.zip` from a clean checkout of the tag with `bash scripts/build-plugin.sh -release 0.6.0`. Use the Git revision and package fingerprint to identify the installed build. Continue development on [`develop`](https://github.com/cmolnar65/cm_fido/tree/develop).
 
 | Area | Current implementation | Installed-station acceptance |
 | --- | --- | --- |
@@ -14,7 +14,7 @@ Continue from [`develop`](https://github.com/cmolnar65/cm_fido/tree/develop) in 
 
 At the last feature checkpoint, `41e472d5ee74`, 402 PHP files passed lint, all 128 scripts in `scripts/check-plugin.sh` passed, the RF/FBB schedule probe passed 34 checks and the terminal sysop probe passed 56. The verified development package used that source revision. The browser directory test covered the seven column headers, one row per station, sparse and alternate access entries, and scrolling at mobile widths. These results apply to that checkpoint.
 
-For a new build, run `bash scripts/check-plugin.sh` with disposable WordPress/MariaDB, then the separate RF/FBB and terminal sysop probes and a clean development package build. The package regression installs fresh and upgrades a separate site from tag 0.5.8. Compare the installed and running builds before doing the acceptance checks below. Keep off-air benchmarks on disposable hardware or private loopback. Local acceptance, the operator’s 24-hour soak, Plugin Check, publication, a tag and a main merge are separate actions. The version bump to 0.6.0 is authorized. C++ and live Winlink work remain on hold.
+For a new build, run `bash scripts/check-plugin.sh` with disposable WordPress/MariaDB, then run the separate RF/FBB and terminal sysop probes and build from a clean checkout. The package regression installs fresh and upgrades a separate site from tag 0.5.8. Compare the installed and running builds before doing the acceptance checks below. Keep off-air benchmarks on disposable hardware or private loopback. C++ and live Winlink work remain on hold.
 
 ### 0.6.0 Plugin Check remediation
 
@@ -22,7 +22,9 @@ The original `9c79a0b106d1` development package had 127 errors and 143 warnings.
 
 At `82124c352102`, 402 PHP files passed lint, all 128 regression scripts passed, including fresh install and upgrade from 0.5.8, and the off-air RF/FBB and terminal sysop probes passed 34 and 56 checks respectively. The follow-up `3eccd24d43c0` removes a PHP 8.1-only property modifier from the saved-mail workspace. On PHP 8.0.30 and WordPress 6.2, all 246 packaged PHP files passed syntax checks and the unified mailbox fixture passed 70 checks. The installed package at that revision also passed administrator JSON download, multipart upload, nonce-bound preview and selective restore of populated netmail routes. A second export matched the original route list and confirmed that an unselected station setting was preserved.
 
-Installed-station acceptance remains open, including the browser, worker, terminal and controlled peer checks below. Production deployment, on-air tests, the 24-hour soak, a release tag and a main merge require separate authorization.
+The release documentation follows the verified development checkpoint `0624d5c8a7ab`. That checkpoint passed all 128 regression scripts and 90 off-air probe checks, all three Plugin Check runs and the browser backup round trip on PHP 8.0.30 and WordPress 6.2. The release retains the same runtime source.
+
+Installed-station acceptance remains open, including the browser, worker, terminal and controlled peer checks below. GitHub Release publication, production deployment, on-air tests and the 24-hour soak require separate authorization.
 
 ## World BBS Directory local acceptance
 
@@ -203,7 +205,7 @@ For each code change, update relevant help and documentation and add meaningful 
 
 # Prompt 1 — Continue Anything Goes BBS development
 
-Continue development on `develop` in `cmolnar65/cm_fido`. First inspect the current branch head and this handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_058.md`. The plugin is version 0.5.8 and requires PHP 8.0.
+Continue development on `develop` in `cmolnar65/cm_fido`. First inspect the current branch head and this handoff at `docs/development/Anything_Goes_BBS_Development_Handoff_058.md`. The 0.6.0 release supports PHP 8.0 and WordPress 6.2 as minimum versions.
 
 Read the development checkpoint and next verification sections first. The child greeting fixture and supervised forwarding integration are complete. Start from the latest evidence for the requested task. Keep the production observations separate from offline regressions and the source revision.
 

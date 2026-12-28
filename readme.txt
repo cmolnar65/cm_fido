@@ -12,7 +12,7 @@ Run a FidoNet and amateur radio packet BBS with mail, file areas, chat, and APRS
 
 == Description ==
 
-Anything Goes BBS 0.6.0 on develop organizes WordPress administration into
+Anything Goes BBS 0.6.0 organizes WordPress administration into
 eight task sections and adds shared, searchable help for the web and terminals.
 Personal Mail provides one Inbox and Sent view with address book, drafts,
 cross-mode permissions and delivery indicators. Web Terminal, SSH and ANSI
@@ -32,9 +32,9 @@ Anything Goes BBS provides a web interface for private netmail, echomail, packet
 bulletins, and packet personal mail. Where configured, separate host workers
 provide BinkP, AX.25, Telnet, packet chat, and APRS network access.
 
-Current development supports binary terminal YMODEM/ZMODEM uploads and REP uploads; ZIP/TAR/ARJ browsing and optional libarchive-tools for extended TAR, TAR.XZ, 7z, RAR and LHA/LZH; retained TIC recovery, controlled wildcard replacement, outbound FileFix, private NetMail QWK export and replies, QWKnet polling and hub service, mapped private mail, sysop-managed file/voting exchange and UTF-8/QWKE. No additional systemd service is required.
+This release supports binary terminal YMODEM/ZMODEM uploads and REP uploads; ZIP/TAR/ARJ browsing and optional libarchive-tools for extended TAR, TAR.XZ, 7z, RAR and LHA/LZH; retained TIC recovery, controlled wildcard replacement, outbound FileFix, private NetMail QWK export and replies, QWKnet polling and hub service, mapped private mail, sysop-managed file/voting exchange and UTF-8/QWKE. No additional systemd service is required.
 
-Current development adds caller file areas and customizable Node and Files
+The plugin includes caller file areas and customizable Node and Files
 screens. The file catalog supports moderated web uploads and direct Telnet
 YMODEM and ZMODEM downloads. Opt-in BinkP file echoes support inbound TIC
 pairing, optional area creation, and manual hatching of approved local files.
@@ -153,6 +153,7 @@ See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 * Add isolated KISS NET/ROM with a learned-route advertisement cap, database and worker diagnostics, retention previews and off-air performance checks.
 * Add FBB airtime previews, AX.25 YAPP downloads and sysop link traces for eligible peers and ports.
 * Seed and review the F1OYP World BBS Directory. The web table shows one row per station with separate access columns. Terminal callers can search by callsign or country with BBSLIST.
+* Fix PHP 8.0 compatibility in configuration backups and saved mail. Verify selective backup and restore on WordPress 6.2 and resolve Plugin Check findings while preserving native worker streams and live database operations.
 * Build clean release ZIPs from committed source and pin the packaged Markdown README links to that revision. Test fresh installation and upgrade from tag 0.5.8 on disposable WordPress.
 
 = 0.5.8 =

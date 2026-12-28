@@ -4,7 +4,7 @@
 
 Back up the database, private spools, WordPress authentication salts, plugin directory and local systemd overrides together. Record the installed build and enabled services. Wait for live forwarding and transfers to finish. Retain the old files and database snapshot until acceptance is complete.
 
-For an existing Anything Goes BBS installation, use the [worker restart checklist](INSTALL.md#5-restart-services-after-configuration-changes). The legacy slug migration below applies to Fido Packet installations. Use the Git revision to distinguish builds of 0.6.0 on `develop`. The acceptance suite uses tag 0.5.8 as the previous-version upgrade baseline.
+For an existing Anything Goes BBS installation, use the [worker restart checklist](INSTALL.md#5-restart-services-after-configuration-changes). The legacy slug migration below applies to Fido Packet installations. Use the Git revision to confirm the installed 0.6.0 build. The acceptance suite uses tag 0.5.8 as the previous-version upgrade baseline.
 
 After activation, verify the [new administration paths](WordPress-Administration.md), per-user permissions, and both Inbox and Sent in [Personal Mail](Unified-Mail.md). Inspect the existing custom Node screen and tree before resetting anything. Compare normal and BBS-flagged sign-ins and confirm scripted `BBS` still reaches the packet prompt. Check pending mail and recovery records before retrying any delivery. With Packet Mail enabled, confirm the [World BBS Directory](Web-Sysop-Guide.md#world-bbs-directory) selects the expected stored issue and looks the same by callsign in the web directory and at the `BBSLIST` prompt.
 

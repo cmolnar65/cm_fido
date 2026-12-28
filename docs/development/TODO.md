@@ -1,8 +1,8 @@
 # Anything Goes BBS development TODO
 
-## 0.6.0 on develop
+## Release 0.6.0
 
-The plugin header, version constant and WordPress stable-tag metadata are set to 0.6.0. The latest tagged source remains 0.5.8. Use [current status and local acceptance](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) to distinguish delivered features from installed-station checks.
+The plugin header, version constant and WordPress stable-tag metadata match the [0.6.0 release tag](https://github.com/cmolnar65/cm_fido/tree/0.6.0). See the [release handoff and local acceptance](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) for installed-station checks.
 
 - [x] **Phase 4** — Refuse dirty release builds and package the exact committed source (`aa2ea5c`).
 - [x] **Phase 5** — Pin packaged README documentation links to the source commit (`aa2ea5c`).
@@ -21,7 +21,8 @@ The plugin header, version constant and WordPress stable-tag metadata are set to
 - [ ] Confirm installed behavior using the [phases 24–30 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-2430-local-acceptance).
 - [x] Set the plugin version to 0.6.0 and reconcile the active READMEs, manuals, handoff and acceptance checklist with `develop`.
 - [x] Audit the 0.6.0 development package and resolve its findings. Record the disposable checks and the PHP 8.0 / WordPress 6.2 backup round trip in the [development handoff](Anything_Goes_BBS_Development_Handoff_058.md#060-plugin-check-remediation).
-- [ ] Create a release tag, publish the release, or merge to main only with explicit authorization.
+- [x] Synchronize `main` and `develop` and tag their shared revision as `0.6.0`.
+- [ ] Publish a GitHub Release or deploy the package after separate authorization.
 - [x] Shared Inbox and Sent, mode-aware replies and forwarding, audited mailbox review and scoped emergency RF permissions (`f88d11d`).
 - [x] Eight WordPress sections, dashboard, guided setup and task search (`3a5ff74`).
 - [x] Shared interactive terminal menu, guided drafts, station news, staff roles and caller preview (`07c0f1d`).

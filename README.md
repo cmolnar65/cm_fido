@@ -2,7 +2,7 @@
 
 Anything Goes BBS is a WordPress plugin with host-side PHP workers for FidoNet mail, amateur radio packet networking, terminal access, caller files and chat.
 
-**0.6.0** is the plugin version on GitHub’s `develop` branch. Use the Git revision on the BBS footer, in the Plugins list or at the terminal with `VERSION` to identify the exact build. The latest tagged release is [0.5.8](https://github.com/cmolnar65/cm_fido/tree/0.5.8).
+The latest tagged release is [Anything Goes BBS 0.6.0](https://github.com/cmolnar65/cm_fido/tree/0.6.0). Use the Git revision in the BBS footer, in the Plugins list or at the terminal with `VERSION` to identify the exact build.
 
 - [Manuals and references](docs/README.md) cover caller workflows, installation, and station operations.
 - [Development handoff](docs/development/Anything_Goes_BBS_Development_Handoff_058.md) and [TODO](docs/development/TODO.md) record implementation and installed-station checks.
