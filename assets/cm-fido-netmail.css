@@ -1475,7 +1475,12 @@
     white-space: normal;
 }
 .cm-fido-bbs-directory .cm-fido-packet-route-table thead th:first-child {
-    width: clamp(4.5rem, 25%, 8rem);
+    width: 8rem;
+}
+@media (max-width: 560px) {
+    .cm-fido-bbs-directory .cm-fido-packet-route-table thead th:first-child {
+        width: 25%;
+    }
 }
 .cm-fido-bbs-directory .cm-fido-packet-route-table thead th:nth-child(2) {
     width: 25%;

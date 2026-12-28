@@ -42,6 +42,8 @@ const { chromium } = require('playwright');
 
             const headers = table.getByRole('columnheader');
             assert.deepEqual(await headers.allTextContents(), ['Callsign', 'Country', 'Listing details']);
+            const columnWidths = await headers.evaluateAll(cells => cells.map(cell => cell.getBoundingClientRect().width));
+            assert.ok(columnWidths[2] + 1 >= tableBox.width / 2, 'Listing details should get at least half the table width');
             for (const header of await headers.all()) assert.equal(await header.isVisible(), true);
             assert.equal(await table.locator('tbody tr').count(), 50);
             const firstStation = table.getByRole('row', { name: /LU1DBQ ARGENTINA/ });
