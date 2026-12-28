@@ -75,7 +75,8 @@ try {
     }
     file_put_contents("$root/.quarantine/$id.json", $record);
     $html = $view(['paged'=>2]);
-    quarantine_check(str_contains($html, 'Background spool maintenance') && str_contains($html, 'Bulk archive')
+    quarantine_check(str_contains($html, 'Bulk spool actions') && str_contains($html, 'Bulk archive')
+        && str_contains($html, 'Delete from archive') && str_contains($html, 'Reprocess verified messages')
         && str_contains($html, 'cm_fido_axip_page=2') && substr_count($html, 'Decode Packet') === 50
         && !str_contains($html, 'tools.php?'), 'Pending controls and independent spool pagination');
     $html = $view(['cm_fido_axip_page'=>2, 'decode_axip'=>$id]);

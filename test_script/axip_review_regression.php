@@ -51,6 +51,29 @@ try {
         }
     }
     review_check(!CM_FIDO_Packet_Sysop::dashboardAction('refresh_dns',$peer,0),'anonymous operator denied');
+    $claimFrame = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
+    $claimSession = bin2hex(random_bytes(16));
+    review_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($peer), 'hold fixture peer while preparing recovery records');
+    try {
+        review_check(CM_FIDO_FBB_Recovery_DB::claim($peer, $claimSession, $claimFrame)
+            && CM_FIDO_FBB_Recovery_DB::beginIntent($peer, $claimSession, 1, [$claimFrame]), 'prepare a blocked claim and send intent');
+    } finally {
+        CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+    }
+    $pending = array_values(array_filter(CM_FIDO_FBB_Recovery_DB::listPeer($peer), static fn(array $row): bool =>
+        $row['owner_session'] === $claimSession && in_array($row['record_type'], ['claim','intent'], true)));
+    $tokens = array_map(static fn(array $row): string => $row['record_id'] . ':' . $row['version'], $pending);
+    $plan = CM_FIDO_FBB_Bulk_Recovery_Admin::preview('reprocess', $tokens, 1, $dir);
+    review_check(count($plan['jobs']) === 2 && $pending === array_values(array_filter(CM_FIDO_FBB_Recovery_DB::listPeer($peer),
+        static fn(array $row): bool => $row['owner_session'] === $claimSession && in_array($row['record_type'], ['claim','intent'], true))),
+        'bulk reprocess preview does not change either record');
+    $bulkNote = 'Review confirmed the receiver reply and storage did not complete.';
+    $applied = CM_FIDO_FBB_Bulk_Recovery_Admin::apply($plan['jobs'], $bulkNote, 1, $dir);
+    $rows = array_column(CM_FIDO_FBB_Recovery_DB::listPeer($peer), null, 'record_id');
+    review_check(count($applied) === 2 && str_contains($applied[0], 'confirmed_not_sent') && str_contains($applied[1], 'retry_authorized')
+        && $rows[$pending[0]['record_id']]['resolution_note'] === $bulkNote && $rows[$pending[1]['record_id']]['resolution_note'] === $bulkNote, 'one note covers both ordered recovery decisions');
+    review_check(count(array_filter(CM_FIDO_FBB_Bulk_Recovery_Admin::apply($plan['jobs'], $bulkNote, 1, $dir),
+        static fn(string $message): bool => str_contains($message, 'Skipped'))) === 2, 'stale bulk decisions cannot be repeated');
     $summary = CM_FIDO_FBB_Recovery_Admin::summary(['axip'=>['memory'=>8192,'stations'=>[$peer=>[]],
         'receiver'=>['active'=>[$peer=>[]]],'reader_ms'=>$peer]]);
     review_check($summary['memory']===8192.0 && !str_contains(json_encode($summary),$peer),'export contains only approved counters');

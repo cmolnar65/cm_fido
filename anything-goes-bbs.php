@@ -49,7 +49,7 @@ spl_autoload_register(static function (string $class): void {
         'cm-fido-web-terminal','cm-fido-qwk-codec','cm-fido-qwk-mail','cm-fido-tic','cm-fido-mailbox',
         'cm-fido-mail-workspace','cm-fido-mail-editor','cm-fido-terminal-guide','cm-fido-caller-settings',
         'cm-fido-caller-notices','cm-fido-first-login','cm-fido-js8-reachability','cm-fido-aprs-views',
-        'cm-fido-fbb-recovery-admin','cm-fido-axip-maintenance-admin','cm-fido-axip-maintenance',
+        'cm-fido-fbb-recovery-admin','cm-fido-fbb-bulk-recovery-admin','cm-fido-axip-maintenance-admin','cm-fido-axip-maintenance',
         'cm-fido-axip-bulk','cm-fido-axip-inventory','cm-fido-axip-partners','cm-fido-packet-heard',
         'cm-fido-retention-admin','cm-fido-radio-link-options',
     ];
@@ -178,6 +178,7 @@ add_action('plugins_loaded', static function (): void {
     add_action('admin_post_cm_fido_axip_partners',[CM_FIDO_AXIP_Partners::class,'download']);
     add_action('admin_post_cm_fido_spool_move',[CM_FIDO_FBB_Recovery_Admin::class,'moveFrame']);
     add_action('admin_post_cm_fido_fbb_recovery_resolve',[CM_FIDO_FBB_Recovery_Admin::class,'resolve']);
+    add_action('admin_post_cm_fido_fbb_bulk_recovery',[CM_FIDO_FBB_Bulk_Recovery_Admin::class,'request']);
     add_action('admin_post_cm_fido_fbb_bid_resolve',[CM_FIDO_FBB_Recovery_Admin::class,'resolveBid']);
     // Attach recovery tools after the Anything Goes BBS parent menu.
     add_action('admin_menu',[CM_FIDO_FBB_Recovery_Admin::class,'menu'],20);

@@ -116,6 +116,36 @@ record instead reconciles the BID ledger to that record. Every decision keeps
 an audit row with the sysop account and note. No frame cleanup or send replay
 happens as a side effect of a sysop resolution.
 
+#### Review several FBB records together
+
+On **FBB Recovery**, select records on the current page and choose **Archive
+receiver sessions** or **Authorize reprocessing or retry**. Preview first, then
+enter one operator note and apply the batch. Archive previews include the
+related frame claims, checkpoint and send intent for each verified receiver
+session. They preserve the original evidence and prevent replay. A receiving
+BID remains subject to its own storage check. For an unclaimed spool ledger
+entry, Archive records the decision for the next worker startup.
+
+Authorize reprocessing or retry only once you have verified the selected sends
+and storage did not complete. Send decisions run before frame claims, followed
+by related checkpoints. The worker handles retries through the normal forwarding
+and receive paths. Changed records, busy peers and unresolved dependencies may
+be skipped. The batch reports each decision. Use **Delete archived spool files**
+to purge archive files through spool maintenance while retaining recovery audits.
+
+#### Release interrupted outbound attempts at startup
+
+In **Packet Mail → Port 1**, enable **Retry interrupted outbound BIDs on
+restart** to return eligible interrupted AX/IP attempts to the forwarding queue
+on startup. The worker first reconciles any recorded remote receipt. It releases
+unconfirmed offers, payloads, queued attempts and link acknowledgments for
+configured MAPs after checking the old reservation and matching message under
+lock. Normal forwarding offers the same BID again. A partner that already
+accepted the message can decline the duplicate without receiving the payload.
+Resolved attempts, known remote receipts and inbound recovery records are outside
+this retry policy. The option defaults off. The journal records each release as
+`packet_fbb_outbound_retry_released`.
+
 #### Retire an interrupted receiver from WP-CLI
 
 Use this when the outcome of an old receiver reply is unknown and a fresh
@@ -459,6 +489,16 @@ mail, mixed commands, incomplete transfers and uncertain order stay for
 review. Use the live database to check the ledger, route, destination,
 sender, title, peer and exact message bytes. Never infer production
 delivery from an unrelated test database.
+
+#### Empty the archive in bulk
+
+Under **AX/IP inbound spool → Bulk spool actions**, choose **Delete from
+archive** and preview. With no filters, the preview covers eligible archive
+files across all pages. Confirm the permanent deletion once. The job waits for
+the AX/IP worker to stop. It skips protected files and rechecks each file and
+digest before deletion. The report shows completed and skipped files. A durable
+operator audit remains in the recovery ledger. For a reversible first step,
+archive pending files or reprocess complete verified messages from the same panel.
 
 #### Offline manual controls
 

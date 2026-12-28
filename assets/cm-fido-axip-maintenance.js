@@ -33,6 +33,7 @@
         const active = ['queued','scanning','preview','approved','waiting'].includes(job.state);
         form.querySelector('button').disabled = active;
         get('[data-approve]').hidden = job.state !== 'preview' || !job.total;
+        get('[data-approve]').textContent = job.operation === 'delete' ? 'Permanently delete archived files' : 'Apply preview';
         get('[data-cancel]').hidden = !active;
         get('[data-report]').hidden = !job.scanned || ['scanning','queued'].includes(job.state);
         status.textContent = job.id ? job.operation+' · '+job.mode+' · '+job.state+' · '+job.scanned+
@@ -68,7 +69,10 @@
     }
     form.onsubmit = e => { e.preventDefault(); send('start',Object.fromEntries(new FormData(form))); };
     get('[data-approve]').onclick = () => {
-        if (window.confirm('Approve '+current.operation+' for '+current.total+' items? '+(current.operation === 'recover' ? 'Mail storage cannot be undone here.' : ''))) send('approve',{id:current.id});
+        const deleting = current.operation === 'delete';
+        const message = deleting ? 'Permanently delete '+current.total+' archived files? This cannot be undone.' :
+            'Apply this action to '+current.total+' items? '+(current.operation === 'recover' ? 'Mail storage cannot be undone here.' : '');
+        if (window.confirm(message)) send('approve',{id:current.id,confirm_delete:deleting ? '1' : ''});
     };
     get('[data-cancel]').onclick = () => send('cancel',{id:current.id});
     get('[data-report]').onclick = () => send('report',{id:current.id,page:0});

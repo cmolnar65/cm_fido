@@ -80,7 +80,7 @@ final class CM_FIDO_AXIP_Maintenance
         if (in_array($current['state'],['queued','scanning','preview','approved','waiting'],true)) {
             $this->save(['state'=>'expired']+$current);
         }
-        if (!user_can($actor,'manage_options') || !in_array($operation,['archive','restore','recover'],true)
+        if (!user_can($actor,'manage_options') || !in_array($operation,['archive','restore','recover','delete'],true)
             || !in_array($mode,['idle','offline'],true)) throw new RuntimeException('Invalid request.');
         if ($rollback!=='') {
             if (!preg_match('/^[a-f0-9]{32}$/D',$rollback) || $operation!=='restore'
@@ -93,13 +93,13 @@ final class CM_FIDO_AXIP_Maintenance
                 throw new RuntimeException('Invalid filter.');
             $filters[$key]=trim($value);
         }
-        if ($operation==='recover') $mode='offline';
+        if (in_array($operation, ['recover','delete'], true)) $mode='offline';
         return $this->save(['id'=>bin2hex(random_bytes(16)),'actor'=>$actor,'operation'=>$operation,'mode'=>$mode,
             'filters'=>$filters,'rollback'=>$rollback,'state'=>'queued','created'=>time(),'expires'=>time()+1800,
             'counts'=>[],'scanned'=>0,'total'=>0,'done'=>0,'skipped'=>0]);
     }
 
-    public function command(int $actor,string $id,string $command): array
+    public function command(int $actor,string $id,string $command,bool $confirmDelete=false): array
     {
         $job=$this->status();
         if (!user_can($actor,'manage_options') || $id==='' || $id!==($job['id'] ?? null)) throw new RuntimeException('Stale request.');
@@ -113,7 +113,7 @@ final class CM_FIDO_AXIP_Maintenance
         if ($command==='cancel') {
             $job['state']='cancelled';
         } elseif ($command==='approve' && $job['state']==='preview' && $job['actor']===$actor
-            && $job['expires']>time() && $job['total']>0) {
+            && $job['expires']>time() && $job['total']>0 && ($job['operation'] !== 'delete' || $confirmDelete)) {
             $job['state']='approved';
             $job['expires']=time()+3600;
         } else throw new RuntimeException('Preview expired, empty or owned by another administrator.');
@@ -140,14 +140,15 @@ final class CM_FIDO_AXIP_Maintenance
     {
         $job['state']='scanning';
         $this->save($job);
-        $rows=CM_FIDO_AXIP_History::scan($this->root,$job['operation']==='restore',function($count) use ($job) {
+        $rows=CM_FIDO_AXIP_History::scan($this->root,in_array($job['operation'], ['restore','delete'], true),function($count) use ($job) {
             if (is_file($this->dir.'/'.$job['id'].'.cancel')) throw new RuntimeException('Cancelled.');
             $this->save(['scanned'=>$count]+$job);
         });
         $rollback=$job['rollback'];
         $previous=$rollback ? $this->results($rollback) : [];
         $plan=$counts=$excluded=[];
-        foreach ($rows as $id=>$row) {
+        foreach ($rows as $id=>&$row) {
+            if ($job['operation'] === 'delete' && $row['decision'] === 'restore') $row['decision'] = 'delete';
             if (!self::matches($row,$job['filters'])
                 || ($rollback && (!isset($previous[$id]) || $previous[$id]!==($row['digest'] ?? null)))) {
                 $excluded[$row['session']]=true;
@@ -159,6 +160,7 @@ final class CM_FIDO_AXIP_Maintenance
             $unit=$job['operation']==='recover' ? $row['session'] : $id;
             $plan[$unit][$id]=array_intersect_key($row,array_flip(['id','peer','digest','session','time']));
         }
+        unset($row);
         if ($job['operation']==='recover') $plan=array_diff_key($plan,$excluded);
         $this->write($job['id'].'.report',$rows);
         $this->write($job['id'].'.plan',array_values($plan));
@@ -236,21 +238,25 @@ final class CM_FIDO_AXIP_Maintenance
                 $group=$plan[$i];
                 $row=reset($group);
                 $restore=$job['operation']==='restore';
-                $size=@filesize($this->root.($restore ? '/.quarantine' : '').'/'.$row['id'].'.json');
+                $delete=$job['operation']==='delete';
+                $size=@filesize($this->root.(($restore || $delete) ? '/.quarantine' : '').'/'.$row['id'].'.json');
                 try {
                     if ($interrupted) {
                         if ($job['operation']==='recover') throw new RuntimeException('Recheck uncertain storage.');
-                        $ok=CM_FIDO_AXIP_Inventory::audited($row['id'],$row['digest'],$restore,$id);
+                        $ok=$delete ? CM_FIDO_AXIP_Inventory::auditedDeletion($this->root,$row['id'],$row['digest'],$id)
+                            : CM_FIDO_AXIP_Inventory::audited($row['id'],$row['digest'],$restore,$id);
                     } else {
                         if ($restore && (!$size || $usage['files']>=CM_FIDO_AXIP_Inventory::MAX_FILES
                             || $usage['bytes']+$size>CM_FIDO_AXIP_Inventory::MAX_BYTES)) throw new RuntimeException('Spool full.');
-                        $ok=$job['operation']==='recover'
-                            ? CM_FIDO_AXIP_History::recover($this->root,$group)
-                            : CM_FIDO_AXIP_Inventory::move($this->root,$row['id'],$row['digest'],$restore,
-                                $job['actor'],false,$spoolLock,true,$id);
+                        $ok=match ($job['operation']) {
+                            'recover' => CM_FIDO_AXIP_History::recover($this->root,$group),
+                            'delete' => CM_FIDO_AXIP_Inventory::deleteArchived($this->root,$row['id'],$row['digest'],$job['actor'],$spoolLock,$id),
+                            default => CM_FIDO_AXIP_Inventory::move($this->root,$row['id'],$row['digest'],$restore,
+                                $job['actor'],false,$spoolLock,true,$id),
+                        };
                     }
                 } catch (Throwable $error) { $ok=false; }
-                if ($usage!==null && $ok && !$interrupted) {
+                if ($usage!==null && $ok && !$interrupted && !$delete) {
                     $usage['files']+=$restore ? 1 : -1;
                     $usage['bytes']+=$restore ? $size : -$size;
                 }

@@ -293,7 +293,15 @@ try {
     live_check($expectRefusal(static fn() => $retire($preview['preview_token']), 'records or spool changed')
         && !live_record($jnos, 'rx_retirement'), 'stale evidence cannot clear any hold');
     file_put_contents("$spool/$held.json", $originalFrame);
-    $result = $retire($preview['preview_token']);
+    $heldClaim = live_record($jnos, 'claim', $held);
+    $bulk = CM_FIDO_FBB_Bulk_Recovery_Admin::preview('archive', [$heldClaim['record_id'] . ':' . $heldClaim['version']], $actor, $spool);
+    live_check(count($bulk['jobs']) === 1 && $bulk['jobs'][0]['token'] === $preview['preview_token']
+        && str_contains(implode(' ', $bulk['messages']), '3 recovery records'),
+        'bulk preview groups the JNOS frame, send intent and checkpoint from one selection');
+    $applied = CM_FIDO_FBB_Bulk_Recovery_Admin::apply($bulk['jobs'], 'Off-air bulk receiver retirement fixture', $actor, $spool);
+    live_check(count($applied) === 1 && str_contains($applied[0], $preview['archive_id']),
+        'bulk recovery retires the reviewed session with one note');
+    $result = ['action'=>'retired'] + $preview;
     $oldErrors = $wpdb->suppress_errors(true);
     try {
         $reclaimed = CM_FIDO_FBB_Recovery_DB::claim($jnos, str_repeat('a', 32), $held);

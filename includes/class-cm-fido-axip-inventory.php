@@ -347,18 +347,77 @@ final class CM_FIDO_AXIP_Inventory
         return (bool)$done;
     }
 
+    private static function holdsSpoolLock(string $root, $lock): bool
+    {
+        $dir = stat($root);
+        $held = fstat($lock);
+        return $dir && $held && $dir['dev'] === $held['dev'] && $dir['ino'] === $held['ino']
+            && flock($lock, LOCK_EX | LOCK_NB);
+    }
+
+    /** Delete only unchanged archived files, with the job and operator recorded before unlink. */
+    public static function deleteArchived(string $root, string $id, string $digest, int $actor, $lock, string $job): bool
+    {
+        global $wpdb;
+        $archive = "$root/.quarantine";
+        if ($actor < 1 || !self::holdsSpoolLock($root, $lock) || is_link($archive)
+            || !is_dir($archive) || (fileperms($archive) & 0077)) return false;
+        $row = (new self($root))->inspect($id, true);
+        $peer = $row['peer'];
+        if ($row['block'] || $row['digest'] !== $digest || !CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer)) return false;
+        $transaction = false;
+        try {
+            $fresh = (new self($root))->inspect($id, true, true);
+            $path = "$archive/$id.json";
+            if ($fresh['block'] || $fresh['peer'] !== $peer || $fresh['digest'] !== $digest
+                || file_exists("$root/$id.json") || is_link("$root/$id.json")) return false;
+            $now = gmdate('Y-m-d H:i:s');
+            $table = CM_FIDO_FBB_Recovery_DB::table();
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Tie the spool decision and audit to the same database connection and peer lock.
+            if ($wpdb->query('START TRANSACTION') === false) return false;
+            $transaction = true;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The verified archive supersedes the original pending spool inventory entry.
+            if ($wpdb->query($wpdb->prepare("UPDATE %i SET state='resolved',resolution='archive_delete_approved',
+                resolved_by=%d,updated_at=%s,version=version+1 WHERE record_id=%s AND record_type='spool' AND state='unclaimed' AND payload=%s",
+                $table, $actor, $now, hash('sha256', "spool:$root:$id:$digest"), $digest)) === false) return false;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Keep an auditable authorization under the peer lock before deleting bytes.
+            if ($wpdb->insert($table, ['record_id'=>bin2hex(random_bytes(32)),
+                'record_type'=>'audit','state'=>'resolved','peer'=>$peer,'frame_id'=>$id,'resolution'=>'archive_delete_approved',
+                'resolution_note'=>'AX/IP spool delete '.$job,'payload'=>$digest,'resolved_by'=>$actor,
+                'created_at'=>$now,'updated_at'=>$now]) !== 1 || !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) return false;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Commit the audit before unlinking the confirmed archive.
+            if ($wpdb->query('COMMIT') === false) return false;
+            $transaction = false;
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Delete the exact digest-checked archived frame under both native locks.
+            return !is_link($archive) && !is_link($path) && is_file($path) && @hash_file('sha256', $path) === $digest && @unlink($path);
+        } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- An incomplete authorization leaves the archive in place.
+            if ($transaction) $wpdb->query('ROLLBACK');
+            CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+        }
+    }
+
+    public static function auditedDeletion(string $root, string $frame, string $digest, string $job): bool
+    {
+        global $wpdb;
+        $archive = "$root/.quarantine";
+        $path = "$archive/$frame.json";
+        if (is_link($archive) || !is_dir($archive) || is_link($path) || file_exists($path)) return false;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verify the specific deletion authorization before resuming an interrupted job.
+        $approved = $wpdb->get_var($wpdb->prepare("SELECT 1 FROM %i WHERE record_type='audit' AND frame_id=%s
+            AND payload=%s AND resolution='archive_delete_approved' AND resolution_note=%s LIMIT 1",
+            CM_FIDO_FBB_Recovery_DB::table(), $frame, $digest, 'AX/IP spool delete '.$job));
+        self::dbCheck();
+        return (bool) $approved;
+    }
+
     /** Re-read under both locks. Restore never replays the frame or clears a claim. */
     public static function move(string $root,string $id,string $digest,bool $restore,int $actor,bool $candidateOnly=false,$parentLock=null,bool $strict=false,string $job=''): bool
     {
         global $wpdb;
         if ($actor<1) return false;
         $lock=$parentLock ?? self::lock($root);
-        if ($parentLock!==null) {
-            $dir=stat($root);
-            $held=fstat($lock);
-            if (!$dir || !$held || $dir['dev']!==$held['dev'] || $dir['ino']!==$held['ino']
-                || !flock($lock,LOCK_EX|LOCK_NB)) return false;
-        }
+        if ($parentLock !== null && !self::holdsSpoolLock($root, $lock)) return false;
         $row=(new self($root))->inspect($id,$restore);
         $peer=$row['peer'];
         if ($row['block'] || $digest!==$row['digest'] || !CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer)) return false;

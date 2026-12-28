@@ -6,6 +6,7 @@ require_once __DIR__.'/class-cm-fido-axip-inventory.php';
 require_once __DIR__.'/class-cm-fido-axip-bulk.php';
 require_once __DIR__.'/class-cm-fido-axip-partners.php';
 require_once __DIR__.'/class-cm-fido-axip-maintenance-admin.php';
+require_once __DIR__.'/class-cm-fido-fbb-bulk-recovery-admin.php';
 
 /** Authorized WordPress view and explicit resolution for retained FBB records. */
 final class CM_FIDO_FBB_Recovery_Admin
@@ -175,6 +176,7 @@ final class CM_FIDO_FBB_Recovery_Admin
         $inventory = $recovery['inventory'] ?? [];
         $stats = [
             __('Pre-payload offers released at startup', 'anything-goes-bbs') => $recovery['offers_released'] ?? '—',
+            __('Interrupted outbound BIDs released at startup', 'anything-goes-bbs') => $recovery['outbound_retries_released'] ?? '—',
             __('Startup inventory · present / verified archive / missing / review', 'anything-goes-bbs') =>
                 implode(' / ',array_map(static fn($field)=>$inventory[$field] ?? '—',['present','archive_verified','missing','review'])),
             __('Plugin version / uptime in seconds', 'anything-goes-bbs') => ($data['version'] ?? '—') . ' / ' . ($data['uptime'] ?? '—'),
@@ -243,7 +245,10 @@ final class CM_FIDO_FBB_Recovery_Admin
                 ? '<div class="notice notice-success"><p>' . esc_html__('The reviewed record was resolved.', 'anything-goes-bbs') . '</p></div>'
                 : '<div class="notice notice-error"><p>' . esc_html__('The record changed, is active, or could not be resolved. Refresh the review and inspect it again.', 'anything-goes-bbs') . '</p></div>';
         }
+        CM_FIDO_FBB_Bulk_Recovery_Admin::controls();
+        echo '<details><summary>' . esc_html__('Port 1 worker health and controls', 'anything-goes-bbs') . '</summary>';
         self::health();
+        echo '</details>';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $page = max(1,min(100000,absint($_GET['paged'] ?? 1)));
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
@@ -271,11 +276,15 @@ final class CM_FIDO_FBB_Recovery_Admin
         echo '<p>' . esc_html__('Unresolved claims and send intents block automatic replay or cleanup. Review receiving BIDs first, then send outcomes and frame claims, and discard a checkpoint only after its related BIDs and claims are resolved. Resolutions are recorded with your account and note. The active receiver lock must be free.', 'anything-goes-bbs') . '</p>';
         echo '<h2>' . esc_html__('Retained claims, checkpoints and send intents', 'anything-goes-bbs') . '</h2>';
         if ($rows === []) echo '<p>' . esc_html__('No retained recovery records.', 'anything-goes-bbs') . '</p>';
-        else echo '<table class="widefat striped"><thead><tr><th>' . esc_html__('Peer / record', 'anything-goes-bbs') . '</th><th>' . esc_html__('State', 'anything-goes-bbs') . '</th><th>' . esc_html__('Updated', 'anything-goes-bbs') . '</th><th>' . esc_html__('Review and resolution', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
+        else echo '<table class="widefat striped"><thead><tr><th class="column-cb"><input type="checkbox" data-fbb-bulk-all aria-label="'
+            . esc_attr__('Select all eligible recovery records on this page', 'anything-goes-bbs') . '"></th><th>'
+            . esc_html__('Peer / record', 'anything-goes-bbs') . '</th><th>' . esc_html__('State', 'anything-goes-bbs') . '</th><th>' . esc_html__('Updated', 'anything-goes-bbs') . '</th><th>' . esc_html__('Review and resolution', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
         foreach ($rows as $row) {
             $type = (string) ($row['record_type'] ?? '');
             $state = (string) ($row['state'] ?? '');
-            echo '<tr><td><strong>' . esc_html((string) ($row['peer'] ?? '')) . '</strong><br>' . esc_html($type) . '<br>';
+            echo '<tr><td class="column-cb">';
+            CM_FIDO_FBB_Bulk_Recovery_Admin::checkbox($row);
+            echo '</td><td><strong>' . esc_html((string) ($row['peer'] ?? '')) . '</strong><br>' . esc_html($type) . '<br>';
             if (($row['frame_id'] ?? '') !== '') echo ($type === 'outbound' ? 'BID ' : esc_html__('Frame: ', 'anything-goes-bbs')) . esc_html((string) $row['frame_id']) . '<br>';
             if (($row['owner_session'] ?? '') !== '') echo esc_html__('Session: ', 'anything-goes-bbs') . esc_html((string) $row['owner_session']) . '<br>';
             if ((int) ($row['sequence_no'] ?? 0) > 0) echo esc_html__('Send sequence: ', 'anything-goes-bbs') . (int) $row['sequence_no'] . '<br>';
@@ -285,11 +294,17 @@ final class CM_FIDO_FBB_Recovery_Admin
             if (isset($row['intent_frame_count'])) echo esc_html__('Frames in intent snapshot: ', 'anything-goes-bbs') . (int) $row['intent_frame_count'] . '<br>';
             if (!empty($row['record_corrupt'])) echo '<strong>' . esc_html__('Record is corrupt; it remains blocked.', 'anything-goes-bbs') . '</strong><br>';
             echo '</td><td>' . esc_html($state) . '<br>' . esc_html((string) ($row['resolution'] ?? '')) . '</td><td>' . esc_html((string) ($row['updated_at'] ?? '')) . '</td><td>';
-            if ($state !== 'resolved' || (($row['record_type'] ?? '') === 'intent' && in_array(($row['resolution'] ?? ''), ['do_not_retry','accepted_by_link_queue'], true))) self::resolutionForm($row);
-            else echo esc_html((string) ($row['resolution_note'] ?? ''));
+            if ($state !== 'resolved' || (($row['record_type'] ?? '') === 'intent' && in_array(($row['resolution'] ?? ''), ['do_not_retry','accepted_by_link_queue'], true))) {
+                echo '<details><summary>' . esc_html__('Review this record', 'anything-goes-bbs') . '</summary>';
+                self::resolutionForm($row);
+                echo '</details>';
+            } else echo esc_html((string) ($row['resolution_note'] ?? ''));
             echo '</td></tr>';
         }
-        if ($rows !== []) echo '</tbody></table>';
+        if ($rows !== []) {
+            echo '</tbody></table><p><button form="cm-fido-fbb-bulk" name="step" value="preview" class="button">'
+                . esc_html__('Preview selected records', 'anything-goes-bbs') . '</button></p>';
+        }
         echo '<h2>' . esc_html__('BIDs awaiting completion', 'anything-goes-bbs') . '</h2>';
         echo '<p>' . esc_html__('A receiving BID is retained until its inbound storage is committed. Resolution checks the storage tables again while holding the peer ownership lock. Retry authorization is refused if a stored record exists.', 'anything-goes-bbs') . '</p>';
         if ($bids === []) echo '<p>' . esc_html__('No receiving BIDs.', 'anything-goes-bbs') . '</p>';

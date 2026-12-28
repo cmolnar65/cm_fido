@@ -19,15 +19,19 @@ const assert = require('node:assert/strict');
                 if (!body.get('_ajax_nonce') || body.get('action') !== 'cm_fido_axip_maintenance') throw Error('Missing credentials');
                 const cmd = body.get('command');
                 window.commands.push(cmd);
-                if (cmd === 'start' && body.get('peer') === 'KO4YAW-15') {
-                    job = {id:'test',operation:'archive',state:'preview',scanned:1400,total:900,done:0,skipped:0,counts:{protected:500}};
+                if (cmd === 'start' && (body.get('peer') === 'KO4YAW-15' || body.get('operation') === 'delete')) {
+                    job = {id:'test',operation:body.get('operation'),state:'preview',scanned:1400,total:900,done:0,skipped:0,counts:{protected:500}};
                 }
-                if (cmd === 'approve' && body.get('id') === 'test') job.state = 'waiting';
+                if (cmd === 'approve' && body.get('id') === 'test') {
+                    if (job.operation === 'delete' && body.get('confirm_delete') !== '1') throw Error('Missing delete confirmation');
+                    job.state = 'waiting';
+                }
                 if (cmd === 'cancel') job.state = 'cancelled';
                 return {json:async()=>({success:true,data:{job,rows:cmd==='report' ? [{peer:'KO4YAW-15',reason:'<b>protected</b>'}] : undefined}})};
             };
         });
         await page.addScriptTag({path:resolve(__dirname,'../assets/cm-fido-axip-maintenance.js')});
+        await page.locator('summary').first().click();
         await page.fill('[name=peer]','KO4YAW-15');
         await page.click('button[type=submit]');
         await page.click('[data-report]');
@@ -39,6 +43,14 @@ const assert = require('node:assert/strict');
         await page.click('[data-cancel]');
         await page.waitForSelector('[role=status]:has-text("cancelled")');
         assert.deepEqual((await page.evaluate(()=>window.commands)).filter(c=>c!=='status'),['start','report','approve','cancel']);
-        console.log('PASS maintenance preview, safe report, approval and cancellation');
+        await page.selectOption('[name=operation]', 'delete');
+        await page.click('button[type=submit]');
+        page.once('dialog', dialog => {
+            assert.match(dialog.message(), /Permanently delete 900 archived files/);
+            return dialog.accept();
+        });
+        await page.getByRole('button', {name:'Permanently delete archived files'}).click();
+        await page.waitForSelector('[role=status]:has-text("waiting")');
+        console.log('PASS maintenance preview, safe report, approval, cancellation and explicit archive deletion');
     } finally { await browser.close(); }
 })().catch(error=>{ console.error(error); process.exitCode=1; });

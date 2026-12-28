@@ -114,6 +114,33 @@ try {
     $state['expires']=time()-1;
     file_put_contents($path,json_encode($state));
     maintenance_check($q->tick()['state']==='expired' && is_file("$root/$banner.json"),'watchdog expires abandoned job without changes');
+
+    $deleteFiles = [$write(2000, "Welcome to TEST\r"), $write(2200, "Welcome to TEST\r")];
+    foreach ($deleteFiles as $file) {
+        maintenance_check(CM_FIDO_AXIP_Inventory::move($root, $file, hash_file('sha256', "$root/$file.json"), false, 1),
+            'prepare an archived file for bulk deletion');
+    }
+    [$remove, $changed] = $deleteFiles;
+    $digest = hash_file('sha256', "$root/.quarantine/$remove.json");
+    $q->start(1, 'delete');
+    $delete = $q->tick();
+    maintenance_check($delete['mode'] === 'offline' && $delete['total'] === 2 && is_file("$root/.quarantine/$remove.json"),
+        'delete previews the entire eligible archive without removing files');
+    try {
+        $q->command(1, $delete['id'], 'approve');
+        $refused = false;
+    } catch (RuntimeException $error) { $refused = true; }
+    maintenance_check($refused && $q->status()['state'] === 'preview', 'delete requires explicit confirmation');
+    $q->command(1, $delete['id'], 'approve', true);
+    $owner = CM_FIDO_AXIP_Inventory::lock($root);
+    maintenance_check($q->tick()['state'] === 'waiting' && $q->tick($owner)['done'] === 0,
+        'archive deletion waits for the spool owner to stop');
+    fclose($owner);
+    file_put_contents("$root/.quarantine/$changed.json", "\n", FILE_APPEND);
+    $finished = $q->tick();
+    maintenance_check($finished['done'] === 1 && $finished['skipped'] === 1 && is_file("$root/.quarantine/$changed.json")
+        && is_file("$root/$banner.json") && CM_FIDO_AXIP_Inventory::auditedDeletion($root, $remove, $digest, $delete['id']),
+        'delete removes only unchanged archived bytes and retains the authorization audit');
 } finally {
     foreach ([CM_FIDO_Packet_Bulletins::deferred_table(),CM_FIDO_Packet_Bulletins::events_table(),CM_FIDO_Packet_Bulletins::bids_table()] as $table)
         $wpdb->delete($table,['bid_key'=>$bid]);

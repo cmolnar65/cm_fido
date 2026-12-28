@@ -33,7 +33,7 @@ final class CM_FIDO_AXIP_Maintenance_Admin
             $queue=new CM_FIDO_AXIP_Maintenance(CM_FIDO_AXIP_Inventory::ROOT);
             $job=match ($action) {
                 'start'=>$queue->start($actor,$data['operation'],$data,$data['mode'],$data['rollback'] ?? ''),
-                'approve','cancel'=>$queue->command($actor,$data['id'],$action),
+                'approve','cancel'=>$queue->command($actor,$data['id'],$action,($data['confirm_delete'] ?? '') === '1'),
                 'status','report'=>$queue->status(),
                 default=>throw new RuntimeException('Invalid action.')
             };
@@ -52,18 +52,19 @@ final class CM_FIDO_AXIP_Maintenance_Admin
         wp_enqueue_script('cm-fido-axip-maintenance',CM_FIDO_URL.'assets/cm-fido-axip-maintenance.js',[],CM_FIDO_VERSION,true);
         ?>
         <section class="card" style="max-width:80em" id="axip-maintenance">
-            <h2>Background spool maintenance</h2>
-            <p>Preview all matching files across pages. Only complete protocol greetings, menus and empty link controls at least one day old qualify for archive. Protected frames remain pending.</p>
-            <p>Back up the database and spool first. Idle mode waits for transfers and releases control between batches. Recovery requires a stopped worker and stores complete validated messages. It preserves the originals. Restoring files cannot undo mail delivery.</p>
+            <h2>Bulk spool actions</h2>
+            <p>Preview all matching files across pages. Reprocess stores verified complete messages. Archive moves eligible protocol frames. Delete permanently removes eligible files from the archive.</p>
             <form>
                 <?php wp_nonce_field(CM_FIDO_AXIP_Maintenance::HOOK,'_ajax_nonce',false); ?>
-                <label>Action <select name="operation"><option value="archive">Archive protocol frames</option><option value="restore">Restore from archive</option><option value="recover">Recover verified messages offline</option></select></label>
-                <label>Run <select name="mode"><option value="idle">When idle</option><option value="offline">Worker stopped</option></select></label>
+                <label>Action <select name="operation"><option value="archive">Archive</option><option value="recover">Reprocess verified messages</option><option value="delete">Delete from archive</option><option value="restore">Restore from archive</option></select></label>
+                <button class="button" type="submit">Preview bulk action</button>
+                <details><summary>Filters and worker options</summary>
+                <p><label>Archive or restore <select name="mode"><option value="idle">When idle</option><option value="offline">Worker stopped</option></select></label></p>
                 <p><?php foreach (['peer'=>'MAP with SSID','kind'=>'Classification','session'=>'Session ID','status'=>'Inventory status','reason'=>'Reason or duplicate status','min'=>'Min days','max'=>'Max days','date'=>'UTC date'] as $name=>$label) { ?>
                     <label style="display:inline-block"><?php echo esc_html($label); ?><br>
                     <input name="<?php echo esc_attr($name); ?>" type="<?php echo $name==='date' ? 'date' : (in_array($name,['min','max'],true) ? 'number' : 'text'); ?>" min="0" maxlength="64" size="17"></label>
                 <?php } ?></p>
-                <button class="button" type="submit">Queue preview</button>
+                </details>
             </form>
             <p role="status" aria-live="polite"></p>
             <progress value="0" max="1"></progress>
@@ -73,7 +74,7 @@ final class CM_FIDO_AXIP_Maintenance_Admin
             <button class="button" data-report hidden>Inspect inventory</button>
             <div data-rows style="overflow:auto"></div>
             <details><summary>Recent jobs and rollback</summary><div data-history></div></details>
-            <p>Requires WP-Cron or the maintenance CLI. Previews expire after 30 minutes. Approved jobs expire after one hour. Rollback creates a restore preview for unchanged files moved by that job.</p>
+            <p>Reprocess and Delete wait for the AX/IP worker to be stopped. Protected records stay in place. Jobs run through WP-Cron or the maintenance CLI.</p>
         </section>
         <?php
     }
