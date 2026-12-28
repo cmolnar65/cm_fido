@@ -70,6 +70,15 @@ final class CM_FIDO_FBB_Event
         return $meta ? json_encode(['event'=>$event['event']] + $meta, JSON_THROW_ON_ERROR) : $event['event'];
     }
 
+    public static function receiverFailure(string $event): ?string
+    {
+        return match ($event) {
+            'packet_fbb_reconciliation_required' => 'reconciliation_required',
+            'packet_fbb_send_blocked_by_recovery' => 'send_blocked_by_recovery',
+            default => null,
+        };
+    }
+
     public static function decode(string $payload): array
     {
         if (strlen($payload) > 512) throw new RuntimeException('Receiver event too long.');

@@ -44,8 +44,8 @@ $finish = static function (string $id) use ($spool, &$usage, &$failId): bool {
     return $id !== $failId && cm_fido_axip_finish_spool($spool, $usage, $id, false);
 };
 $links = new CM_FIDO_AX25_Link_Engine($node, 1, '');
-$peers = array_map('fbb_test_peer', [15, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-[$direct, $reverse, $net, $inbound, $failed, $uncertain, $blocked, $application, $mbl, $crash] = $peers;
+$peers = array_map('fbb_test_peer', [15, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
+[$direct, $reverse, $net, $inbound, $failed, $uncertain, $blocked, $application, $mbl, $crash, $jnos] = $peers;
 $sendFrame = static fn(): bool => true;
 $events = [];
 $log = static function (array $e) use (&$events): void { $events[] = $e; };
@@ -57,19 +57,35 @@ foreach ($peers as $peer) {
 $parent = getmypid();
 $sent = [];
 $paused = true;
-$send = static function (string $peer, string $bytes, bool $netrom = false) use (
-    &$sent, &$paused, &$forwarder, $direct, $uncertain, $links, $parent
+$pauseJnosReply = false;
+$rejectJnosReply = false;
+$send = static function (string $peer, string $bytes) use (
+    &$sent, &$paused, &$forwarder, $direct, $links, $parent
 ): bool {
     if ($peer === $direct && $paused) return false;
     if (getmypid() !== $parent) throw new RuntimeException('Child attempted transport access');
     $sent[$peer][] = $bytes;
-    if ($peer === $uncertain) throw new RuntimeException('Unknown local send result');
-    return $netrom ? $forwarder->queueNetromText($peer, $bytes) : $links->sendApplication($peer, $bytes);
+    return $forwarder->usesNetrom($peer) ? $forwarder->queueNetromText($peer, $bytes) : $links->sendApplication($peer, $bytes);
 };
-$service = new CM_FIDO_AXIP_FBB_Service($wpRoot, 'localhost', $spool, $node, $send, $finish, $log,
-    static function ($peer) use (&$forwarder) { $forwarder->completeReverse($peer); });
+$service = new CM_FIDO_AXIP_FBB_Service($wpRoot, 'localhost', $spool, $node,
+    static function (string $peer, string $bytes, bool $netrom) use (
+        $links, &$forwarder, $send, $uncertain, $jnos, &$pauseJnosReply, &$rejectJnosReply
+    ): bool {
+        if (!$links->isConnected($peer) || $netrom !== $forwarder->usesNetrom($peer)) {
+            throw new RuntimeException('FBB transport closed.');
+        }
+        if ($peer === $jnos && $pauseJnosReply) return false;
+        if ($peer === $uncertain) {
+            $send($peer, $bytes);
+            throw new RuntimeException('Unknown local send result.');
+        }
+        if ($peer === $jnos && $rejectJnosReply) throw new RuntimeException('Unknown JNOS reply outcome.');
+        return $send($peer, $bytes);
+    }, $finish, $log,
+    static function ($peer) use (&$forwarder) { $forwarder->completeReverse($peer); },
+    static function ($peer, $diagnostic) use (&$forwarder) { $forwarder->failReverse($peer, $diagnostic); });
 $forwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $send, $log,
-    [$service, 'beginFbbConversation'], [$service, 'onLinkConnected']);
+    [$service, 'beginFbbConversation'], [$service, 'stop']);
 $handled = [];
 try {
     $id = $stage($direct, "BBS\r");
@@ -82,7 +98,11 @@ try {
     // forwarder to negotiate the SID, send FF and switch to reverse receive.
     $sessions = new ReflectionProperty($forwarder, 'sessions');
     $circuits = new ReflectionProperty($forwarder, 'netrom');
-    if (PHP_VERSION_ID < 80100) { $sessions->setAccessible(true); $circuits->setAccessible(true); }
+    $pool = new ReflectionProperty($service, 'supervisor');
+    $children = new ReflectionProperty(CM_FIDO_FBB_Child_Supervisor::class, 'children');
+    if (PHP_VERSION_ID < 80100) {
+        foreach ([$sessions, $circuits, $pool, $children] as $property) $property->setAccessible(true);
+    }
     $sessions->setValue($forwarder, [$reverse=>[
         'phase'=>'waiting_prompt','partner'=>['callsign'=>explode('-', $reverse)[0],'allow_binary'=>true,'use_b1'=>true],
         'reverse_due'=>true,'message'=>null,'script'=>['commands'=>[]],'remote_sid'=>'','buffer'=>'',
@@ -120,6 +140,93 @@ try {
     live_wait($service, static fn() => !$service->hasActiveConversation($net), 'NET/ROM response');
     live_check($circuits->getValue($forwarder)[$net]['pending'] === "FQ\r" && !is_file("$spool/$netId.json"),
         'outbound NET/ROM response remains on its parent circuit');
+
+    // Simulate N2NOV's JNOS B1 SID using real NET/ROM frames and a supervised receiver.
+    $jnosHeader = cm_fido_axip_encode_address($jnos, false) . cm_fido_axip_encode_address($node, false) . "\x0f\x1a\x01";
+    $jnosInput = static function (string $packet) use ($jnos, $jnosHeader, $forwarder, $service, $stage, $finish): string {
+        $bytes = $forwarder->receiveNetrom($jnos, $jnosHeader . $packet);
+        live_check($bytes !== '', 'matched JNOS NET/ROM information reaches the FBB stream');
+        $id = $stage($jnos, $bytes);
+        $handled = [];
+        cm_fido_axip_dispatch_fbb($forwarder, $service, $jnos, $bytes, $id, true, $handled);
+        foreach ($handled as $completed) $finish($completed);
+        return $id;
+    };
+    $openJnos = static function () use (
+        $jnos, $node, $jnosHeader, $jnosInput, $forwarder, $links, $sessions, $circuits, &$sent
+    ): void {
+        $circuit = new CM_FIDO_NETROM_Terminal_Circuit($node, $jnos, $jnos, 'KO4YAW', 26, 1);
+        $circuit->receive($jnosHeader . "\x07\x02\x02\x01\x0a");
+        $circuit->output = '';
+        $circuits->setValue($forwarder, [$jnos=>['circuit'=>$circuit, 'pending'=>'']]);
+        $sessions->setValue($forwarder, [$jnos=>[
+            'phase'=>'waiting_prompt', 'partner'=>['callsign'=>explode('-', $jnos)[0], 'allow_binary'=>true,
+                'use_b1'=>true, 'netrom_mailbox'=>true],
+            'reverse_due'=>true, 'message'=>null, 'script'=>['commands'=>[]],
+            'remote_sid'=>'', 'buffer'=>'', 'started_at'=>microtime(true),
+        ]]);
+        $previous = count($sent[$jnos] ?? []);
+        $jnosInput("\0\0\x05" . '[JNOS-2.0r-rc2-B1FHIM$]' . "\rde TEST>\r");
+        live_check($forwarder->isAwaitingReverseSidAck($jnos) && count($sent[$jnos]) === $previous + 1,
+            'JNOS receives our B1 SID separately from FF');
+        $forwarder->tickNetrom($links, $node);
+        $forwarder->receiveNetrom($jnos, $jnosHeader . "\0\x01\x06");
+        $forwarder->tickNetrom($links, $node);
+        live_check($forwarder->reverseMode($jnos) === 'FA' && end($sent[$jnos]) === "FF\r",
+            'JNOS SID acknowledgment opens the FA reverse turn');
+    };
+    $failuresForJnos = static function () use ($jnos, &$events): array {
+        return array_values(array_filter($events, static fn(array $e): bool =>
+            $e['event'] === 'packet_fbb_outbound_session_failed' && ($e['peer'] ?? '') === $jnos));
+    };
+    $openJnos();
+    $pauseJnosReply = true;
+    $jnosTurn = $jnosInput("\x01\x02\x05FF\r");
+    live_wait($service, static fn() => (live_record($jnos, 'intent')['state'] ?? '') === 'uncertain', 'JNOS reply intent');
+    $jnosQuit = $jnosInput("\x02\x02\x05FQ\r");
+    $forwarder->tickNetrom($links, $node);
+    live_check($forwarder->reverseMode($jnos) === 'FA' && $forwarder->usesNetrom($jnos)
+        && is_file("$spool/$jnosTurn.json") && is_file("$spool/$jnosQuit.json"),
+        'early JNOS FQ leaves the circuit and staged frames with the receiver');
+    $pauseJnosReply = false;
+    live_wait($service, static fn() => !$service->hasActiveConversation($jnos), 'JNOS durable completion');
+    live_check($forwarder->activePeers()[$jnos]['phase'] === 'finished'
+        && $circuits->getValue($forwarder)[$jnos]['pending'] === "FQ\r"
+        && !is_file("$spool/$jnosTurn.json") && !is_file("$spool/$jnosQuit.json")
+        && live_record($jnos, 'intent')['resolution'] === 'accepted_by_link_queue',
+        'JNOS completion makes both claims durable and preserves the pending reply');
+    $jnosInput("\x03\x02\x05FQ\r");
+    $forwarder->tickNetrom($links, $node);
+    live_check($forwarder->usesNetrom($jnos) && !$service->hasActiveConversation($jnos),
+        'late JNOS FQ cannot close the circuit before acknowledgment of our reply');
+    $forwarder->receiveNetrom($jnos, $jnosHeader . "\0\x03\x06");
+    $forwarder->tickNetrom($links, $node);
+    live_check(!$forwarder->usesNetrom($jnos) && $links->isConnected($jnos) && $failuresForJnos() === [],
+        'JNOS reverse closes after the NET/ROM reply drains without losing the AX.25 neighbor');
+
+    $openJnos();
+    $rejectJnosReply = true;
+    $held = $jnosInput("\x01\x02\x05FF\r");
+    live_wait($service, static fn() => !$service->hasActiveConversation($jnos), 'JNOS receiver dispatch failure');
+    $failures = $failuresForJnos();
+    live_check(count($failures) === 1 && $failures[0]['reason'] === 'reverse_receiver_failed'
+        && $failures[0]['diagnostic'] === 'dispatch_failed' && $forwarder->reverseMode($jnos) === null
+        && live_record($jnos, 'claim', $held)['state'] === 'claimed' && is_file("$spool/$held.json"),
+        'JNOS dispatch failure ends the poll promptly and retains the uncertain work');
+    $forwarder->tickNetrom($links, $node);
+    $rejectJnosReply = false;
+    $openJnos();
+    $retry = $jnosInput("\x01\x02\x05FF\r");
+    $child = $children->getValue($pool->getValue($service))[$jnos]['child'];
+    $deadline = microtime(true) + 10;
+    while ($child->status()['running'] && microtime(true) < $deadline) usleep(5000);
+    live_check(!$child->status()['running'], 'held JNOS receiver exits before its next supervision tick');
+    live_wait($service, static fn() => !$service->hasActiveConversation($jnos), 'JNOS recovery refusal');
+    $failures = $failuresForJnos();
+    live_check(count($failures) === 2 && $failures[1]['reason'] === 'reverse_receiver_failed'
+        && $failures[1]['diagnostic'] === 'reconciliation_required' && $forwarder->reverseMode($jnos) === null
+        && is_file("$spool/$held.json") && is_file("$spool/$retry.json") && !live_record($jnos, 'claim', $retry),
+        'JNOS recovery refusal reports its cause and preserves existing and new frames');
 
     $open = static function ($destination, $source) use ($spool, $finish, $log, $service): CM_FIDO_AXIP_Inbound_FBB {
         return new CM_FIDO_AXIP_Inbound_FBB($source, $destination, ['allow_binary'=>true,'use_b1'=>true],
@@ -167,9 +274,6 @@ try {
     $partial = $stage($crash, "BBS\r[BPQ");
     $service->handleInformation($crash, "BBS\r[BPQ", $partial, null);
     live_wait($service, static fn() => (live_record($crash, 'intent')['state'] ?? '') === 'resolved', 'partial checkpoint');
-    $pool = new ReflectionProperty($service, 'supervisor');
-    $children = new ReflectionProperty(CM_FIDO_FBB_Child_Supervisor::class, 'children');
-    if (PHP_VERSION_ID < 80100) { $pool->setAccessible(true); $children->setAccessible(true); }
     $transport = $children->getValue($pool->getValue($service))[$crash]['child'];
     live_check($transport->signal(9), 'terminated a supervised receiver during a partial exchange');
     live_wait($service, static fn() => !$service->hasActiveConversation($crash), 'abrupt exit');

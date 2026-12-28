@@ -673,7 +673,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return ($this->sessions[$peer]['phase'] ?? '') === 'waiting_prompt';
     }
 
-    public function handleInformation(string $peer, string $bytes, string $queueId = '', ?array &$handledIds = null): bool
+    public function handleInformation(string $peer, string $bytes, string $queueId = '', ?array &$handledIds = null,
+        bool $receiverOwnsQuit = false): bool
     {
         if (!isset($this->sessions[$peer])) {
             return false;
@@ -703,9 +704,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 if ($delimiter === "\r" && isset($reverseBuffer[0]) && $reverseBuffer[0] === "\n") {
                     $reverseBuffer = substr($reverseBuffer, 1);
                 }
-                if ((strcasecmp($line, 'FQ') === 0 || (($state['mode'] ?? '') === 'MBL' && strcasecmp($line, '*** DONE') === 0))) {
-                    unset($this->queuedRetry[$peer], $this->connectionRetry[$peer]);
+                $quit = strcasecmp($line, 'FQ') === 0;
+                if ($quit || (($state['mode'] ?? '') === 'MBL' && strcasecmp($line, '*** DONE') === 0)) {
                     ($this->log)(['event' => 'packet_fbb_reverse_fq_received', 'peer' => $peer]);
+                    if ($quit && $receiverOwnsQuit && ($state['mode'] ?? '') !== 'MBL') {
+                        // The supervised receiver may still be committing an earlier frame or reply.
+                        $state['reverse_buffer'] = '';
+                        return false;
+                    }
+                    unset($this->queuedRetry[$peer], $this->connectionRetry[$peer]);
                     $this->disconnectWhenIdle[$peer] = true;
                     unset($state);
                     unset($this->sessions[$peer]);
@@ -977,6 +984,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 continue;
             }
             if (strcasecmp($line, 'FQ') === 0) {
+                if ($receiverOwnsQuit && !empty($state['reverse_completed'])) {
+                    // The circuit still has to acknowledge our queued reply.
+                    continue;
+                }
                 if (!empty($state['sent_payload'])) {
                     unset($state);
                     $this->fail($peer, 'remote_quit_before_ack');
@@ -1005,7 +1016,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (($this->sessions[$peer]['phase'] ?? '') !== 'reverse_receive') return;
         unset($this->queuedRetry[$peer], $this->connectionRetry[$peer]);
         $this->sessions[$peer]['phase'] = 'finished';
+        $this->sessions[$peer]['reverse_completed'] = true;
         ($this->log)(['event'=>'packet_fbb_reverse_completed','peer'=>$peer,'reason'=>'receiver_complete']);
+    }
+
+    public function failReverse(string $peer, string $diagnostic): void
+    {
+        if ($this->reverseMode($peer) !== null) {
+            $this->fail($peer, 'reverse_receiver_failed', ['diagnostic'=>$diagnostic]);
+        }
     }
 
     public function onLinkDisconnected(string $peer, string $reason): void

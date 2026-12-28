@@ -892,7 +892,7 @@ function cm_fido_axip_dispatch_fbb(CM_FIDO_AX25_FBB_Forwarder $forwarder,
     $mode = $forwarder->reverseMode($peer);
     $signon = $forwarder->isWaitingForMailboxPrompt($peer);
     $deferred = $forwarder->applicationActive($peer);
-    if ($forwarder->handleInformation($peer, $text, $id, $handled)) {
+    if ($forwarder->handleInformation($peer, $text, $id, $handled, $netrom && $receiver instanceof CM_FIDO_AXIP_FBB_Service)) {
         if (!$deferred && !$signon && !$forwarder->applicationActive($peer) && preg_match('/[\r\n]$/D', $text)) $handled[] = $id;
         return;
     }
@@ -902,7 +902,12 @@ function cm_fido_axip_dispatch_fbb(CM_FIDO_AX25_FBB_Forwarder $forwarder,
         $mode=$forwarder->reverseMode($peer);
     }
     if ($receiver instanceof CM_FIDO_AXIP_FBB_Service) {
-        $receiver->handleInformation($peer, $text, $id, $mode, $netrom);
+        try {
+            $receiver->handleInformation($peer, $text, $id, $mode, $netrom);
+        } catch (Throwable $error) {
+            $forwarder->failReverse($peer, 'handoff_failed');
+            throw $error;
+        }
     } else {
         $handled = array_merge($handled, $receiver->handleInformation($peer, $text, $id, $mode));
     }
@@ -1236,6 +1241,8 @@ function cm_fido_axip_run(array $options): int
                 return cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool']);
             }, $log_link_event, static function (string $peer) use (&$fbb_forwarder): void {
                 $fbb_forwarder->completeReverse($peer);
+            }, static function (string $peer, string $diagnostic) use (&$fbb_forwarder): void {
+                $fbb_forwarder->failReverse($peer, $diagnostic);
             });
         register_shutdown_function([$fbb_service, 'shutdown']);
     }
@@ -1333,7 +1340,7 @@ function cm_fido_axip_run(array $options): int
         static function (string $peer_call) use ($fbb_receiver): void {
             $fbb_receiver->beginFbbConversation($peer_call);
         },
-        [$fbb_receiver, 'onLinkConnected'],
+        $fbb_service === null ? [$fbb_receiver, 'onLinkConnected'] : [$fbb_service, 'stop'],
         (string) $config['nodecall'],
         $queued_retry_backoff, journal: true, environment:$environment,
         retireFrame:static function (string $id) use ($spool,&$spool_usage,$options,$log_link_event): void {

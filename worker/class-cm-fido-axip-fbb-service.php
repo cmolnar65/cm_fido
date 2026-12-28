@@ -29,7 +29,8 @@ final class CM_FIDO_AXIP_FBB_Service
     }
 
     public function __construct(string $root, string $server, string $spool, private string $local,
-        private Closure $send, private Closure $finish, private Closure $log, private ?Closure $reverseComplete = null)
+        private Closure $send, private Closure $finish, private Closure $log, private ?Closure $reverseComplete = null,
+        private ?Closure $reverseFailed = null)
     {
         $this->supervisor = new CM_FIDO_FBB_Child_Supervisor(function ($peer, $token) use ($root, $server, $spool) {
             $entry = $this->peers[$peer];
@@ -60,8 +61,10 @@ final class CM_FIDO_AXIP_FBB_Service
     {
         $entry = &$this->peers[$peer];
         if ($type === 'receiver_log') {
-            ($this->log)(['peer'=>$peer, 'role'=>$entry['role'], 'transport'=>$entry['netrom'] ? 'netrom' : 'ax25']
-                + CM_FIDO_FBB_Event::decode($payload));
+            $event = CM_FIDO_FBB_Event::decode($payload);
+            $diagnostic = CM_FIDO_FBB_Event::receiverFailure($event['event']);
+            if ($diagnostic !== null) $entry['failure_diagnostic'] = $diagnostic;
+            ($this->log)(['peer'=>$peer, 'role'=>$entry['role'], 'transport'=>$entry['netrom'] ? 'netrom' : 'ax25'] + $event);
             return;
         }
         if ($entry['current'] === null) throw new RuntimeException('Unexpected receiver control.');
@@ -116,6 +119,9 @@ final class CM_FIDO_AXIP_FBB_Service
 
     public function beginFbbConversation(string $peer): void
     {
+        // NET/ROM can open a new circuit on an existing AX.25 link. The new
+        // child must still pass the durable recovery guard for this peer.
+        unset($this->blocked[$peer]);
         $this->reverse[$peer] = true;
     }
 
@@ -184,6 +190,9 @@ final class CM_FIDO_AXIP_FBB_Service
         $this->blocked[$peer] = true;
         $this->stop($peer);
         if ($this->peers[$peer]['failed'] !== null) ($this->peers[$peer]['failed'])();
+        if ($this->peers[$peer]['role'] === 'reverse' && $this->reverseFailed !== null) {
+            ($this->reverseFailed)($peer, $this->peers[$peer]['failure_diagnostic'] ?? $reason);
+        }
     }
 
     public function recycleIdle(string $peer): bool
@@ -244,6 +253,9 @@ final class CM_FIDO_AXIP_FBB_Service
                     $this->fail($peer, 'receiver_timeout');
                 } elseif ($entry['current'] === null && !$entry['queue']
                     && (($entry['phase'] !== 'active' && !$status['outstanding']) || $now - $entry['last'] > 120)) {
+                    if ($entry['role'] === 'reverse' && $entry['phase'] === 'idle' && $this->reverseFailed !== null) {
+                        ($this->reverseFailed)($peer, 'receiver_ended_before_completion');
+                    }
                     $this->stop($peer);
                 }
             } catch (Throwable $error) {

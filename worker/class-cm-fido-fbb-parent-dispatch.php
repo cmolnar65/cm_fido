@@ -6,6 +6,7 @@ if (PHP_SAPI !== 'cli') {
 }
 require_once __DIR__ . '/class-cm-fido-fbb-frame-handoff.php';
 require_once __DIR__ . '/class-cm-fido-fbb-send-intent-store.php';
+require_once __DIR__ . '/class-cm-fido-fbb-event.php';
 
 /** Ordered, bounded child-event dispatch for a single peer/session. */
 final class CM_FIDO_FBB_Parent_Dispatch
@@ -46,7 +47,7 @@ final class CM_FIDO_FBB_Parent_Dispatch
         $this->handoff->register($id);
     }
 
-    /** Queue each supervisor message exactly once and in the order returned. */
+    /** Validate each supervisor message in sequence before dispatch. */
     public function accept(array $event): void
     {
         if ($this->failed || $this->closed) throw new RuntimeException('FBB parent channel is closed.');
@@ -63,12 +64,18 @@ final class CM_FIDO_FBB_Parent_Dispatch
             $this->failed = true;
             throw new RuntimeException('Invalid or excessive FBB child event.');
         }
+        if ($this->nextSequence === 2147483647) $this->sequenceExhausted = true;
+        else ++$this->nextSequence;
+        // Recovery diagnostics may arrive in the same batch as child exit.
+        // Report them without pumping queued sends or durable frame reports.
+        if ($type === 'receiver_log' && CM_FIDO_FBB_Event::receiverFailure($payload) !== null) {
+            ($this->control)($this->peer, $type, $payload);
+            return;
+        }
         // Do not trust caller-supplied private bookkeeping fields.
         $this->events[] = ['event'=>'message', 'peer'=>$this->peer, 'session'=>$this->session,
             'seq'=>$event['seq'], 'type'=>$type, 'payload'=>$payload];
         $this->eventBytes += strlen($payload);
-        if ($this->nextSequence === 2147483647) $this->sequenceExhausted = true;
-        else ++$this->nextSequence;
     }
 
     /** Retry a blocked send only when false guarantees no bytes were accepted. */
