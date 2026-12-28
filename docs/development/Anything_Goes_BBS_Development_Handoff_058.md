@@ -16,6 +16,16 @@ At the last feature checkpoint, `41e472d5ee74`, 402 PHP files passed lint, all 1
 
 For a new build, run `bash scripts/check-plugin.sh` with disposable WordPress/MariaDB, then run the separate RF/FBB and terminal sysop probes and build from a clean checkout. The package regression installs fresh and upgrades a separate site from tag 0.5.8. Compare the installed and running builds before doing the acceptance checks below. Keep off-air benchmarks on disposable hardware or private loopback. C++ and live Winlink work remain on hold.
 
+### JNOS NET/ROM forwarding on develop
+
+N2NOV-7 is the station's primary forwarding partner. Run the off-air JNOS connection regression before pushing any change that could affect its connections or forwarding. This includes AX/IP, AX.25, NET/ROM, SID or B1/FA handling, forwarding schedules and routing, worker handoff and shutdown, queue pressure, spool persistence and recovery. Run `scripts/check-plugin.sh` with `CM_FIDO_TEST_WP_ROOT` set to disposable WordPress/MariaDB. It includes `test_script/axip_fbb_live_regression.php`, `test_script/ax25_fbb_wire_regression.php` and the existing FBB regressions. Record the tested revision and results. Use in-memory links or an isolated JNOS peer for this check. Real-station tests require separate authorization.
+
+The live-path fixture exercises the N2NOV-7 JNOS SID over NET/ROM, separate acknowledgment of the local SID before `FF`, early and late `FQ` while a reply is pending, and circuit closure after the reply drains. It also verifies immediate reporting of dispatch failure and a recovery refusal after the child exits. A failed reverse receiver now ends the poll with `reverse_receiver_failed` and a diagnostic such as `dispatch_failed` or `reconciliation_required`. The durable recovery review still applies to claims, checkpoints and uncertain sends retained by an earlier build.
+
+The early-`FQ` regression reproduced the premature close on tag `0.6.0` and passed at `5c7c8a9642e5`. At that fix commit, 402 PHP files passed lint, all 128 regression scripts passed, and the separate RF/FBB and terminal sysop probes passed 34 and 56 checks respectively. These were off-air checks with disposable WordPress/MariaDB and simulated links.
+
+Installed-station acceptance for the fix is pending. After installing and verifying the worker build, review any retained N2NOV-7 recovery records before evaluating its regular polls. Check that a normal poll completes an empty turn or commits a message when JNOS offers one, that the circuit closes after the reply, and that a receiver failure reports its diagnostic without waiting for the reverse timer. Verify a separately authorized outbound transfer by its BID and confirmed delivery event.
+
 ### 0.6.0 Plugin Check remediation
 
 The original `9c79a0b106d1` development package had 127 errors and 143 warnings. The remediation package `anything-goes-bbs-82124c352102.zip` returned zero findings in the 31 default static checks, five runtime checks and four focused package checks with Plugin Check 2.2.0, WordPress 6.8.12, PHP 8.4.27 and WP-CLI 3.0.1. The work adds output escaping, input validation and translator comments, with individual exceptions for prepared live queries, transaction and lock ownership, and native file and stream semantics. See [the Plugin Check runbook](Plugin_Check.md).
