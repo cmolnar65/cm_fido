@@ -38,6 +38,16 @@ phase_check($assessment===['cpu_percent'=>3.3,'growth'=>['memory','tasks','socke
 $events[2]['rows']['cm-fido-kiss.service']['generation']='new/44';
 phase_check(CM_FIDO_Worker_Resources::assess($events,'cm-fido-kiss.service')===['cpu_percent'=>null,'growth'=>[]],
     'Restarted worker counters do not generate false growth or CPU usage');
+$monitoring=false;
+$monitoringOption=static function () use (&$monitoring): string { return $monitoring ? '1' : '0'; };
+add_filter('pre_option_cm_fido_worker_resource_monitoring',$monitoringOption);
+do_action(CM_FIDO_Worker_Resources::HOOK);
+phase_check(!class_exists(CM_FIDO_Worker_Status::class,false),'Disabled resource sampling skips systemd status loading');
+$monitoring=true;
+add_filter('pre_option_cm_fido_worker_resources',static fn()=>[['at'=>time(),'rows'=>[]]]);
+do_action(CM_FIDO_Worker_Resources::HOOK);
+phase_check(class_exists(CM_FIDO_Worker_Status::class,false),'Scheduled resource sampling loads its systemd status provider');
+remove_filter('pre_option_cm_fido_worker_resource_monitoring',$monitoringOption);
 
 global $wpdb;
 $definition=$wpdb->get_row($wpdb->prepare('SHOW CREATE TABLE %i',$wpdb->usermeta),ARRAY_N);

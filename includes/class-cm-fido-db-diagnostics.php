@@ -63,6 +63,7 @@ final class CM_FIDO_DB_Diagnostics
         }
         try {
             wp_cache_delete(self::HISTORY,'options');
+            wp_cache_delete('notoptions','options');
             $history=(array)get_option(self::HISTORY,[]);
             foreach (self::$pending as $operation=>$samples) {
                 $history[$operation]=array_slice(array_merge((array)($history[$operation] ?? []),$samples),-20);

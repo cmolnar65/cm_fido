@@ -12,7 +12,9 @@ final class CM_FIDO_Worker_Resources
     public static function init(): void
     {
         add_action(self::HOOK,static function (): void {
-            if (get_option(self::ENABLED,false)) self::sample(CM_FIDO_Worker_Status::units());
+            if (!get_option(self::ENABLED,false)) return;
+            require_once __DIR__.'/class-cm-fido-worker-status.php';
+            self::sample(CM_FIDO_Worker_Status::units());
         });
         add_action('init',[self::class,'schedule']);
         add_action('admin_post_cm_fido_worker_resources',[self::class,'save']);
@@ -48,18 +50,21 @@ final class CM_FIDO_Worker_Resources
         $path='/proc/'.$pid.'/fd';
         $handle=@opendir($path);
         if (!$handle) return null;
-        $count=$visited=0;
+        $count=$visited=$descriptors=$readable=0;
         try {
             while (($fd=readdir($handle))!==false) {
                 if (++$visited>4096) return null;
                 if (!ctype_digit($fd)) continue;
+                ++$descriptors;
                 $target=@readlink($path.'/'.$fd);
-                if (is_string($target) && str_starts_with($target,'socket:')) ++$count;
+                if (!is_string($target)) continue;
+                ++$readable;
+                if (str_starts_with($target,'socket:')) ++$count;
             }
         } finally {
             closedir($handle);
         }
-        return $count;
+        return $descriptors && !$readable ? null : $count;
     }
 
     public static function rows(array $units,callable $connections): array
