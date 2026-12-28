@@ -46,13 +46,14 @@ final class CM_FIDO_AX25_KISS_Window
         $this->retryLimit = $retryLimit;
     }
 
-    public function queue(string $bytes): bool
+    public function queue(string $bytes, int $pid = 0xF0): bool
     {
         $size = strlen($bytes);
         if (!$size || $size > 2097152 || $this->bytes + $size > 2113536 || count($this->queued) >= 64) {
             return false;
         }
-        $this->queued[] = $bytes;
+        if ($pid !== 0xF0 && ($pid !== 0xCF || $size > $this->paclen)) return false;
+        $this->queued[] = [$pid,$bytes];
         $this->bytes += $size;
         $this->chunks += (int) ceil($size / $this->paclen);
         return true;
@@ -88,7 +89,7 @@ final class CM_FIDO_AX25_KISS_Window
         return $this->chunks;
     }
 
-    public function receive(string $frame, float $now, callable $deliver): bool
+    public function receive(string $frame, float $now, callable $deliver, ?callable $netrom = null): bool
     {
         $control = ord($frame[14]);
         $information = ($control & 1) === 0;
@@ -133,6 +134,8 @@ final class CM_FIDO_AX25_KISS_Window
                 $this->ackAt ??= $now + $this->t2;
                 if (ord($frame[15]) === 0xF0) {
                     $deliver(substr($frame, 16));
+                } elseif ($netrom !== null && ord($frame[15]) === 0xCF) {
+                    $netrom(substr($frame, 16));
                 }
             } elseif (!$this->rejectSent && $ns !== (($this->receiveSequence + 7) & 7)) {
                 $this->receiveResponse = 0x09;
@@ -221,7 +224,8 @@ final class CM_FIDO_AX25_KISS_Window
         }
         while ($this->queued !== [] && count($this->pending) < $this->window) {
             $sequence = $this->sendSequence;
-            $payload = "\xF0" . substr($this->queued[0], $this->offset, $this->paclen);
+            [$pid,$queued]=$this->queued[0];
+            $payload = chr($pid) . substr($queued, $this->offset, $this->paclen);
             if (!$this->sendInformation($sequence, $payload, false, $send)) {
                 break;
             }
@@ -229,7 +233,7 @@ final class CM_FIDO_AX25_KISS_Window
             $this->bytes -= $size;
             --$this->chunks;
             $this->offset += $size;
-            if ($this->offset === strlen($this->queued[0])) {
+            if ($this->offset === strlen($queued)) {
                 array_shift($this->queued);
                 $this->offset = 0;
             }

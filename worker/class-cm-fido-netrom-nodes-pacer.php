@@ -15,7 +15,7 @@ final class CM_FIDO_NETROM_Nodes_Pacer
     private array $attempts = [];
     private int $gap;
 
-    public function __construct(int $gap = 5)
+    public function __construct(int $gap = 5, private int $refreshSeconds = self::REFRESH_INTERVAL)
     {
         $this->gap = $gap >= 1 && $gap <= 60 ? $gap : 5;
     }
@@ -60,7 +60,7 @@ final class CM_FIDO_NETROM_Nodes_Pacer
         return ['eta' => (int) ceil($end), 'duration' => (int) ceil($end - $state['start'])];
     }
 
-    public function tick(float $now, array $eligible, callable $payloads, callable $send, bool $busy = false): void
+    public function tick(float $now, array $eligible, callable $payloads, callable $send, bool $busy = false, int $limit = self::MAX_PER_SECOND): void
     {
         $this->peers = array_intersect_key($this->peers, $eligible);
         foreach ($eligible as $peer => $_) {
@@ -70,7 +70,7 @@ final class CM_FIDO_NETROM_Nodes_Pacer
         while ($this->attempts && $this->attempts[0] <= $now - 1) {
             array_shift($this->attempts);
         }
-        $budget = min($busy ? 1 : self::MAX_PER_SECOND, self::MAX_PER_SECOND - count($this->attempts));
+        $budget = min($limit,$busy ? 1 : self::MAX_PER_SECOND, self::MAX_PER_SECOND - count($this->attempts));
         if ($budget <= 0) {
             return;
         }
@@ -84,11 +84,11 @@ final class CM_FIDO_NETROM_Nodes_Pacer
                 // No prefix sent yet. A first-fragment retry can take the newest table.
                 $state['payloads'] = $payloads((string) $peer);
                 if (!$state['payloads']) {
-                    $this->peers[$peer]['due'] = $now + self::REFRESH_INTERVAL;
+                    $this->peers[$peer]['due'] = $now + $this->refreshSeconds;
                     continue;
                 }
                 $state['start'] = $now;
-                $state['due'] = $now + self::REFRESH_INTERVAL;
+                $state['due'] = $now + $this->refreshSeconds;
             }
             $index = $state['index'];
             $count = count($state['payloads']);

@@ -16,7 +16,7 @@ Database housekeeping and file retention are implemented. Production verificatio
 
 ## Other deferred packet-mail work
 
-- **KISS mail and routing:** Direct AX.25 terminal links and optional KISS UI operations are available. Mail For-triggered reverse pickup is implemented. Scheduled direct FBB forwarding over KISS and BPQtoAGW is implemented with per-partner Connect script port selection and Allowed times; controlled RF acceptance remains pending. NET/ROM over physical KISS remains deferred.
+- **KISS mail and routing:** Direct AX.25 terminal links, optional KISS UI operations, Mail For reverse pickup and scheduled direct FBB forwarding are implemented. Opt-in classic NET/ROM uses channel-local NODES, routing and outbound connections. Verify real modem and peer interoperability on a controlled link. See [KISS NET/ROM setup](INSTALL.md#optional-netrom-over-kiss).
 - **NTS handling:** Private operator review, local disposition, and opt-in FBB push/pickup are implemented. Verify classic, B1, and B2 against LinBPQ before production use. Verify deadline alerts, alternate-net handoff, and linked service-radiogram review on the deployed build.
 - **Winlink mailbox polling:** Per-account polling, durable restart offsets, outbound B2F, and opt-in redirect policies are implemented. Verify them against an authorized Winlink endpoint.
 - **Winlink gateway:** Direct Telnet and verified-MAP AX.25 CMS bridging, connection-failure relay fallback, and outbound Relay SYNC are implemented for authorized interoperability testing.

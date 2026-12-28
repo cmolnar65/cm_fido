@@ -29,7 +29,7 @@ final class CM_FIDO_NETROM_Route_Engine
     private array $qualityOverrides = [];
     private array $stopped = [];
 
-    public function __construct(string $localCall, int $portQuality, int $minimumQuality = 85, int $nodesIntervalMinutes = 15, int $obsolescence = 5, string $localAlias = '')
+    public function __construct(string $localCall, int $portQuality, int $minimumQuality = 85, int $nodesIntervalMinutes = 15, int $obsolescence = 5, string $localAlias = '', private int $port = 1, private int $routeLimit = 0)
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->localAlias = substr(trim($localAlias), 0, 6);
@@ -228,7 +228,7 @@ final class CM_FIDO_NETROM_Route_Engine
                 $candidate = [
                     'quality' => (int) ($route['quality'] ?? 0),
                     'observations' => (int) ($route['observations'] ?? 0),
-                    'port' => 1,
+                    'port' => $this->port,
                     'call' => (string) $peer,
                 ];
                 $neighbours[] = $candidate;
@@ -284,7 +284,7 @@ final class CM_FIDO_NETROM_Route_Engine
      * @return array<int, string>
      */
     public function nodesBroadcastPayloads(string $excludePeer = '', int $maxEntries = 11,
-        int $minQuality = 0, int $minLifetime = 0, ?int $now = null, ?array $configured = null): array
+        int $minQuality = 0, int $minLifetime = 0, ?int $now = null, ?array $configured = null, ?int $routeLimit = null): array
     {
         $now ??= time();
         $maxAge = $this->nodesInterval * $this->obsolescence;
@@ -335,6 +335,7 @@ final class CM_FIDO_NETROM_Route_Engine
             $quality = $right['quality'] <=> $left['quality'];
             return $quality !== 0 ? $quality : strcmp($left['destination'], $right['destination']);
         });
+        if ($routeLimit !== null) $entries=array_slice($entries,0,max(0,$routeLimit));
 
         $fragments = [];
         $chunks = array_chunk($entries, $maxEntries);
@@ -436,6 +437,7 @@ final class CM_FIDO_NETROM_Route_Engine
 
     private function storeRoute(string $destination, string $peer, array $route): void
     {
+        if ($this->routeLimit && !isset($this->routes[$destination]) && count($this->routes)>=$this->routeLimit) return;
         $previous = $this->routes[$destination][$peer] ?? null;
         if (!empty($previous['manual']) && empty($route['manual'])) {
             return;

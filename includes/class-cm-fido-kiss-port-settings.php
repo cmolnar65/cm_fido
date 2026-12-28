@@ -147,7 +147,7 @@ final class CM_FIDO_KISS_Port_Settings
             'txtail' => ['TXTAIL', 0, 2550, 100, 10, __('Radio transmit tail in milliseconds.', 'anything-goes-bbs')],
             'slottime' => ['SLOTTIME', 0, 2550, 100, 10, __('Channel access slot interval in milliseconds.', 'anything-goes-bbs')],
             'persist' => ['PERSIST', 0, 255, 64, 1, __('Radio channel access persistence byte.', 'anything-goes-bbs')],
-            'quality' => ['QUALITY', 0, 255, 0, 1, __('Reserved for NET/ROM support. Zero disables NET/ROM on this port.', 'anything-goes-bbs')],
+            'quality' => ['QUALITY', 0, 255, 0, 1, __('NET/ROM link quality on KISS. Zero disables NET/ROM on this port.', 'anything-goes-bbs')],
             'digiport' => ['DIGIPORT', 0, 255, 0, 1, __('Zero uses the receiving radio port. Otherwise select another enabled transmit-capable radio port.', 'anything-goes-bbs')],
         ];
     }
@@ -400,6 +400,24 @@ final class CM_FIDO_KISS_Port_Settings
 
         foreach (['enabled', 'listen_only', 'apply_kiss_settings', 'fulldup', 'enable_unproto', 'enable_digipeating', 'beacon_mail'] as $key) {
             $port[$key] = self::text($input, $key) === '1' ? 1 : 0;
+        }
+        if ($driver==='kiss') {
+            $neighbours=preg_split('/[\s,]+/',strtoupper(trim(self::text($input,'netrom_peers'))),-1,PREG_SPLIT_NO_EMPTY);
+            $peers=[];
+            foreach ($neighbours as $peer) {
+                if (!preg_match('/^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$/D',$peer)) {
+                    return new WP_Error('bad_netrom_neighbour',__('Use valid AX.25 callsigns for NET/ROM neighbours.', 'anything-goes-bbs'));
+                }
+                $peers[]=preg_replace('/-0$/D','',$peer);
+            }
+            $port['netrom_peers']=array_values(array_unique($peers));
+            $port['netrom_advertise']=self::integer($input['netrom_advertise'] ?? 25,0,25);
+            if ($port['netrom_advertise']===null) {
+                return new WP_Error('bad_netrom_limit',__('Advertise between 0 and 25 learned NET/ROM routes.', 'anything-goes-bbs'));
+            }
+            if (count($port['netrom_peers'])>8 || ($port['netrom_peers'] && $port['quality']>0 && $port['paclen']<40)) {
+                return new WP_Error('bad_netrom_port',__('NET/ROM supports up to eight neighbours and requires PACLEN of at least 40.', 'anything-goes-bbs'));
+            }
         }
         if ($driver !== 'vara') {
             $port['beacon_id'] = self::text($input, 'beacon_id') === '1' ? 1 : 0;
@@ -936,6 +954,16 @@ final class CM_FIDO_KISS_Port_Settings
 
                 <h3><?php esc_html_e('RF features', 'anything-goes-bbs'); ?></h3>
                 <?php self::renderNumber($prefix, 'quality', $port); ?>
+                <div class="cm-fido-kiss-modem-settings">
+                    <p><label><?php esc_html_e('NET/ROM neighbours', 'anything-goes-bbs'); ?>
+                        <input class="regular-text" name="kiss_port[netrom_peers]" maxlength="80"
+                            value="<?php echo esc_attr(implode(' ',(array)($port['netrom_peers'] ?? []))); ?>"></label></p>
+                    <p class="description"><?php esc_html_e('List up to eight callsigns on this KISS channel. A nonzero QUALITY enables directed NODES exchange and forwarding on this channel.', 'anything-goes-bbs'); ?></p>
+                    <p><label><?php esc_html_e('Maximum learned routes per NODES table', 'anything-goes-bbs'); ?>
+                        <input type="number" min="0" max="25" name="kiss_port[netrom_advertise]"
+                            value="<?php echo esc_attr((string)($port['netrom_advertise'] ?? 25)); ?>"></label></p>
+                    <p class="description"><?php esc_html_e('Zero advertises the home station only. Otherwise, advertise up to this many eligible learned routes, highest quality first. The local route table retains routes beyond this limit.', 'anything-goes-bbs'); ?></p>
+                </div>
                 <p><label><input type="checkbox" name="kiss_port[enable_digipeating]" value="1" <?php checked(!empty($port['enable_digipeating'])); ?>> <?php esc_html_e('Enable explicit-path digipeating', 'anything-goes-bbs'); ?></label></p>
                 <p><label for="<?php echo esc_attr($prefix . 'digiflag'); ?>"><?php esc_html_e('DIGIFLAG', 'anything-goes-bbs'); ?></label>
                     <select id="<?php echo esc_attr($prefix . 'digiflag'); ?>" name="kiss_port[digiflag]">
@@ -1252,6 +1280,18 @@ final class CM_FIDO_KISS_Port_Settings
             : ($states[$status['connection_state'] ?? ''] ?? __('No recent worker status', 'anything-goes-bbs'));
         ?>
         <p><strong><?php esc_html_e('Connection status', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($state); ?></p>
+        <?php if (isset($status['netrom']) && is_array($status['netrom'])): ?>
+            <details><summary><?php esc_html_e('NET/ROM routes on this channel', 'anything-goes-bbs'); ?></summary>
+                <p><?php echo esc_html(sprintf(__('Up to %1$d learned routes per update, at least %2$d minutes between tables for each neighbour.', 'anything-goes-bbs'),
+                    (int)($status['netrom']['max_advertised'] ?? 25),(int)ceil(($status['netrom']['refresh_seconds'] ?? 1800)/60))); ?></p>
+                <?php foreach ((array)($status['netrom']['nodes'] ?? []) as $node): ?>
+                    <p><?php echo esc_html($node['callsign'].' · '.implode(', ',array_column($node['neighbours'],'call'))); ?></p>
+                <?php endforeach; ?>
+                <?php foreach ((array)($status['netrom']['next'] ?? []) as $peer=>$next): ?>
+                    <p><?php echo esc_html($peer.' · '.($next ? gmdate('H:i:s',(int)$next).' UTC' : '—')); ?></p>
+                <?php endforeach; ?>
+            </details>
+        <?php endif; ?>
         <?php if (in_array($port['driver'] ?? '', ['js8', 'js8net', 'js8modem'], true) && !empty($status['last_decode'])): ?>
             <p><strong><?php esc_html_e('Last decode (UTC)', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($status['last_decode']); ?></p>
         <?php endif; ?>

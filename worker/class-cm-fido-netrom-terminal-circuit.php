@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
     }
 }
 
+require_once __DIR__.'/cm-fido-ax25-frame.php';
+
 /** One NET/ROM level-4 circuit carried by an existing AX.25 link. */
 final class CM_FIDO_NETROM_Terminal_Circuit
 {
@@ -39,7 +41,7 @@ final class CM_FIDO_NETROM_Terminal_Circuit
         $this->index = $index;
         $this->id = $id;
         $this->pending = $this->packet($index, $id, 0, 0, 1,
-            "\x01" . cm_fido_axip_encode_address($user, false) . cm_fido_axip_encode_address($local, false) . pack('v', 15));
+            "\x01" . cm_fido_ax25_encode_address($user, false) . cm_fido_ax25_encode_address($local, false) . pack('v', 15));
     }
 
     public static function acceptInbound(string $local, string $peer, string $source, int $id, string $request): self
@@ -66,8 +68,8 @@ final class CM_FIDO_NETROM_Terminal_Circuit
     public function matches(string $peer, string $bytes): bool
     {
         return $peer === $this->peer && strlen($bytes) >= 20
-            && cm_fido_axip_decode_address(substr($bytes, 0, 7)) === $this->destination
-            && cm_fido_axip_decode_address(substr($bytes, 7, 7)) === $this->local
+            && cm_fido_ax25_decode_address(substr($bytes, 0, 7)) === $this->destination
+            && cm_fido_ax25_decode_address(substr($bytes, 7, 7)) === $this->local
             && ord($bytes[15]) === $this->index && ord($bytes[16]) === $this->id
             && in_array(ord($bytes[19]) & 0x0F, [2, 3, 4, 5, 6], true);
     }
@@ -141,6 +143,7 @@ final class CM_FIDO_NETROM_Terminal_Circuit
 
     public function tick(CM_FIDO_AX25_Link_Engine $links): void
     {
+        if (!$this->connected && $links->isConnecting($this->peer)) return;
         if (!$links->isConnected($this->peer)) {
             $this->fail('NET/ROM neighbour disconnected');
             return;
@@ -186,8 +189,8 @@ final class CM_FIDO_NETROM_Terminal_Circuit
 
     private function packet(int $index, int $id, int $tx, int $rx, int $opcode, string $data = ''): string
     {
-        return cm_fido_axip_encode_address($this->local, false)
-            . cm_fido_axip_encode_address($this->destination, false)
+        return cm_fido_ax25_encode_address($this->local, false)
+            . cm_fido_ax25_encode_address($this->destination, false)
             . pack('C6', 16, $index, $id, $tx, $rx, $opcode) . $data;
     }
 }

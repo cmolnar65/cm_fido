@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
     }
 }
 
+require_once __DIR__.'/cm-fido-ax25-frame.php';
+
 /** Opt-in NET/ROM Layer 3 switching and INP3 route exchange on configured links. */
 final class CM_FIDO_NETROM_Transit
 {
@@ -71,8 +73,8 @@ final class CM_FIDO_NETROM_Transit
         if (strlen($packet) < 20 || strlen($packet) > 256) {
             return false;
         }
-        $source = cm_fido_axip_decode_address(substr($packet, 0, 7));
-        $destination = cm_fido_axip_decode_address(substr($packet, 7, 7));
+        $source = cm_fido_ax25_decode_address(substr($packet, 0, 7));
+        $destination = cm_fido_ax25_decode_address(substr($packet, 7, 7));
         // Existing RTT control handling is local and uses its own address checks.
         if ($source === 'L3RTT' || $destination === 'L3RTT') {
             if ($this->prefer_inp3 && !$busy && strlen($packet) === 256
@@ -219,7 +221,7 @@ final class CM_FIDO_NETROM_Transit
             if ($length - $offset < 11) {
                 return false;
             }
-            $call = cm_fido_axip_decode_address(substr($packet, $offset, 7));
+            $call = cm_fido_ax25_decode_address(substr($packet, $offset, 7));
             $hops = ord($packet[$offset + 7]);
             $time = (ord($packet[$offset + 8]) << 8) | ord($packet[$offset + 9]);
             $offset += 10;
@@ -293,7 +295,7 @@ final class CM_FIDO_NETROM_Transit
             $packet = "\xFF";
             $sent_entries = [];
             foreach ($pending as $call => [$hops, $time, $options]) {
-                $record = cm_fido_axip_encode_address($call, false) . pack('Cn', $hops, $time) . $options . "\0";
+                $record = cm_fido_ax25_encode_address($call, false) . pack('Cn', $hops, $time) . $options . "\0";
                 if (strlen($packet . $record) > 180) {
                     break;
                 }

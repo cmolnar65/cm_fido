@@ -252,7 +252,7 @@ final class CM_FIDO_AX25_Terminal_Bridge
             if (!$client['closing'] && ($circuit !== null ? $circuit->ready() : ($peer === '' || ($client['connected'] && $links->terminalQueueReady($peer))))) {
                 $size = $peer === '' ? ($this->directKiss ? 112 : 64) : $links->applicationReadLimit();
                 // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fread -- The AX.25 terminal bridge uses native Unix socket I/O and cleanup.
-                $bytes = @fread($client['socket'], $circuit !== null ? 159 : $size);
+                $bytes = @fread($client['socket'], $circuit !== null ? $links->netromReadLimit() : $size);
                 if ($bytes === false || ($bytes === '' && feof($client['socket']))) {
                     $client['closing'] = true;
                     $client['output'] = '';
@@ -290,6 +290,19 @@ final class CM_FIDO_AX25_Terminal_Bridge
                             $index++;
                         }
                         $client['netrom'] = !$this->directKiss && $local !== '' ? $this->startNetrom($links, $target, $user, $nodes !== null ? $nodes() : [], $local, $index) : null;
+                        if ($this->directKiss && !$listen && $nodes!==null) {
+                            $reserved=$this->reservedPeers()+$scheduled;
+                            foreach ($nodes() as $node) {
+                                if ($node['callsign']!==$target) continue;
+                                foreach ($node['neighbours'] as $entry) {
+                                    $via=$entry['call'];
+                                    if (isset($reserved[$via]) || !$links->connectPeer($via,$send,$log)) continue;
+                                    $this->lastCircuitId=($this->lastCircuitId % 255)+1;
+                                    $client['netrom']=new CM_FIDO_NETROM_Terminal_Circuit($local,$target,$via,$user,$index,$this->lastCircuitId);
+                                    break 2;
+                                }
+                            }
+                        }
                         if ($client['netrom'] !== null) {
                             continue;
                         }

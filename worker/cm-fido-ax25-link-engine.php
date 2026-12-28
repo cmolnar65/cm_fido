@@ -225,7 +225,7 @@ final class CM_FIDO_AX25_Link_Engine
                         if ($onInformation !== null) {
                             $onInformation($peerCall, $bytes);
                         }
-                    });
+                    }, $onNetrom === null ? null : static fn(string $bytes) => $onNetrom($peerCall,$bytes));
                 if (!$valid) {
                     $this->releaseTerminalPeer($peerCall, $send, $log);
                     $log(['event' => 'kiss_invalid_ack', 'peer' => $peerCall]);
@@ -448,6 +448,7 @@ final class CM_FIDO_AX25_Link_Engine
         if (strlen($packet) > 256 || !$this->transitWindowReady($peer)) {
             return false;
         }
+        if ($this->kiss !== []) return $this->links[$peer]['kiss_window']->queue($packet,0xCF);
         return $this->sendInformation($peer, $this->links[$peer], "\xCF" . $packet, $send, $log, true);
     }
 
@@ -455,7 +456,7 @@ final class CM_FIDO_AX25_Link_Engine
     {
         $link = $this->links[$peer] ?? [];
         if (isset($link['kiss_window'])) {
-            return $this->isConnected($peer) && $link['kiss_window']->drained();
+            return $this->isConnected($peer) && $link['kiss_window']->drained() && !$link['kiss_window']->diagnostics()['remote_busy'];
         }
         return $this->isConnected($peer) && empty($link['application_queue'])
             && empty($link['queued_information']) && empty($link['pending_i_frame']) && empty($link['remote_busy']);
@@ -476,10 +477,16 @@ final class CM_FIDO_AX25_Link_Engine
         if (!$this->terminalQueueReady($peerCall) || strlen($packet) > 179) {
             return false;
         }
+        if ($this->kiss !== []) return $this->links[$peerCall]['kiss_window']->queue($packet,0xCF);
         if (!$this->links[$peerCall]['application_queue']) $this->links[$peerCall]['queue_since'] = time();
         $this->links[$peerCall]['application_bytes'] += strlen($packet)+1;
         $this->links[$peerCall]['application_queue'][] = "\xCF" . $packet;
         return true;
+    }
+
+    public function netromReadLimit(): int
+    {
+        return $this->kiss === [] ? 159 : max(1,min(159,(int)$this->kiss['paclen']-20));
     }
 
     public function terminalQueueReady(string $peerCall): bool

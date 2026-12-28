@@ -239,6 +239,14 @@ sudo systemctl status cm-fido-axip --no-pager
 sudo journalctl -u cm-fido-axip -n 50 --no-pager
 ```
 
+### Optional NET/ROM over KISS
+
+In **Ports & Radio → Radio ports**, edit the TCP KISS card. Set a nonzero **QUALITY** and enter up to eight same-channel **NET/ROM neighbours**. PACLEN must be at least 40. Apply the settings by restarting the KISS worker when idle. Listen only suspends NET/ROM link traffic.
+
+**Maximum learned routes per NODES table** defaults to 25 and accepts 0–25. The home station identity is in the header of every directed update. A cap of zero sends that header alone. The worker applies split horizon before selecting learned routes by descending quality. It submits at most one fragment per port every 15 seconds, with at least 30 minutes between tables to each neighbour. Large configurations extend the interval. The learned table and AX/IP are independent of this advertisement cap.
+
+View learned routes and the next schedule in the live KISS card. `CONNECT port callsign` can use a learned route from that port's table. Transit stays within the KISS channel and respects direct terminal and FBB link ownership. Use the existing FBB Connect script for scheduled direct mailbox forwarding.
+
 ### Optional BPQ IPv4 gateway on Port 1
 
 The **BPQ IPv4 gateway** card in **Anything Goes BBS → Ports & Radio → IP gateway** is off by default and saves independently. Port 1 AX/IP, NET/ROM, and packet applications work independently of the gateway.
