@@ -34,6 +34,8 @@ After the retirement, the December 28 N2NOV-7 journal showed a duplicate BID ref
 
 The off-air regression receives a B1 bulletin, rejects its repeat offer, then handles a block containing a duplicate and a deferred BID. The modeled JNOS peer waits for the post-block `FF` before continuing and closes with `FQ`. The fixture checks the stored BID, the existing reservation, both outbound holds and the BPQ duplicate response. After installing, watch a scheduled N2NOV-7 reverse poll that includes a duplicate for `packet_fbb_duplicate_rejected` followed by `packet_fbb_reverse_completed`. Verify that the two existing outbound BID holds are still in place.
 
+The duplicate-only case reproduced the stall on `cf60756184d0`. With the changes in `6447b7f2492e`, PHP lint passed for 403 files and all 128 regression scripts passed, including fresh installation and upgrade from 0.5.8. The RF/FBB and terminal sysop probes passed 34 and 56 checks respectively. These runs used disposable WordPress/MariaDB and simulated links.
+
 ### 0.6.0 Plugin Check remediation
 
 The original `9c79a0b106d1` development package had 127 errors and 143 warnings. The remediation package `anything-goes-bbs-82124c352102.zip` returned zero findings in the 31 default static checks, five runtime checks and four focused package checks with Plugin Check 2.2.0, WordPress 6.8.12, PHP 8.4.27 and WP-CLI 3.0.1. The work adds output escaping, input validation and translator comments, with individual exceptions for prepared live queries, transaction and lock ownership, and native file and stream semantics. See [the Plugin Check runbook](Plugin_Check.md).
