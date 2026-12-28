@@ -61,6 +61,16 @@ $f = CM_FIDO_Radio_Archive_Admin::filters(['from'=>$day,'to'=>$day], $now);
 $rows = static fn(array $filters = []) => iterator_to_array(CM_FIDO_Radio_Archive::rows($dir, array_replace($f,$filters)), false);
 try {
     $sanitize = new ReflectionMethod(CM_FIDO_KISS_Port_Settings::class,'sanitize');
+    $kissForm=['driver'=>'kiss','host'=>'localhost','id'=>'RF','portnum'=>'7','enabled'=>'1','digiflag'=>'0']
+        + array_map(static fn(array $field): string => (string)$field[3],CM_FIDO_KISS_Port_Settings::numberFields());
+    $kiss=$sanitize->invoke(null,$kissForm);
+    check(is_array($kiss) && $kiss['netrom_advertise']===25 && !$kiss['netrom_peers'],
+        'A KISS form without NET/ROM fields keeps the default cap and remains opt-in');
+    $kiss=$sanitize->invoke(null,$kissForm+['netrom_peers'=>'K1LAB','netrom_advertise'=>'0']);
+    check(is_array($kiss) && $kiss['netrom_advertise']===0 && $kiss['netrom_peers']===['K1LAB'],
+        'KISS configuration accepts the home-station-only cap');
+    $kiss=$sanitize->invoke(null,$kissForm+['netrom_advertise'=>'26']);
+    check($kiss instanceof WP_Error && $kiss->code==='bad_netrom_limit','KISS configuration rejects more than 25 advertised routes');
     $form=['driver'=>'js8','host'=>'localhost','id'=>'RF','portnum'=>'7','js8_tcpport'=>'2442','enabled'=>'1'];
     $saved=$sanitize->invoke(null,$form);
     check(is_array($saved) && !$saved['radio_log_enabled'] && $saved['radio_log_days']===365,'existing/new port archive off default');

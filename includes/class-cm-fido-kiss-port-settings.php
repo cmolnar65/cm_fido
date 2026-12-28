@@ -411,7 +411,7 @@ final class CM_FIDO_KISS_Port_Settings
                 $peers[]=preg_replace('/-0$/D','',$peer);
             }
             $port['netrom_peers']=array_values(array_unique($peers));
-            $port['netrom_advertise']=self::integer($input['netrom_advertise'] ?? 25,0,25);
+            $port['netrom_advertise']=self::integer($input['netrom_advertise'] ?? '25',0,25);
             if ($port['netrom_advertise']===null) {
                 return new WP_Error('bad_netrom_limit',__('Advertise between 0 and 25 learned NET/ROM routes.', 'anything-goes-bbs'));
             }
