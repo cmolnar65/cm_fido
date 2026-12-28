@@ -6,17 +6,29 @@ Record the source revision, package filename, WordPress and PHP versions, checke
 
 For those changes, review WordPress capability and nonce checks on settings saves, escaping in the navigation preview, reviewer identity restoration and the packaging of both terminal traits. Use the [handoff](Anything_Goes_BBS_Development_Handoff_058.md) for the application baseline. No automatic check is attached to documentation changes.
 
-Run on request against the unpacked output of `bash scripts/build-plugin.sh` in disposable WordPress. Keep Plugin Check separate from routine lint and regressions. Use a fresh plugin directory so obsolete files cannot affect results. With WordPress CLI in the test installation and Plugin Check installed and activated, run
+Run on request against the unpacked output of `bash scripts/build-plugin.sh` in disposable WordPress. Keep Plugin Check separate from routine lint and regressions. Use a fresh plugin directory for each candidate. Run from the disposable WordPress root with Plugin Check installed and activated.
 
 ```sh
-wp plugin check anything-goes-bbs --require="$PWD/wp-content/plugins/plugin-check/cli.php" --format=strict-json --severity=1
+wp plugin check anything-goes-bbs --format=strict-json \
+  --fields=file,line,column,type,severity,code,message,docs --severity=1
 ```
 
-Include runtime checks and inspect both warnings and errors even when the process exits successfully. Run `bash scripts/check-plugin.sh` separately in the configured test checkout. Never run the disposable database fixtures on a live site.
+For the five default runtime checks, activate both plugins in a separate disposable site and load Plugin Check's early CLI bootstrap.
+
+```sh
+wp plugin check anything-goes-bbs \
+  --require="$PWD/wp-content/plugins/plugin-check/cli.php" \
+  --checks=enqueued_scripts_size,enqueued_styles_size,enqueued_scripts_scope,enqueued_styles_scope,non_blocking_scripts \
+  --format=strict-json --fields=file,line,column,type,severity,code,message,docs --severity=1
+```
+
+The focused package check set is `plugin_header_fields,plugin_readme,file_type,plugin_content`. Inspect both warnings and errors even when the process exits successfully. Run `bash scripts/check-plugin.sh` separately in the configured disposable test checkout.
 
 ## Baseline and remediation
 
 At 63702481e392, Plugin Check 2.2.0 reported 214 errors and 329 warnings across 66 package files. These included 115 direct query and 109 cache findings, 130 native file operations and 36 entry point guards. A single line can trigger multiple findings.
+
+The 0.6.0 development package at `9c79a0b106d1` had 127 errors and 143 warnings across 33 files in the 31 default static checks on WordPress 6.8.12 and PHP 8.4.27. The five runtime checks and four focused package checks had zero findings. A separate compatibility test reproduced a backup-list failure when `array_is_list()` was unavailable, which includes PHP 8.0 with WordPress 6.2–6.4.
 
 Worker entry points retain standalone CLI access. Web entry points require WordPress. Use literal SQL templates with bound identifiers and values, unslash and validate request fields at input, escape output for its destination and document translation placeholders. The offline mail regression checks recipient boundaries and immediate visibility of message flags in MariaDB.
 
