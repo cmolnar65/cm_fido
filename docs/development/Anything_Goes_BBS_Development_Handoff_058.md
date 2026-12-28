@@ -1,4 +1,20 @@
-# Anything Goes BBS development handoff — 0.5.8
+# Anything Goes BBS 0.6.0 development handoff
+
+## Current source and verification
+
+Continue from [`develop`](https://github.com/cmolnar65/cm_fido/tree/develop) in `cmolnar65/cm_fido`. Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before building or publishing. This handoff keeps its original filename so existing links resolve. The 0.6.0 plugin header, `CM_FIDO_VERSION` and WordPress `Stable tag` agree. The latest tagged source remains [0.5.8](https://github.com/cmolnar65/cm_fido/tree/0.5.8). Use the Git revision and package fingerprint to distinguish builds.
+
+| Area | Current implementation | Installed-station acceptance |
+| --- | --- | --- |
+| Shared mail and administration | Eight WordPress sections, unified Inbox and Sent, guided terminal workflows, scoped permissions, address book, drafts and login notices | [Phases 7–13](#phases-713-follow-up-and-local-acceptance) and [14–17](#phases-1417-local-acceptance) |
+| Help and forwarding diagnostics | Searchable help, per-partner AX/IP and FBB history, NET/ROM evidence, BID trace, RF history and spool alerts | [Phases 18–23](#phases-1823-local-acceptance) |
+| Radio routing and operations | KISS NET/ROM with a cap on learned NODES entries, database and worker diagnostics, retention previews and off-air benchmarks | [Phases 24–30](#phases-2430-local-acceptance) |
+| Radio link tools | Eligible-route airtime estimates, AX.25 YAPP downloads and scoped sysop link tracing | [Radio link tools](#radio-link-tools-local-acceptance) |
+| F1OYP directory | Seeds the latest stored valid issue, reviews subsequent updates in one diff, and shares the same published source with `BBSLIST` | [World BBS Directory](#world-bbs-directory-local-acceptance) |
+
+At the last feature checkpoint, `41e472d5ee74`, 402 PHP files passed lint, all 128 scripts in `scripts/check-plugin.sh` passed, the RF/FBB schedule probe passed 34 checks and the terminal sysop probe passed 56. The verified development package used that source revision. The browser directory test covered the seven column headers, one row per station, sparse and alternate access entries, and scrolling at mobile widths. These results apply to that checkpoint.
+
+For a new build, run `bash scripts/check-plugin.sh` with disposable WordPress/MariaDB, then the separate RF/FBB and terminal sysop probes and a clean development package build. The package regression installs fresh and upgrades a separate site from tag 0.5.8. Compare the installed and running builds before doing the acceptance checks below. Keep off-air benchmarks on disposable hardware or private loopback. Local acceptance, the operator’s 24-hour soak, Plugin Check, publication, a tag and a main merge are separate actions. The version bump to 0.6.0 is authorized. C++ and live Winlink work remain on hold.
 
 ## World BBS Directory local acceptance
 
@@ -7,10 +23,6 @@ On an upgraded disposable copy with received F1OYP issues already in the **BBS**
 Receive a later issue on the test station and let your normal WordPress cron run. Confirm that one pending diff appears and that callers still see the published issue. Compare at least one addition, change and removal against the bulletin. Select **Decline** and verify that the published BID and search results stay the same. For a different issue, select **Approve All** once. Check the published BID and search results, then compare Packet forwarding settings, AX/IP maps, NET/ROM routing configuration and White Pages with your baseline. A late duplicate or an older issue should not reopen the review.
 
 The scanner reads accepted Packet bulletins from WordPress storage. It runs on WordPress cron and when the sysop opens the review screen. Use an off-air feed or a disposable copy of received data for these checks. See the [sysop guide](../Web-Sysop-Guide.md#world-bbs-directory).
-
-## Resume from the current development branch
-
-Compare `git rev-parse HEAD` and `git ls-remote origin refs/heads/develop` before resuming. The plugin version remains 0.5.8. Use the revision to identify the post-tag features. Earlier checkpoints remain below as historical evidence.
 
 ## Radio link tools local acceptance
 
@@ -70,7 +82,11 @@ Use this checkpoint for the agreed roadmap scope. The initial checkpoints below 
 | 12 | Download a backup on a disposable station, change a harmless setting, preview that backup, and restore only the selected section. Compare the result, retained credentials, and restore history. |
 | 13 | Compare Inbox and pending counts for the same account on BBS home, web Personal Mail, Web Terminal, SSH, and ANSI Telnet. Read a message in one client and refresh another. Check Expert and scripted BBS prompts. |
 
-## Phases 7–13 development checkpoint
+## Historical development checkpoints
+
+The sections below record earlier builds, station observations and handoff prompts. Follow the current status and acceptance sections above when resuming work.
+
+### Phases 7–13 development checkpoint
 
 Chris authorized phases 7–13 after the phases 4–6 checkpoint. Each phase was focused-tested, committed and pushed to `develop` before the next phase:
 
@@ -84,7 +100,7 @@ Chris authorized phases 7–13 after the phases 4–6 checkpoint. Each phase was
 | `7126e86` | 12 | Configuration JSON export, comparison preview, selective restore and bounded audit preserve credentials and unrelated fields. Only documented safe sections are restorable; a normal database backup is still needed for full recovery. |
 | `44053f6` | 13 | Shared permission-aware unread and pending indicators appear in web and terminal Personal Mail. Mailboxes over 500 recent records display a lower bound. |
 
-At `44053f6`, `scripts/check-plugin.sh` passed: 375 PHP files linted, 119 scripts passed, zero failed or skipped. The separate RF/FBB schedule probe passed 34 checks and the terminal sysop probe passed 56 checks. A clean development ZIP `anything-goes-bbs-44053f6f5274.zip` built, passed ZIP integrity verification, and reported revision `44053f6f5274`. These checks used disposable WordPress or simulated interfaces. Live service alerts, real modems, production clients, RF delivery and the browser download/upload/restore workflow remain unverified. The restore merge itself was exercised on disposable WordPress. Plugin Check, production deployment, the 24-hour soak, C++ work, a release tag and a main merge were not run. Phase 13 belongs to the roadmap's 0.6.0 group; the plugin version has not been bumped or released.
+At `44053f6`, `scripts/check-plugin.sh` passed: 375 PHP files linted, 119 scripts passed, zero failed or skipped. The separate RF/FBB schedule probe passed 34 checks and the terminal sysop probe passed 56 checks. A clean development ZIP `anything-goes-bbs-44053f6f5274.zip` built, passed ZIP integrity verification, and reported revision `44053f6f5274`. These checks used disposable WordPress or simulated interfaces. Live service alerts, real modems, production clients, RF delivery and the browser download/upload/restore workflow remain unverified. The restore merge itself was exercised on disposable WordPress. Plugin Check, production deployment, the 24-hour soak, C++ work, a release tag and a main merge were not run. At that checkpoint, the plugin version was still 0.5.8.
 
 ## Phases 4–6 and caller terminal checkpoint
 
@@ -112,12 +128,12 @@ Recorded results from the BBS flag change were 356 PHP files linted, 107 scripts
 
 Repository: [cmolnar65/cm_fido](https://github.com/cmolnar65/cm_fido)  
 Development branch: [develop](https://github.com/cmolnar65/cm_fido/tree/develop)  
-Pre-release source checkpoint `d4411d7373af`. Use tag `0.5.8` for the release tree.
+Historical pre-release source checkpoint `d4411d7373af`. The release tree for that checkpoint is tag `0.5.8`.
 
-Plugin version: `0.5.8` (confirmed in `anything-goes-bbs.php`)
-Current handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_058.md`
+Plugin version at that checkpoint: `0.5.8`.
+Handoff: `docs/development/Anything_Goes_BBS_Development_Handoff_058.md`
 
-This handoff records the current code and test state. Older operational observations and test results later in this document are historical unless the current sections say otherwise.
+The following operational observations and test results describe their recorded checkpoints.
 
 ## Post-release terminal checkpoint on develop
 

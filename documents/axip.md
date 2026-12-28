@@ -2,7 +2,7 @@
 
 > Historical snapshot. See [AX/IP FBB operations](axip-fbb-activity.md) for the current supervised worker, diagnostics and Packet Report.
 
-**Scope:** current Port 1 AX/IP worker implementation, WordPress inputs and outputs, network and application behavior, timing, logging, and missing work.
+**Scope at the recorded checkpoint:** Port 1 AX/IP worker implementation, WordPress inputs and outputs, network and application behavior, timing, logging, and missing work.
 
 **Repository / branch:** `cmolnar65/cm_fido` / `develop`  
 **Source snapshot reviewed:** `ec2bc1657d62fa55771538b25b8e9d7678bf90f6`  

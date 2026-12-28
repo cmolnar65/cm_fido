@@ -1,7 +1,7 @@
 # Radio activity log and archive
 
 The Radio Activity Log is a general, opt-in journal for physical radio modem
-integrations. Supported sources are JS8Call TCP, JS8Modem and the receive-only
+integrations. Use [RF transmission history](../WordPress-Administration.md#daily-checks) for retained Packet, APRS, KISS, BPQtoAGW, VARA and JS8 transmission evidence. Supported archive sources are JS8Call TCP, JS8Modem and the receive-only
 JS8Net WebSocket. AX.25/AX-IP, Telnet, SSH, packet networking, APRS-IS and
 other non-RF transports are not recorded by this feature. Other RF modem
 adapters may be added later. There is no new service, database migration,

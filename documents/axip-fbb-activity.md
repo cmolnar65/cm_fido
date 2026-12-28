@@ -1,5 +1,9 @@
 # AX/IP FBB operations
 
+On Anything Goes BBS 0.6.0, open **Mail & Forwarding → Forwarding partners**, expand the partner’s callsign and choose **Forwarding activity**. The AX/IP and FBB history opens filtered to the peer for 90 minutes. Change the range there to review up to seven days from the current retained log. The recent-events table shows up to 100 matching transfers and diagnostics. The same partner card links to FBB Recovery and Radio activity.
+
+See the [Web Sysop Guide](../docs/Web-Sysop-Guide.md#packet-report) for journal coverage and [forwarding tools](../docs/Web-Sysop-Guide.md#packet-bbs-forwarding) for airtime estimates and confirmation.
+
 ## Collect partner settings
 
 On the WordPress host, run this from a checkout containing the diagnostic script. The standard systemd worker drop-in supplies WP_ROOT and WP_SERVER_NAME. Use the PHP CLI and the WordPress service account.

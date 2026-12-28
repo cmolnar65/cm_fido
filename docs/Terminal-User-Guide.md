@@ -270,11 +270,13 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `NODE` | Return to the node prompt. |
 | `B`, `BYE`, `QUIT` | Log off. |
 
-On Web Terminal, SSH, or ANSI Telnet, enter `BBSLIST F1OYP` to search by callsign or `BBSLIST United States` to search by country. When a search has more results, enter the command shown at the bottom, such as `BBSLIST United States 2`. In the guided Main Menu, **People and chat → World BBS Directory** shows the syntax. The search uses the same published issue as **Packet Station → World BBS Directory** on the website.
-
 For a public follow-up, select the area with `AREA tag`, then enter `SR n`. The terminal displays the original bulletin as a quote. Type your response and use `/EX` or Ctrl-Z to post it, with the quote below your reply. Include an explicit route such as `SR n @WW` to set the follow-up’s distribution. For a private reply from a bulletin, use `REPLY n` or ANSI **R**. When the sender’s stored address lacks a route, Anything Goes BBS can use the originating `R:` line for the private reply. The terminal adds the original bulletin below your response at send time when reply quoting is enabled. Enter `/NOQUOTE` on its own line to remove the quote from either draft while keeping your response. Enter `/ABORT` to discard the draft.
 
 Sending personal mail requires **Permit Email**. Posting bulletins requires **Allow Sending Bulls**, an enabled area, and bulletin posting enabled in Packet Mail settings. Terminal-native BBS accounts use `SP SYSOP` for local correspondence and `LP` and `RP n` to read replies.
+
+### World BBS Directory
+
+On Web Terminal, SSH, or ANSI Telnet, enter `BBSLIST F1OYP` to search by callsign or `BBSLIST United States` to search by country. When a search has more results, enter the command shown at the bottom, such as `BBSLIST United States 2`. In the guided Main Menu, **People and chat → World BBS Directory** shows the syntax. The search uses the same published issue as **Packet Station → World BBS Directory** on the website. The web table shows Callsign, Country, BBS route, Hostname or IP, Port, Software and City. A station has one row, with blank cells for missing details and matching numbers for alternate access entries. Scroll inside the table on small screens.
 
 ## FIDO — FidoNet netmail and echomail
 

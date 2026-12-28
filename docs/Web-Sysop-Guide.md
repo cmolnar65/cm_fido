@@ -182,6 +182,8 @@ Historical reports have two parts. The saved snapshot shows inventory and queues
 
 ### Packet Report
 
+For one partner, go to **Mail & Forwarding → Forwarding partners**, expand its callsign and select **Forwarding activity**. The **AX/IP partner and FBB history** opens at 90 minutes with that peer selected. Choose a window from 15 minutes to seven days. The report reads up to 64 MiB of the current AX/IP log and flags partial coverage. The transfers and diagnostics table shows up to 100 recent matching events. Use **FBB recovery** on the same partner card to review an unresolved delivery.
+
 Open **Anything Goes BBS → Reports & Logs → Packet activity** (page slug cm-fido-packet-report).
 
 | Section | What to look for |

@@ -1,14 +1,12 @@
 # Anything Goes BBS
 
-See the [WordPress administration map](docs/WordPress-Administration.md) for guided setup, task search and the previous menu names.
+Anything Goes BBS is a WordPress plugin with host-side PHP workers for FidoNet mail, amateur radio packet networking, terminal access, caller files and chat.
 
-WordPress plugin and host-side workers for FidoNet netmail and echomail, amateur radio packet mail, terminal access, and chat.
+**0.6.0** is the plugin version on GitHub’s `develop` branch. Use the Git revision on the BBS footer, in the Plugins list or at the terminal with `VERSION` to identify the exact build. The latest tagged release is [0.5.8](https://github.com/cmolnar65/cm_fido/tree/0.5.8).
 
-Version 0.5.0 includes caller file areas, inbound FidoNet file echoes, manual file hatching, customizable terminal screens, and a JS8Call radio port. See the [feature list](docs/Features-and-Functionality.md) for current coverage and the [deferred roadmap](docs/deferred-roadmap.md) for pending verification.
-
-Version **0.5.8**. See the [changelog](readme.txt#changelog), [development handoff](docs/development/Anything_Goes_BBS_Development_Handoff_058.md) and [independent distribution cleanup notes](docs/Independent-Distribution-Cleanup.md).
-
-Development version 0.5.2 introduced original bundled 80×25 ANSI menu and login artwork, with configured BBS and caller personalization, optional uploads, native-text fallbacks and per-screen preview/import/export. Display changes redraw menus; modern terminals use Unicode artwork, classic ANSI-BBS clients use CP437, numbered choices extend past nine, and Expert help shows menus only on request. No release or tag has been created.
+- [Manuals and references](docs/README.md) cover caller workflows, installation, and station operations.
+- [Development handoff](docs/development/Anything_Goes_BBS_Development_Handoff_058.md) and [TODO](docs/development/TODO.md) record implementation and installed-station checks.
+- [Changelog](readme.txt) lists the changes by version.
 
 ## Start here
 
@@ -23,6 +21,10 @@ This README covers [FidoNet mail](#fidonet-mail), [packet networking and termina
 
 ## Current scope
 
+- [Personal Mail](docs/Unified-Mail.md) combines Inbox, Sent, address book, drafts and permission-aware delivery indicators. [WordPress administration](docs/WordPress-Administration.md) groups configuration, reports and recovery into eight task areas.
+- Web Terminal, SSH and ANSI Telnet share searchable help and caller menus. Expert and BBS-flagged users retain direct prompts. Caller themes follow the signed-in account.
+- The [World BBS Directory](docs/Web-Sysop-Guide.md#world-bbs-directory) publishes the F1OYP listing and supports a single sysop approval for each update. The web directory shows route, hostname or IP, port, software and city in one row per BBS. Use `BBSLIST callsign or country` at the terminal.
+- Partner and NET/ROM history, BID traces, RF delivery history and receiver diagnostics distinguish link activity, queued work and confirmed FBB delivery. Forwarding tools include airtime estimates, eligible AX.25 YAPP downloads and scoped link traces.
 - FidoNet netmail, echomail, and opt-in file echoes with a host-side BinkP worker.
 - Caller file catalog with moderated web uploads, web downloads, and direct single-file YMODEM or ZMODEM uploads and downloads over binary Telnet.
 - Custom Node and Files screens for ANSI and native text callers.
@@ -32,7 +34,7 @@ This README covers [FidoNet mail](#fidonet-mail), [packet networking and termina
 - [Web routing](docs/Web-Sysop-Guide.md#js8-routing-and-delivery) adds Received Map path previews, JS8 delivery from Personal Mail, a private JS8 Outbox and sysop queue and history views.
 - Completed individual JS8 MSG transmissions are saved in Personal Mail as **Sent via JS8 (delivery unconfirmed)**, without Packet forwarding. Direct copies follow the Console's accepted message and recipient syntax.
 - Optional [JS8 cross-callsign web and terminal access](docs/Web-Sysop-Guide.md#js8-cross-callsign-transmissions) keeps the RF station identity, attributes text and deposits to verified callers and tracks addressed Personal Mail replies. Separate user and relay blacklists allow all eligible users and stations by default when enabled.
-- JS8 live monitoring, a Received Map, heartbeats, and permission-checked station queries through an external JS8Call modem. The JS8 Console saves per-user `DEBUG` and `SHOWHB` display choices. Numbered sends show progress with `DEBUG OFF`. `TRACK ID` separates local TX duration from ACK and delivery status. Sysops can [choose who answers JS8 requests](docs/Web-Sysop-Guide.md#automatic-response-ownership) per port. The [relay controls](docs/Web-Sysop-Guide.md#js8-relay-permissions-and-limits) cover manual `RELAY` and `SEND VIA` paths, private `OUTBOX` tracking, controlled forwarding and return ACKs. Optional `SEND` prefers a direct two-way path and ranks eligible alternatives by hop count and freshness. Outgoing and incoming mailbox queues have separate opt-ins. All routing options default off. See [JS8 setup](docs/INSTALL.md#optional-js8call-radio-port).
+- JS8Call and JS8Modem live monitoring, a Received Map, heartbeats and permission-checked station queries. JS8Net supplies passive observations. Packet Station → Radio Ports shows received frame counts on enabled JS8 ports. The JS8 Console saves per-user `DEBUG` and `SHOWHB` display choices. Numbered sends show progress with `DEBUG OFF`. `TRACK ID` separates local TX duration from ACK and delivery status. Sysops can [choose who answers JS8 requests](docs/Web-Sysop-Guide.md#automatic-response-ownership) per port. The [relay controls](docs/Web-Sysop-Guide.md#js8-relay-permissions-and-limits) cover manual `RELAY` and `SEND VIA` paths, private `OUTBOX` tracking, controlled forwarding and return ACKs. Optional `SEND` prefers a direct two-way path and ranks eligible alternatives by hop count and freshness. Outgoing and incoming mailbox queues have separate opt-ins. All routing options default off. See [JS8 setup](docs/INSTALL.md#optional-js8call-radio-port).
 - Terminal access, door games, Packet Chat, APRS, NNTP, Internet mail gateways, and Winlink, depending on the services enabled.
 - [Upstream Internet mail](docs/INSTALL.md#upstream-isp-email-gateway) supports dedicated or shared POP3S mailbox collection with explicit recipient mappings, authorized SMTP delivery, and private incoming/outgoing MIME attachments (up to three, 1 MiB total) via browser Personal Mail or authenticated POP3S/SMTP. Packet and JS8 delivery remain text-only for this feature.
 - Two-way APRS iGate with optional associated sender position gating and independent per-port RF downlink digipeater paths. See [APRS-IS gateway setup](docs/INSTALL.md#aprs-is-gateway).

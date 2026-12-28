@@ -2,7 +2,7 @@
 
 ## Scope of a result
 
-Record the source revision, package filename, WordPress and PHP versions, checker version and selected checks with each report. The 0.5.8 tag and later development builds can share a version string. An earlier clean report does not cover the unified mailbox, administration pages or terminal guide introduced afterward.
+Record the source revision, package filename, WordPress and PHP versions, checker version and selected checks with each report. The 0.6.0 development build is identified by its Git revision and package fingerprint. The notes below document findings from earlier builds. Record fresh results on the intended package when Plugin Check is authorized.
 
 For those changes, review WordPress capability and nonce checks on settings saves, escaping in the navigation preview, reviewer identity restoration and the packaging of both terminal traits. Use the [handoff](Anything_Goes_BBS_Development_Handoff_058.md) for the application baseline. No automatic check is attached to documentation changes.
 

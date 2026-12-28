@@ -1,6 +1,8 @@
 # Anything Goes BBS development TODO
 
-## Develop after the 0.5.8 tag
+## 0.6.0 on develop
+
+The plugin header, version constant and WordPress stable-tag metadata are set to 0.6.0. The latest tagged source remains 0.5.8. Use [current status and local acceptance](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) to distinguish delivered features from installed-station checks.
 
 - [x] **Phase 4** — Refuse dirty release builds and package the exact committed source (`aa2ea5c`).
 - [x] **Phase 5** — Pin packaged README documentation links to the source commit (`aa2ea5c`).
@@ -17,13 +19,16 @@
 - [ ] Confirm installed behavior using the [phases 18–23 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-1823-local-acceptance).
 - [x] Implement phases 24–30 across KISS NET/ROM, database timing, worker resources, retention previews, lazy loading, browser and terminal workflow coverage, and off-air benchmarks.
 - [ ] Confirm installed behavior using the [phases 24–30 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-2430-local-acceptance).
-- [ ] Keep the 0.6.0 version change, Plugin Check, release tag and main merge for explicit release authorization.
+- [x] Set the plugin version to 0.6.0 and reconcile the active READMEs, manuals, handoff and acceptance checklist with `develop`.
+- [ ] Run Plugin Check on the intended package when authorized.
+- [ ] Create a release tag, publish the release, or merge to main only with explicit authorization.
 - [x] Shared Inbox and Sent, mode-aware replies and forwarding, audited mailbox review and scoped emergency RF permissions (`f88d11d`).
 - [x] Eight WordPress sections, dashboard, guided setup and task search (`3a5ff74`).
 - [x] Shared interactive terminal menu, guided drafts, station news, staff roles and caller preview (`07c0f1d`).
 - [x] Respect the Packet BBS flag and imported BPQ bit 0x10 at interactive login (`bff841f`). Preserve direct `BBS` and explicit `MENU`.
 - [ ] Verify a real Web Terminal, SSH client and ANSI Telnet client with the same user. Test normal, Expert and BBS profiles separately. Record port, terminal type, build and UTC time.
-- [ ] Confirm real partner sign-on and forwarding on the intended HF and AX/IP links. Keep the operator’s overnight run separate from automated tests.
+- [ ] Confirm real partner sign-on and forwarding on the intended HF and AX/IP links. Verify airtime estimates, AX.25 YAPP and sysop traces using the [radio link acceptance checks](Anything_Goes_BBS_Development_Handoff_058.md#radio-link-tools-local-acceptance). Keep the operator’s overnight run separate from automated tests.
+- [x] Record the last pre-bump feature checkpoint at `41e472d5ee74`. All 128 regression scripts and 90 supplemental probe checks passed on disposable or simulated interfaces.
 
 See the [handoff](Anything_Goes_BBS_Development_Handoff_058.md) and [deferred roadmap](../deferred-roadmap.md).
 

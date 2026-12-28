@@ -4,13 +4,24 @@ Tags: bbs, fidonet, packet radio, aprs, amateur radio
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.5.8
+Stable tag: 0.6.0
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
 Run a FidoNet and amateur radio packet BBS with mail, file areas, chat, and APRS.
 
 == Description ==
+
+Anything Goes BBS 0.6.0 on develop organizes WordPress administration into
+eight task sections and adds shared, searchable help for the web and terminals.
+Personal Mail provides one Inbox and Sent view with address book, drafts,
+cross-mode permissions and delivery indicators. Web Terminal, SSH and ANSI
+Telnet share menus while honoring Expert and BBS account settings.
+
+The World BBS Directory starts from the newest valid F1OYP issue already
+received in BBS. The sysop reviews each later issue as one diff and can approve
+the entire directory update or decline it. Callers can search the published
+issue in Packet Station or use BBSLIST at a terminal prompt.
 
 Packet Routes separates connected-mode session status from recent peer activity. Heard within 30 minutes does not guarantee a connection; direction and NET/ROM evidence are labeled for the current or last session.
 
@@ -29,8 +40,9 @@ YMODEM and ZMODEM downloads. Opt-in BinkP file echoes support inbound TIC
 pairing, optional area creation, and manual hatching of approved local files.
 
 The plugin includes an APRS station map with weather reports and APRS-IS
-support. An optional JS8Call TCP port provides live monitoring, a received
-station map, heartbeats, and permission-checked station queries. The JS8 Console
+support. JS8Call and JS8Modem ports provide live monitoring, a received station map,
+heartbeats and permission-checked station queries. JS8Net is receive-only.
+Packet Station → Radio Ports shows received frame counts per enabled JS8 port. The JS8 Console
 saves DEBUG (default OFF) and SHOWHB (default ON) for each caller. Each JS8Call
 port defaults to Conservative response ownership. Sysops can choose BBS managed
 with a confirmed local-only allowlist or leave replies to JS8Call. The Console supports
@@ -132,6 +144,16 @@ are private downloads or POP3S MIME parts. Terminal SP SMTP: remains text-only.
 See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 
 == Changelog ==
+
+= 0.6.0 =
+* Organize WordPress administration into eight task areas with guided setup, station health, opt-in alert digests, delivery views, settings checks, support ZIPs and selective configuration restore.
+* Share Inbox, Sent, address book, drafts, notifications, access rules and permission-aware indicators across the web and interactive terminal.
+* Share searchable help and terminal menus across Web Terminal, SSH and ANSI Telnet. Restore Back navigation, save caller themes and preserve Expert and BBS prompts.
+* Add received frame counts for JS8Call, JS8Modem and JS8Net. Add partner and NET/ROM history, bulletin BID evidence, retained RF transmission history and queue and spool trends.
+* Add isolated KISS NET/ROM with a learned-route advertisement cap, database and worker diagnostics, retention previews and off-air performance checks.
+* Add FBB airtime previews, AX.25 YAPP downloads and sysop link traces for eligible peers and ports.
+* Seed and review the F1OYP World BBS Directory. The web table shows one row per station with separate access columns. Terminal callers can search by callsign or country with BBSLIST.
+* Build clean release ZIPs from committed source and pin the packaged Markdown README links to that revision. Test fresh installation and upgrade from tag 0.5.8 on disposable WordPress.
 
 = 0.5.8 =
 * Supervise AX/IP forwarding and recovery, with bulk spool archive and restore in Packet Bulletin Quarantine.

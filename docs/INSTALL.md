@@ -4,7 +4,7 @@
 
 Check **Help** from BBS home while signed out. Search for `GUIDE IN` and open the mailbox article. After signing in as an administrator, check the **Help** tab in **Ports & Radio**. At a fresh terminal node, try `HELP SEARCH @ALLCALL`. These checks require no transmission or new service.
 
-The WordPress version remains **0.5.8** for this development cycle. Several builds can share that version. Run `bash scripts/build-plugin.sh` from a clean checkout and use the commit-named ZIP in `dist/`. Keep the plugin and workers on the same build. Use a disposable site for database regressions.
+The WordPress plugin version on `develop` is **0.6.0**. The latest tagged source is 0.5.8. Several development builds can share a plugin version, so confirm the exact Git revision before upgrading or comparing test results. Run `bash scripts/build-plugin.sh` from a clean checkout and use the commit-named ZIP in `dist/`. Keep the plugin and workers on the same build. Use a disposable site for database regressions.
 
 - **Development ZIP** — Look for `dev`, the Git revision and the first 12 characters of the package fingerprint on the Plugins page or BBS footer. A `-dirty` suffix means tracked, staged or untracked local changes were present. Development ZIPs may include those changes and are for testing only.
 - **Release ZIP** — Run `bash scripts/build-plugin.sh -release MAJOR.MINOR.PATCH` with the intended numeric version from a clean Git checkout. It must match the plugin header, `CM_FIDO_VERSION` and the `Stable tag` in `readme.txt`. A dirty checkout or mismatch stops the build before replacing any existing ZIP. Release inputs come from the exact committed revision; ignored local files cannot enter the package. The command neither creates a Git tag nor updates the version declarations.
@@ -12,7 +12,7 @@ The WordPress version remains **0.5.8** for this development cycle. Several buil
 - **Disposable installation regression** — Set `CM_FIDO_TEST_WP_ROOT` to the disposable WordPress site and run `python3 test_script/package_install_regression.py`. It installs the generated ZIP into an isolated fresh site and upgrades a separate isolated site from tag `0.5.8`. It uses unique database table prefixes, retains settings and mail during the upgrade, and removes only its own test tables. Never point this command at a production WordPress root.
 - **Unpackaged installation** — Missing or malformed build metadata produces an explicit fallback label. The plugin versions local JavaScript and CSS by file content in this case. A packaged installation uses the Git revision and package fingerprint for the asset URLs.
 
-After replacement, reload a BBS page and compare its build label with `VERSION` at an interactive node. Cached HTML can still point to old assets. Check any page cache and use **Dashboard → Worker status** to identify workers that still report the previous build.
+After replacement, reload a BBS page and compare its build label with `VERSION` at an interactive node. If Packet Mail is enabled, check the World BBS Directory in **Content & Services**. Its first run can publish the newest valid F1OYP issue already stored in BBS. Later issues wait for sysop approval. Cached HTML can still point to old assets. Check any page cache and use **Dashboard → Worker status** to identify workers that still report the previous build.
 
 1. In **Anything Goes BBS → Station Setup**, save station identity and enabled features. The optional guided setup links to the real forms. Enable Packet Mail before looking for radio and forwarding tasks.
 2. Under **Users & Security**, review caller approvals, authentication and mail permissions. Keep a tested administrator login available when changing sign-on requirements.
@@ -440,7 +440,7 @@ Save the settings in WordPress first. Restart only the installed services that u
 
 ### Verify mailbox negotiation after upgrading
 
-On the new AX/IP worker invocation, look for `packet_fbb_outbound_mailbox_ready` with a local SID beginning `[ANYGO-0.5.8-`. Typical `proposal_format` values are `FA` for B1 and `FC` for B2. An AX.25 link-up shows that the transport is connected. A subsequent `packet_fbb_reverse_fq_received` shows that the peer ended its reverse-poll turn. Look for `packet_fbb_inbound_message_committed` to verify that a received message was stored.
+On the new AX/IP worker invocation, look for `packet_fbb_outbound_mailbox_ready` with a local SID beginning `[ANYGO-0.6.0-`. Typical `proposal_format` values are `FA` for B1 and `FC` for B2. An AX.25 link-up shows that the transport is connected. A subsequent `packet_fbb_reverse_fq_received` shows that the peer ended its reverse-poll turn. Look for `packet_fbb_inbound_message_committed` to verify that a received message was stored.
 
 ### AX/IP efficiency rollback switches
 

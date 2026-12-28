@@ -1,11 +1,11 @@
 # Native AX/IP service
 
-This directory is reserved for the standalone C++ AX/IP service. The service
-source, CMake project, and native tests will live here. The PHP plugin package
-continues to be built by `scripts/build-plugin.sh`; that script copies only
-the known PHP runtime trees and does not include this directory.
+This directory holds the packaging notes for the planned standalone C++ AX/IP
+service. The service source, CMake project and native tests are on hold. The
+Anything Goes BBS 0.6.0 plugin uses the existing PHP AX/IP worker, and
+`scripts/build-plugin.sh` packages the PHP runtime.
 
-The Debian build entry point is `scripts/build-axip-deb.sh`. It fast-forwards
+The Debian build scaffold is `scripts/build-axip-deb.sh`. It requires the future CMake project to produce a package. The script fast-forwards
 the local `develop` branch from `origin/develop`, configures and builds this
 CMake project, then creates and verifies a Debian package named
 `cm-fido-axip-worker`.

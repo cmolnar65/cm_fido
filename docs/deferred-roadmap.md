@@ -16,7 +16,7 @@ Database housekeeping and file retention are implemented. Production verificatio
 
 ## Other deferred packet-mail work
 
-- **KISS mail and routing:** Direct AX.25 terminal links, optional KISS UI operations, Mail For reverse pickup and scheduled direct FBB forwarding are implemented. Opt-in classic NET/ROM uses channel-local NODES, routing and outbound connections. Verify real modem and peer interoperability on a controlled link. See [KISS NET/ROM setup](INSTALL.md#optional-netrom-over-kiss).
+- **KISS mail and routing:** Direct AX.25 terminal links, optional KISS UI operations, Mail For reverse pickup and scheduled direct FBB forwarding are implemented. Opt-in classic NET/ROM uses channel-local NODES, routing and outbound connections. The outbound table includes the home station and at most the configured number of eligible learned routes, with a default cap of 25. Verify modem, peer and YAPP download interoperability on a controlled link. See [KISS NET/ROM setup](INSTALL.md#optional-netrom-over-kiss).
 - **NTS handling:** Private operator review, local disposition, and opt-in FBB push/pickup are implemented. Verify classic, B1, and B2 against LinBPQ before production use. Verify deadline alerts, alternate-net handoff, and linked service-radiogram review on the deployed build.
 - **Winlink mailbox polling:** Per-account polling, durable restart offsets, outbound B2F, and opt-in redirect policies are implemented. Verify them against an authorized Winlink endpoint.
 - **Winlink gateway:** Direct Telnet and verified-MAP AX.25 CMS bridging, connection-failure relay fallback, and outbound Relay SYNC are implemented for authorized interoperability testing.
@@ -28,7 +28,7 @@ Database housekeeping and file retention are implemented. Production verificatio
 - **APRS iGate:** Prior gateway verification is complete. Optional associated sender position gating and configurable per-port RF downlink paths are implemented. Controlled production/RF acceptance of the enhancements remains pending.
 - **Mail For:** Verify RF reverse pickup from a KISS-port beacon and confirm that APRS new-mail notices remain independent of BPQ Mail For polling.
 - **POP3S and SMTP:** Verify live TLS authentication, retrieval and deletion with a client, and submission through the packet outbox.
-- **Upstream ISP mail:** Dedicated and shared POP3S routing and Internet-mail MIME attachments are implemented. Pending: run the targeted ISP and Packet mail protocol probes; verify the additive schema upgrade, a controlled provider mailbox with two mapped recipients and unmatched/ambiguous copies, repeat UIDLs and confirmed deletion, browser owner isolation, binary POP3S/SMTP round trips, limits, and provider submission outcomes. No provider or production testing has yet been performed for these changes.
+- **Upstream ISP mail:** Dedicated and shared POP3S routing and Internet-mail MIME attachments are implemented. The ISP and Packet mail protocol regressions are part of the disposable suite. Installed acceptance still covers the additive schema upgrade, a controlled provider mailbox with two mapped recipients and unmatched/ambiguous copies, repeat UIDLs and confirmed deletion, browser owner isolation, binary POP3S/SMTP round trips, limits, and provider submission outcomes. No provider or production testing has yet been performed for these changes.
 
 ## Native JNOS Convers federation — live verification
 

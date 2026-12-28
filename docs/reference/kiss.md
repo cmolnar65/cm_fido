@@ -4,7 +4,7 @@
 
 Use **Ports & Radio → Radio ports** for the physical port and **Mail & Forwarding → Forwarding partners** for the peer and schedule. A numbered direct RF route must name the intended port and callsign. Keep the existing `BBS` step when the remote node requires it. A packet terminal session uses native prompts. The shared interactive menu adds no RF menu traffic.
 
-Check **Reports & Logs → Packet activity** and the worker journal for the selected port. A listening connection alone cannot prove an FBB delivery. On a development checkout, `php test_script/rf_fbb_schedule_probe.php` exercises port selection, connect scripts, reservations and cooldowns without a live radio. NET/ROM over physical KISS ports remains [open](../development/TODO.md#2-packet-radio-and-forwarding).
+Check **Reports & Logs → Packet activity** and the worker journal for the selected port. A listening connection alone cannot prove an FBB delivery. On a development checkout, `php test_script/rf_fbb_schedule_probe.php` exercises port selection, connect scripts, reservations and cooldowns without a live radio. Opt-in [NET/ROM over KISS](../INSTALL.md#optional-netrom-over-kiss) keeps routes and NODES schedules per channel. Each directed update includes the home station and at most 25 learned routes by default. Set the cap to zero for a home-station-only announcement. Physical-peer acceptance remains [open](../development/TODO.md#2-packet-radio-and-forwarding).
 
 ## Installation
 

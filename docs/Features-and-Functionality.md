@@ -4,7 +4,7 @@
 
 BBS home links to a searchable manual under `help/` on the configured BBS URL. The public articles are available before sign-in. Web Terminal, SSH and ANSI Telnet use the same topics through `HELP TOPICS` and `HELP SEARCH words`. The command index follows the bundled menus. Each WordPress admin section links to relevant topics and sysop guidance.
 
-## Where to start on develop
+## Where to start in 0.6.0
 
 | Task | Entry point | What to expect |
 | --- | --- | --- |
@@ -12,10 +12,11 @@ BBS home links to a searchable manual under `help/` on the configured BBS URL. T
 | Follow public traffic | New Mail or `NEWMAIL` | Packet bulletins and FidoNet echomail with subscribed and all-area scans. |
 | Use the terminal | [Main Menu](Terminal-User-Guide.md#main-menu) | Web Terminal, SSH and ANSI Telnet share navigation. BBS and Expert records start at a prompt. `BBS` remains a direct command. |
 | Run the station | [WordPress administration](WordPress-Administration.md) or `SYSOP MENU` | Eight WordPress sections, terminal operations, scoped staff duties and audited read-only mailbox review. |
-| Check forwarding | Reports & Logs → Forwarding activity | Peer and time filters for FBB. Distinguish queue acceptance, completed delivery and unresolved recovery evidence. |
+| Check a forwarding partner | Mail & Forwarding → Forwarding partners → expand callsign → Forwarding activity | Opens the peer-filtered AX/IP and FBB history for the last 90 minutes. Change the window within retained logs. |
+| Find a BBS | Packet Station → World BBS Directory or `BBSLIST` | Browse one row per callsign and country with its advertised route and access details. |
 | Investigate JS8 | Ports & Radio → JS8 diagnostics | Port-specific AUTO, @ALLCALL and JS8Modem rig health. The port number comes from station configuration. |
 
-These instructions describe `develop` through `bff841f`. The 0.5.8 release tag predates the navigation and mailbox changes.
+These instructions follow 0.6.0 on `develop`. See the [handoff](development/Anything_Goes_BBS_Development_Handoff_058.md) for installed-station checks and the [changelog](../readme.txt) for changes since the 0.5.8 tag.
 
 Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet networking, and FidoNet mail to WordPress. Sysops can enable the services they need, including a packet-only setup. Radio and network services use host-side workers.
 

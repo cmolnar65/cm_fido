@@ -1,6 +1,6 @@
 # Anything Goes BBS documentation
 
-These guides follow `cmolnar65/cm_fido` on `develop`. The [0.5.8 tag](https://github.com/cmolnar65/cm_fido/tree/0.5.8) predates the unified mailbox and revised administration and terminal menus. Check the installed build revision when comparing screens.
+These guides describe Anything Goes BBS 0.6.0 on GitHub’s [`develop` branch](https://github.com/cmolnar65/cm_fido/tree/develop). Compare the installed Git revision in the BBS footer or with terminal `VERSION`. The latest tagged release is [0.5.8](https://github.com/cmolnar65/cm_fido/tree/0.5.8).
 
 For help inside the BBS, open **Help** on the home page or type `HELP TOPICS` at the interactive terminal node. The [terminal help reference](Terminal-User-Guide.md#find-help) lists the commands for each prompt.
 
@@ -10,6 +10,7 @@ For help inside the BBS, open **Help** on the home page or type `HELP TOPICS` at
 | --- | --- |
 | Sign in, switch menus or use native commands | [Terminal User Guide](Terminal-User-Guide.md) |
 | Read, reply to or forward messages | [Personal Mail](Unified-Mail.md) |
+| Find a BBS by callsign or country | [World BBS Directory and terminal command](Terminal-User-Guide.md#world-bbs-directory) |
 | Use JS8 on a configured port | [JS8 Console command reference, Word](Anything_Goes_BBS_JS8_Console_Command_Reference.docx) |
 | Set up Winlink or check delivery | [Winlink user and sysop guide](Winlink-User-and-Sysop-Guide.md) |
 
@@ -18,6 +19,7 @@ For help inside the BBS, open **Help** on the home page or type `HELP TOPICS` at
 - **Set up a station** with [Features and Functionality](Features-and-Functionality.md), [Installation](INSTALL.md) or [Upgrade from Fido Packet](Upgrade-from-Fido-Packet.md).
 - **Find a setting** in the [WordPress administration map](WordPress-Administration.md) and [Web Sysop Guide](Web-Sysop-Guide.md).
 - **Check a radio port** using [KISS and BPQtoAGW](reference/kiss.md), [JS8](reference/js8.md) or the [Radio Activity Log](reference/radio-activity-log.md).
+- **Review a partner’s FBB activity** or approve a [World BBS Directory](Web-Sysop-Guide.md#world-bbs-directory) update from WordPress. See [partner history](Web-Sysop-Guide.md#packet-report) for the FBB activity filters.
 - **Investigate forwarding** with [AX/IP persistence and isolation](AXIP-Persistence-and-Isolation.md), [timing and rollback](AXIP-Rollback.md) and the [FBB protocol](FBB-IPC-Protocol.md). The [BPQ configuration excerpt](reference/bpq32.cfg.example) is for comparison only.
 
 ## Development and historical records
