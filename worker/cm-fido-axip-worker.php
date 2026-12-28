@@ -1091,9 +1091,9 @@ function cm_fido_axip_run(array $options): int
         $diagnostics['bytes_sent'] = is_int($sent_bytes) ? $sent_bytes : null;
         if ($raw && strlen($frame) >= 41 && (ord($frame[14]) & 1) === 0
             && ord($frame[15]) === 0xCF && (ord($frame[35]) & 0x0F) === 5) {
-            // Log only our generated SID and empty reverse-turn command, never mailbox text.
+            // Recognize the SID and empty reverse turn, including a paired decline.
             $control_text = substr($frame, 36, -2);
-            if (preg_match('/^(?:(?:;FW: ([A-Z0-9-]+)\r)?(\[(?:ANYGO|CMFIDO)-[A-Za-z0-9.]+-B[12]FHIM\$\]\r)(FF\r)?|(FF\r))$/D', $control_text, $match)) {
+            if (preg_match('/^(?:(?:;FW: ([A-Z0-9-]+)\r)?(\[(?:ANYGO|CMFIDO)-[A-Za-z0-9.]+-B[12]FHIM\$\]\r)(FF\r)?|(?:FS [-=]+\r)?(FF\r))$/D', $control_text, $match)) {
                 cm_fido_axip_log([
                     'event' => 'packet_fbb_raw_netrom_control_send',
                     'peer' => $peer_call,

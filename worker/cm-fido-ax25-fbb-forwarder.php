@@ -580,6 +580,13 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (!isset($this->netrom[$peer]) || $this->netrom[$peer]['circuit']->closed) {
             return false;
         }
+        // JNOS waits for a post-block line even when FS accepted no payload.
+        // Queue both lines together so backpressure cannot split the response.
+        if ($this->reverseMode($peer) === 'FA'
+            && strncasecmp($this->sessions[$peer]['remote_sid'] ?? '', 'JNOS-', 5) === 0
+            && preg_match('/\AFS [-=]+\r\z/', $bytes)) {
+            $bytes .= "FF\r";
+        }
         if ($this->pressure && !$this->pressure->admit($peer,strlen($bytes))) return false;
         if ($this->netrom[$peer]['pending'] === '') $this->netrom[$peer]['since'] = time();
         $this->netrom[$peer]['pending'] .= $bytes;
