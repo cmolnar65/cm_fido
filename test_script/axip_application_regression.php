@@ -48,6 +48,17 @@ try {
             'buffer'=>'','sent_payload'=>false];
     }
     [$slow,$fast]=$peers;
+    $route = ['callsign'=>$fast, 'enabled'=>1, 'fbb_blocked'=>1, 'connect_script'=>'C 1 '.$fast, 'at_callsign'=>'TEST'];
+    $candidate = $sender->selectScheduled($fast, null, [$route], [$fast]);
+    app_check((int) ($candidate->id ?? 0)===$ids[1] && $candidate->state==='ready_route',
+        'Read-only preview finds the normal queued message through the configured MAP');
+    $unmapped = false;
+    try {
+        $sender->selectScheduled($fast, null, [$route], []);
+    } catch (RuntimeException $error) {
+        $unmapped = true;
+    }
+    app_check($unmapped, 'Airtime preview rejects a route without an eligible MAP');
     $property->setValue($sender,$states);
     $wpdb->query('START TRANSACTION');
     $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE id=%d FOR UPDATE',$table,$ids[0]));

@@ -552,7 +552,7 @@ final class CM_FIDO_Packet_Mail_Settings
         </p>
         <?php
         if ($enabled && $steps !== null) {
-            self::render_link_progress($call, $port ?: 1, $steps, $entry, $fresh);
+            self::render_link_progress($call, $port ?: 1, $entry, $fresh);
         }
         ?>
         <?php if ($fresh && is_array($diagnostics)): ?>
@@ -583,7 +583,7 @@ final class CM_FIDO_Packet_Mail_Settings
         <?php
     }
 
-    private static function render_link_progress(string $call, int $port, array $steps, array $entry, bool $fresh): void
+    private static function render_link_progress(string $call, int $port, array $entry, bool $fresh): void
     {
         $card = CM_FIDO_KISS_Port_Settings::ports()[$port] ?? [];
         $packet = ($card['driver'] ?? '') !== 'vara';
@@ -623,14 +623,16 @@ final class CM_FIDO_Packet_Mail_Settings
                 . '#bbs-airtime-' . esc_attr($call) . '">Estimate airtime for next queued message</a></p>';
             return;
         }
-        $peer = $steps['peer'] ?: (string) ($entry['peer'] ?? $call);
         $packetSettings = (array) get_option(self::OPTION_NAME, []);
         $maps = (array) ($packetSettings['port1']['maps'] ?? []);
-        $peers = $port === 1 ? array_column(array_filter($maps, static fn(array $map): bool => !empty($map['enabled'])), 'callsign') : [$peer];
+        $routes = self::configured_outgoing_routes();
+        $peers = $port === 1
+            ? array_column(array_filter($maps, static fn(array $map): bool => !empty($map['enabled'])), 'callsign')
+            : CM_FIDO_AX25_FBB_Forwarder::rfPeers($routes, $port);
         $probe = new CM_FIDO_AX25_FBB_Forwarder((string) ($packetSettings['nodecall'] ?? ''),
             static fn(): bool => false, static function (): void {}, transportPort: $port);
         try {
-            $row = $probe->selectScheduled($call, $peer, self::configured_outgoing_routes(), $peers);
+            $row = $probe->selectScheduled($call, null, $routes, $peers);
         } catch (RuntimeException $error) {
             $row = null;
         }

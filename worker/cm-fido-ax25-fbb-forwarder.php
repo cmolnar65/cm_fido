@@ -1623,14 +1623,15 @@ final class CM_FIDO_AX25_FBB_Forwarder
     }
 
     /** Fresh read-only candidate for an AX/IP poll. Revalidate the configured transport. */
-    public function selectScheduled(string $partner, string $peer, array $routes, array $calls): ?object
+    public function selectScheduled(string $partner, ?string $peer, array $routes, array $calls): ?object
     {
         foreach ($routes as $route) {
             if (empty($route['enabled']) || empty($route['fbb_blocked']) || $partner !== $route['callsign']) continue;
             $script = self::connectSteps((string) ($route['connect_script'] ?? ''));
-            if (!$script || $this->routeTransportPeer($route,$calls,$script) !== $peer) continue;
+            $resolvedPeer = $script ? $this->routeTransportPeer($route, $calls, $script) : '';
+            if ($resolvedPeer === '' || ($peer !== null && $resolvedPeer !== $peer)) continue;
             $route['script_types'] = $script['types'];
-            return $this->nextMessage($partner,$route,$routes,$peer);
+            return $this->nextMessage($partner, $route, $routes, $resolvedPeer);
         }
         throw new RuntimeException('Scheduled route changed.');
     }
