@@ -33,8 +33,8 @@ if ($wpdb->query(str_replace('CREATE TABLE', 'CREATE TEMPORARY TABLE', $definiti
 
 $rows = [
     'ARGENTINA|LU1DBQ' => [
-        'LU1DBQ LU1DBQ.#MOR.BA.ARG.SOAM bbs.example.test 6300',
-        'Alternate access at ' . str_repeat('longhost', 12) . '.example.test',
+        'LU1DBQ LU1DBQ.#MOR.BA.ARG.SOAM bbs.example.test 6300 2-6L moron',
+        str_repeat('longhost', 7) . '.example.test 8010 5 el palomar',
     ],
 ];
 for ($index = 1; $index <= 50; $index++) {

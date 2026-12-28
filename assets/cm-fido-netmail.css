@@ -1457,7 +1457,7 @@
     font: inherit;
 }
 .cm-fido-bbs-directory .cm-fido-packet-route-table {
-    min-width: 0;
+    min-width: 52rem;
     margin: 0;
     table-layout: fixed;
     overflow-wrap: anywhere;
@@ -1474,16 +1474,26 @@
 .cm-fido-bbs-directory .cm-fido-packet-route-table tbody th[scope="row"] {
     white-space: normal;
 }
-.cm-fido-bbs-directory .cm-fido-packet-route-table thead th:first-child {
-    width: 8rem;
+.cm-fido-bbs-directory .cm-fido-packet-route-table thead th:nth-child(1) { width: 11%; }
+.cm-fido-bbs-directory .cm-fido-packet-route-table thead th:nth-child(2) { width: 14%; }
+.cm-fido-bbs-directory .cm-fido-packet-route-table thead th:nth-child(3) { width: 22%; }
+.cm-fido-bbs-directory .cm-fido-packet-route-table thead th:nth-child(4) { width: 21%; }
+.cm-fido-bbs-directory .cm-fido-packet-route-table thead th:nth-child(5) { width: 7%; }
+.cm-fido-bbs-directory .cm-fido-packet-route-table thead th:nth-child(6) { width: 11%; }
+.cm-fido-bbs-directory .cm-fido-packet-route-table td ol {
+    margin: 0;
+    padding: 0;
+    list-style-position: inside;
 }
-@media (max-width: 560px) {
-    .cm-fido-bbs-directory .cm-fido-packet-route-table thead th:first-child {
-        width: 25%;
+.cm-fido-bbs-directory-scroll {
+    display: none;
+}
+@media (max-width: 55rem) {
+    .cm-fido-bbs-directory-scroll {
+        display: block;
+        margin: 0 0 .5rem;
+        font-size: .85rem;
     }
-}
-.cm-fido-bbs-directory .cm-fido-packet-route-table thead th:nth-child(2) {
-    width: 25%;
 }
 .cm-fido-bbs-directory .cm-fido-packet-node-sort {
     align-items: center;

@@ -164,6 +164,57 @@ final class CM_FIDO_BBS_Directory_Web
         return $lines ? implode('<br>', array_map('esc_html', $lines)) : '&mdash;';
     }
 
+    private static function directoryCell(array $entries, string $field): string
+    {
+        $values = array_filter(array_column($entries, $field), static fn(string $value): bool => $value !== '');
+        if (count($entries) <= 1 || !$values) {
+            return esc_html($values[0] ?? '');
+        }
+        $html = '<ol>';
+        foreach ($values as $index => $value) {
+            $html .= '<li value="' . esc_attr((string) ($index + 1)) . '">' . esc_html($value) . '</li>';
+        }
+        return $html . '</ol>';
+    }
+
+    private static function directoryTable(array $rows): void
+    {
+        $columns = [
+            'route' => __('BBS route', 'anything-goes-bbs'),
+            'host' => __('Hostname or IP', 'anything-goes-bbs'),
+            'port' => __('Port', 'anything-goes-bbs'),
+            'software' => __('Software', 'anything-goes-bbs'),
+            'city' => __('City', 'anything-goes-bbs'),
+        ];
+        $stations = [];
+        $has_alternates = false;
+        foreach ($rows as $key => $lines) {
+            [$country, $call] = explode('|', $key, 2);
+            $entries = CM_FIDO_BBS_Directory::accessEntries($call, $lines);
+            $stations[] = [$country, $call, $entries];
+            $has_alternates = $has_alternates || count($entries) > 1;
+        }
+
+        if ($has_alternates) {
+            echo '<p>' . esc_html__('Matching numbers identify alternate access entries within a row.', 'anything-goes-bbs') . '</p>';
+        }
+        echo '<p class="cm-fido-bbs-directory-scroll">' . esc_html__('Scroll horizontally to see all columns.', 'anything-goes-bbs') . '</p>';
+        echo '<div class="cm-fido-packet-route-table-wrap" role="region" tabindex="0" aria-labelledby="cm-fido-bbs-directory-title">'
+            . '<table class="cm-fido-packet-route-table" aria-labelledby="cm-fido-bbs-directory-title"><thead><tr>';
+        foreach ([__('Callsign', 'anything-goes-bbs'), __('Country', 'anything-goes-bbs'), ...array_values($columns)] as $label) {
+            echo '<th scope="col">' . esc_html($label) . '</th>';
+        }
+        echo '</tr></thead><tbody>';
+        foreach ($stations as [$country, $call, $entries]) {
+            echo '<tr><th scope="row">' . esc_html($call) . '</th><td>' . esc_html($country) . '</td>';
+            foreach (array_keys($columns) as $field) {
+                echo '<td>' . self::directoryCell($entries, $field) . '</td>';
+            }
+            echo '</tr>';
+        }
+        echo '</tbody></table></div>';
+    }
+
     public static function directory(): void
     {
         $url = CM_FIDO_BBS_URL::url('packet/bbs-directory/');
@@ -192,15 +243,7 @@ final class CM_FIDO_BBS_Directory_Web
         if (!$rows) {
             echo '<p>' . esc_html__('No directory entries match that search.', 'anything-goes-bbs') . '</p>';
         } else {
-            echo '<div class="cm-fido-packet-route-table-wrap"><table class="cm-fido-packet-route-table" aria-labelledby="cm-fido-bbs-directory-title">'
-                . '<thead><tr><th scope="col">' . esc_html__('Callsign', 'anything-goes-bbs') . '</th><th scope="col">'
-                . esc_html__('Country', 'anything-goes-bbs') . '</th><th scope="col">' . esc_html__('Listing details', 'anything-goes-bbs')
-                . '</th></tr></thead><tbody>';
-            foreach (array_slice($rows, ($page - 1) * $per_page, $per_page, true) as $key => $lines) {
-                [$country, $call] = explode('|', $key, 2);
-                echo '<tr><th scope="row">' . esc_html($call) . '</th><td>' . esc_html($country) . '</td><td>' . self::details($lines) . '</td></tr>';
-            }
-            echo '</tbody></table></div>';
+            self::directoryTable(array_slice($rows, ($page - 1) * $per_page, $per_page, true));
         }
         if ($last > 1) {
             echo '<nav class="cm-fido-packet-node-sort" aria-label="' . esc_attr__('Directory pages', 'anything-goes-bbs') . '">';

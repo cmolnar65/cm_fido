@@ -180,6 +180,82 @@ final class CM_FIDO_BBS_Directory
             stripos($include_details ? $key . ' ' . implode(' ', $lines) : $key, $query) !== false, ARRAY_FILTER_USE_BOTH);
     }
 
+    /** Project the published text into display fields, including snapshots saved before these columns existed. */
+    public static function accessEntries(string $callsign, array $lines): array
+    {
+        $entries = [];
+        foreach ($lines as $line) {
+            $entry = self::accessEntry($callsign, $line);
+            if (array_filter($entry, static fn(string $value): bool => $value !== '')) {
+                $entries[] = $entry;
+            }
+        }
+        return $entries;
+    }
+
+    private static function accessEntry(string $callsign, string $line): array
+    {
+        $fields = ['route' => '', 'host' => '', 'port' => '', 'software' => '', 'city' => ''];
+        $listing = preg_replace('/\A-?' . preg_quote($callsign, '/') . '(?=\h|\*|$)\h*\*?\h*/i', '', trim($line));
+        $tokens = preg_split('/\h+/', $listing, -1, PREG_SPLIT_NO_EMPTY);
+
+        // The published snapshot collapses empty columns and whitespace. Recognize the leading
+        // fields by their syntax so a missing address or port does not shift later values.
+        $address = $tokens[0] ?? '';
+        if (preg_match('/\A[A-Z0-9-]{3,9}(?:#[A-Z0-9-]+)?(?:\.+(?:#|#?[A-Z0-9-]+))+\z/i', $address)
+            && (str_contains($address, '#')
+                || preg_match('/\.(?:AF|AS|ASIA|AUNZ|CARB|CEAM|EU|EURO|NA|NOAM|OC|SA|SOAM|ZA)\z/i', $address))) {
+            $fields['route'] = array_shift($tokens);
+        }
+        $hadPlaceholder = ($tokens[0] ?? '') === '-';
+        self::skipMissing($tokens);
+
+        $address = $tokens[0] ?? '';
+        $host = $address;
+        $port = '';
+        if (preg_match('/\A(?:\[([0-9a-f:.]+)\]|([^:]+)):(\d{1,5})\z/i', $address, $endpoint)
+            && (int) $endpoint[3] >= 1 && (int) $endpoint[3] <= 65535) {
+            $host = $endpoint[1] ?: $endpoint[2];
+            $port = $endpoint[3];
+        }
+        // A lone dotted place name after the software placeholder is city text.
+        $canBeHostname = !$hadPlaceholder || $fields['route'] === '' || count($tokens) > 1 || $port !== '';
+        if (filter_var($host, FILTER_VALIDATE_IP)
+            || ($canBeHostname && preg_match('/\A(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*\.?\z/i', $host))) {
+            array_shift($tokens);
+            $fields['host'] = $host;
+            $fields['port'] = $port;
+        }
+
+        // The bulletin uses standalone numbers 1 through 12 as software codes.
+        // A low numbered port can still be shown when explicitly attached to an address.
+        $next = $tokens[1] ?? '';
+        $canBePort = !$hadPlaceholder || $fields['host'] !== '' || $next === '-' || self::isSoftwareCode($next);
+        if ($fields['port'] === '' && $canBePort && preg_match('/\A\d{1,5}\z/', $tokens[0] ?? '')
+            && (int) $tokens[0] > 12 && (int) $tokens[0] <= 65535) {
+            $fields['port'] = array_shift($tokens);
+        }
+        self::skipMissing($tokens);
+        if (self::isSoftwareCode($tokens[0] ?? '')) {
+            $fields['software'] = array_shift($tokens);
+        }
+        self::skipMissing($tokens);
+        $fields['city'] = implode(' ', $tokens);
+        return $fields;
+    }
+
+    private static function isSoftwareCode(string $value): bool
+    {
+        return preg_match('/\A(?:1[0-2]|[1-9])[LR]?(?:-(?:1[0-2]|[1-9])[LR]?)*\z/i', $value) === 1;
+    }
+
+    private static function skipMissing(array &$tokens): void
+    {
+        while (($tokens[0] ?? '') === '-') {
+            array_shift($tokens);
+        }
+    }
+
     public static function newer(array $issue, ?array $active): bool
     {
         return $active === null || [(int) $issue['edition'], (int) $issue['source_id']]

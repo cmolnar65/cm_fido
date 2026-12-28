@@ -35,6 +35,31 @@ directory_check(CM_FIDO_BBS_Directory::edition('WORLD BBS LISTING DEC.2026') ===
     && CM_FIDO_BBS_Directory::edition('WORLD BBS LISTING SEPT.2026') === 202609
     && CM_FIDO_BBS_Directory::edition('Re: WORLD BBS LISTING DEC.2026') === 0, 'December and September headers, no replies');
 
+$entries = CM_FIDO_BBS_Directory::accessEntries('SV1AAA', [
+    'SV1AAA * SV1AAA.#.GRC.EU bbs.example.test 6300 2-6L Test City',
+    '203.0.113.10 8010 5 Test City',
+    'SV1AAA.GRC.EU 6L 29 palms',
+    'SV1AAA.GRC.EU - test town',
+    'SV1AAA.GRC.EU - 29 palms',
+    'SV1AAA.GRC.EU - st.paul',
+    'SV1AAA.GRC.EU 8100 6R another town',
+    'SV1AAA.GRC.EU bbs.example.test 6L',
+    'SV1AAA.GRC.EU [2001:db8::a]:9 -',
+    'SV1AAA - - -',
+]);
+directory_check($entries === [
+    ['route' => 'SV1AAA.#.GRC.EU', 'host' => 'bbs.example.test', 'port' => '6300', 'software' => '2-6L', 'city' => 'Test City'],
+    ['route' => '', 'host' => '203.0.113.10', 'port' => '8010', 'software' => '5', 'city' => 'Test City'],
+    ['route' => 'SV1AAA.GRC.EU', 'host' => '', 'port' => '', 'software' => '6L', 'city' => '29 palms'],
+    ['route' => 'SV1AAA.GRC.EU', 'host' => '', 'port' => '', 'software' => '', 'city' => 'test town'],
+    ['route' => 'SV1AAA.GRC.EU', 'host' => '', 'port' => '', 'software' => '', 'city' => '29 palms'],
+    ['route' => 'SV1AAA.GRC.EU', 'host' => '', 'port' => '', 'software' => '', 'city' => 'st.paul'],
+    ['route' => 'SV1AAA.GRC.EU', 'host' => '', 'port' => '8100', 'software' => '6R', 'city' => 'another town'],
+    ['route' => 'SV1AAA.GRC.EU', 'host' => 'bbs.example.test', 'port' => '', 'software' => '6L', 'city' => ''],
+    ['route' => 'SV1AAA.GRC.EU', 'host' => '2001:db8::a', 'port' => '9', 'software' => '', 'city' => ''],
+], 'Access fields keep missing values blank, preserve publisher codes, and handle alternate endpoints');
+
+
 global $wpdb;
 $areas = CM_FIDO_Packet_Bulletins::areas_table();
 $bulletins = CM_FIDO_Packet_Bulletins::bulletins_table();

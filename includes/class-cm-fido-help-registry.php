@@ -259,7 +259,8 @@ final class CM_FIDO_Help_Registry
                 'title' => __('World BBS Directory', 'anything-goes-bbs'),
                 'summary' => __('Search stations in the latest published F1OYP World BBS Listing.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('Open Packet Station, then World BBS Directory. Search by callsign, country, or advertised listing details. Verify current access information with the station operator.', 'anything-goes-bbs'),
+                    __('Open Packet Station, then World BBS Directory. Search by callsign, country, or advertised listing details. Each BBS has one row with columns for its route, hostname or IP, port, software and city. Missing details are blank. Matching numbers identify alternate access entries within a row.', 'anything-goes-bbs'),
+                    __('Software codes come from the original bulletin. Verify current access information with the station operator.', 'anything-goes-bbs'),
                     __('On upgrade, the directory starts with the newest valid F1OYP issue already received in the BBS bulletin area. Subsequent issues are published after sysop approval.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
