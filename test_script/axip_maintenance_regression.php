@@ -124,7 +124,7 @@ try {
     $digest = hash_file('sha256', "$root/.quarantine/$remove.json");
     $q->start(1, 'delete');
     $delete = $q->tick();
-    maintenance_check($delete['mode'] === 'offline' && $delete['total'] === 2 && is_file("$root/.quarantine/$remove.json"),
+    maintenance_check($delete['mode'] === 'idle' && $delete['total'] === 2 && is_file("$root/.quarantine/$remove.json"),
         'delete previews the entire eligible archive without removing files');
     try {
         $q->command(1, $delete['id'], 'approve');
@@ -133,13 +133,16 @@ try {
     maintenance_check($refused && $q->status()['state'] === 'preview', 'delete requires explicit confirmation');
     $q->command(1, $delete['id'], 'approve', true);
     $owner = CM_FIDO_AXIP_Inventory::lock($root);
-    maintenance_check($q->tick()['state'] === 'waiting' && $q->tick($owner)['done'] === 0,
-        'archive deletion waits for the spool owner to stop');
-    fclose($owner);
+    maintenance_check($q->tick()['state'] === 'waiting' && $q->tick($owner, true)['done'] === 0,
+        'archive deletion waits for the spool owner to become idle');
     file_put_contents("$root/.quarantine/$changed.json", "\n", FILE_APPEND);
-    $finished = $q->tick();
+    $beforeUsage = $usage;
+    $finished = $q->tick($owner, false, $usage);
+    if ($finished['state'] !== 'complete') $finished = $q->tick($owner, false, $usage);
+    fclose($owner);
     maintenance_check($finished['done'] === 1 && $finished['skipped'] === 1 && is_file("$root/.quarantine/$changed.json")
-        && is_file("$root/$banner.json") && CM_FIDO_AXIP_Inventory::auditedDeletion($root, $remove, $digest, $delete['id']),
+        && $usage === $beforeUsage && is_file("$root/$banner.json")
+        && CM_FIDO_AXIP_Inventory::auditedDeletion($root, $remove, $digest, $delete['id']),
         'delete removes only unchanged archived bytes and retains the authorization audit');
 } finally {
     foreach ([CM_FIDO_Packet_Bulletins::deferred_table(),CM_FIDO_Packet_Bulletins::events_table(),CM_FIDO_Packet_Bulletins::bids_table()] as $table)

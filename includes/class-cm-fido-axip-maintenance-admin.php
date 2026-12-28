@@ -59,7 +59,7 @@ final class CM_FIDO_AXIP_Maintenance_Admin
                 <label>Action <select name="operation"><option value="archive">Archive</option><option value="recover">Reprocess verified messages</option><option value="delete">Delete from archive</option><option value="restore">Restore from archive</option></select></label>
                 <button class="button" type="submit">Preview bulk action</button>
                 <details><summary>Filters and worker options</summary>
-                <p><label>Archive or restore <select name="mode"><option value="idle">When idle</option><option value="offline">Worker stopped</option></select></label></p>
+                <p><label>Run <select name="mode"><option value="idle">When idle</option><option value="offline">Worker stopped</option></select></label></p>
                 <p><?php foreach (['peer'=>'MAP with SSID','kind'=>'Classification','session'=>'Session ID','status'=>'Inventory status','reason'=>'Reason or duplicate status','min'=>'Min days','max'=>'Max days','date'=>'UTC date'] as $name=>$label) { ?>
                     <label style="display:inline-block"><?php echo esc_html($label); ?><br>
                     <input name="<?php echo esc_attr($name); ?>" type="<?php echo $name==='date' ? 'date' : (in_array($name,['min','max'],true) ? 'number' : 'text'); ?>" min="0" maxlength="64" size="17"></label>
@@ -74,7 +74,7 @@ final class CM_FIDO_AXIP_Maintenance_Admin
             <button class="button" data-report hidden>Inspect inventory</button>
             <div data-rows style="overflow:auto"></div>
             <details><summary>Recent jobs and rollback</summary><div data-history></div></details>
-            <p>Reprocess and Delete wait for the AX/IP worker to be stopped. Protected records stay in place. Jobs run through WP-Cron or the maintenance CLI.</p>
+            <p>Reprocess waits for the AX/IP worker to be stopped. Other actions can run when it is idle. Protected records stay in place.</p>
         </section>
         <?php
     }

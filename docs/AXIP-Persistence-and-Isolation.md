@@ -494,9 +494,10 @@ delivery from an unrelated test database.
 
 Under **AX/IP inbound spool → Bulk spool actions**, choose **Delete from
 archive** and preview. With no filters, the preview covers eligible archive
-files across all pages. Confirm the permanent deletion once. The job waits for
-the AX/IP worker to stop. It skips protected files and rechecks each file and
-digest before deletion. The report shows completed and skipped files. A durable
+files across all pages. Confirm the permanent deletion once. The worker can run
+the job between transfers, or you can choose **Worker stopped**. It skips
+protected files and rechecks each file and digest before deletion. The report
+shows completed and skipped files. A durable
 operator audit remains in the recovery ledger. For a reversible first step,
 archive pending files or reprocess complete verified messages from the same panel.
 

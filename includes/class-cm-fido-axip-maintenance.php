@@ -93,7 +93,7 @@ final class CM_FIDO_AXIP_Maintenance
                 throw new RuntimeException('Invalid filter.');
             $filters[$key]=trim($value);
         }
-        if (in_array($operation, ['recover','delete'], true)) $mode='offline';
+        if ($operation==='recover') $mode='offline';
         return $this->save(['id'=>bin2hex(random_bytes(16)),'actor'=>$actor,'operation'=>$operation,'mode'=>$mode,
             'filters'=>$filters,'rollback'=>$rollback,'state'=>'queued','created'=>time(),'expires'=>time()+1800,
             'counts'=>[],'scanned'=>0,'total'=>0,'done'=>0,'skipped'=>0]);
