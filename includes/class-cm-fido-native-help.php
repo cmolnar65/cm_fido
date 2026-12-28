@@ -7,6 +7,7 @@ if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
 final class CM_FIDO_Native_Help
 {
     public const NODE_HELP = 'BBS FIDO SETTINGS MAIL NEWMAIL CONNECT BYE CLR INFO NODES LINKS PORTS ROUTES USERS MHEARD MHU MON JS8 STATS VERSION';
+    public const BBS_DIRECTORY = 'BBSLIST callsign or country [page] - Search the published F1OYP World BBS Directory';
     public const MAIL_HELP = [
         'A - Abort pending output',
         'MAIL - Unified Inbox and Sent Mail',

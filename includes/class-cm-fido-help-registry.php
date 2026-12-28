@@ -262,6 +262,9 @@ final class CM_FIDO_Help_Registry
                     __('Open Packet Station, then World BBS Directory. Search by callsign, country, or advertised listing details. Verify current access information with the station operator.', 'anything-goes-bbs'),
                     __('On upgrade, the directory starts with the newest valid F1OYP issue already received in the BBS bulletin area. Subsequent issues are published after sysop approval.', 'anything-goes-bbs'),
                 ],
+                'commands' => [
+                    'BBSLIST <callsign or country> [page]' => __('At the Node or Packet BBS prompt in Web Terminal, SSH or ANSI Telnet, search the current published issue. Partial callsigns and country names work. For example, use BBSLIST F1OYP or BBSLIST United States. Add the page number shown for more results.', 'anything-goes-bbs'),
+                ],
                 'links' => ['packet/bbs-directory/' => __('Open World BBS Directory', 'anything-goes-bbs')],
                 'related' => ['packet-bulletins', 'packet-stations'],
             ],
@@ -583,7 +586,7 @@ final class CM_FIDO_Help_Registry
             unset($topics[$slug]['links'], $topics[$slug]['commands'], $topics[$slug]['radio']);
         }
         foreach ($topics['commands']['commands'] as $command=>$description) {
-            if ((!$packetEnabled && preg_match('/\] (?:BBS|GUIDE (?:STATIONS|RADIO|FORWARD))\b/', $command))
+            if ((!$packetEnabled && preg_match('/\] (?:BBS|BBSLIST|GUIDE (?:STATIONS|RADIO|FORWARD))\b/', $command))
                 || (!$js8 && preg_match('/\] GUIDE JS8\b/', $command))
                 || (!$files && preg_match('/\] (?:FILES|GUIDE FILE)\b/', $command))
                 || (isset($disabled['offline-mail']) && preg_match('/\] QWK\b/', $command))

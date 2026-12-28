@@ -153,15 +153,31 @@ final class CM_FIDO_BBS_Directory
     public static function active(): ?array
     {
         global $wpdb;
-        return $wpdb->get_row($wpdb->prepare(
-            "SELECT * FROM %i WHERE state IN ('seeded','approved') ORDER BY edition DESC,source_id DESC LIMIT 1",
-            self::table()
-        ), ARRAY_A);
+        // Terminal workers can receive a search before the upgrade has installed the table.
+        $previous = $wpdb->suppress_errors(true);
+        try {
+            return $wpdb->get_row($wpdb->prepare(
+                "SELECT * FROM %i WHERE state IN ('seeded','approved') ORDER BY edition DESC,source_id DESC LIMIT 1",
+                self::table()
+            ), ARRAY_A);
+        } finally {
+            $wpdb->suppress_errors($previous);
+        }
     }
 
     public static function rows(?array $issue): array
     {
         return json_decode($issue['snapshot'] ?? '', true) ?? [];
+    }
+
+    public static function search(array $issue, string $query, bool $include_details = false): array
+    {
+        $rows = self::rows($issue);
+        if ($query === '') {
+            return $rows;
+        }
+        return array_filter($rows, static fn(array $lines, string $key): bool =>
+            stripos($include_details ? $key . ' ' . implode(' ', $lines) : $key, $query) !== false, ARRAY_FILTER_USE_BOTH);
     }
 
     public static function newer(array $issue, ?array $active): bool

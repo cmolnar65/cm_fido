@@ -167,7 +167,7 @@ Open **Anything Goes BBS → Content & Services → World BBS Directory**. On th
 
 Each pending issue shows one diff against the published issue, with the source BID and added, changed and no-longer-listed entries. **Approve All** publishes that issue in one click. **Decline** keeps the current directory and records the decision. Older issues cannot replace a newer published edition. An updated diff is required if another administrator has published an issue while a review was open.
 
-Signed-in callers open **Packet Station → World BBS Directory** to search by callsign, country or advertised details. Listing data goes to the directory only. Packet forwarding, routing, AX/IP maps, NET/ROM and White Pages use their existing sources. The directory lists individual rows from the bulletin. Regions the publisher refers to an external list require consulting that source.
+Signed-in callers open **Packet Station → World BBS Directory** to search by callsign, country or advertised details. At the Node or Packet BBS prompt, `BBSLIST callsign or country [page]` searches the same issue in Web Terminal, SSH and ANSI Telnet. Listing data goes to the directory only. Packet forwarding, routing, AX/IP maps, NET/ROM and White Pages use their existing sources. The directory lists individual rows from the bulletin. Regions the publisher refers to an external list require consulting that source.
 
 ### NTS Traffic and legacy bulletin pages
 

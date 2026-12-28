@@ -183,11 +183,7 @@ final class CM_FIDO_BBS_Directory_Web
             . esc_html__('Search by callsign, country or listing details', 'anything-goes-bbs')
             . ' <input type="search" name="bbs_search" value="' . esc_attr($query) . '"></label> <button type="submit">'
             . esc_html__('Search', 'anything-goes-bbs') . '</button></form>';
-        $rows = CM_FIDO_BBS_Directory::rows($issue);
-        if ($query !== '') {
-            $rows = array_filter($rows, static fn(array $lines, string $key): bool =>
-                stripos($key . ' ' . implode(' ', $lines), $query) !== false, ARRAY_FILTER_USE_BOTH);
-        }
+        $rows = CM_FIDO_BBS_Directory::search($issue, $query, true);
         $per_page = 50;
         $last = (int) ceil(count($rows) / $per_page);
         $page = min(max(1, (int) self::input($_GET, 'directory_page')), max(1, $last));

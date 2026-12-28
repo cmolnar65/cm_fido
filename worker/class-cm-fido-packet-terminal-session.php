@@ -1172,6 +1172,11 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             return;
         }
+        if ($command === 'BBSLIST' && !$this->fido && $this->interactiveGuide()) {
+            $this->searchBbsDirectory($argument);
+            $this->prompt();
+            return;
+        }
         if (($this->mail || $this->fido) && $command === 'QWK') {
             $this->offlineMail($argument);
             if ($this->download === null) {
@@ -1521,6 +1526,9 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         if ($this->interactiveGuide()) {
             $this->printLine('MAIN or MENU ROOT - Main menu. BACK - Up one menu. BBS - Packet mail. GUIDE HELP - Quick guide. HELP TOPICS - Manual. HELP SEARCH words - Find a topic.');
+        }
+        if (!$this->fido && !$this->filesMenu && !$this->doorsMenu && $this->hasBbsDirectory()) {
+            $this->printLine(CM_FIDO_Native_Help::BBS_DIRECTORY);
         }
         if ($this->treeRoot() !== '') {
             $this->printLine('Custom menus: MENU redraws; MENU ROOT returns to the assigned root; BACK goes up; HELP MENU lists entry help; MENU OFF restores direct commands.');
@@ -3094,6 +3102,9 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->usesLocalCallerMailbox()) {
             if (in_array($command, ['?', 'HELP'], true)) {
                 $this->printLine('AREAS / AREA tag / AREA -, L [number or range], R number, LP / RP number, SP SYSOP, SYSOPMAIL [number], QWK, NODE, BYE');
+                if ($this->hasBbsDirectory()) {
+                    $this->printLine(CM_FIDO_Native_Help::BBS_DIRECTORY);
+                }
                 return;
             }
             if ($command === 'NODE') {
@@ -3248,6 +3259,62 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine($listCommand || in_array($command, self::MAIL_PENDING, true)
             ? 'This BBS command is unavailable in the guest terminal.'
             : 'Unknown BBS command. Enter ? for help.');
+    }
+
+    private function hasBbsDirectory(): bool
+    {
+        return $this->interactiveGuide() && class_exists(CM_FIDO_BBS_Directory::class) && CM_FIDO_BBS_Directory::enabled();
+    }
+
+    private function searchBbsDirectory(string $argument): void
+    {
+        if ($this->pendingCaller || ($this->userId <= 0 && $this->packetId <= 0)) {
+            $this->printLine('Sign in as an approved caller to search the World BBS Directory.');
+            return;
+        }
+        if (!$this->hasBbsDirectory()) {
+            $this->printLine('World BBS Directory is unavailable.');
+            return;
+        }
+        $page = 1;
+        if (preg_match('/\A(.+?) +(\d+)\z/', $argument, $parts)) {
+            $argument = $parts[1];
+            $page = max(1, (int) $parts[2]);
+        }
+        $query = preg_replace('/ +/', ' ', trim($argument));
+        if ($query === '' || strlen($query) > 100) {
+            $this->printLine(CM_FIDO_Native_Help::BBS_DIRECTORY);
+            $this->printLine('Examples: BBSLIST F1OYP or BBSLIST United States');
+            return;
+        }
+
+        $issue = CM_FIDO_BBS_Directory::active();
+        if (!$issue) {
+            $this->printLine('No published F1OYP issue is available.');
+            return;
+        }
+        $matches = CM_FIDO_BBS_Directory::search($issue, $query);
+        if (!$matches) {
+            $this->printLine('No World BBS Directory matches.');
+            return;
+        }
+
+        $perPage = 8;
+        $pages = (int) ceil(count($matches) / $perPage);
+        $page = min($page, $pages);
+        $edition = (int) $issue['edition'];
+        $this->printLine(sprintf('F1OYP %04d-%02d (%s) | Page %d of %d | %d matches',
+            intdiv($edition, 100), $edition % 100, $issue['bid'], $page, $pages, count($matches)));
+        foreach (array_slice($matches, ($page - 1) * $perPage, $perPage, true) as $key => $lines) {
+            [$country, $call] = explode('|', $key, 2);
+            $this->printLine($call . ' - ' . $country);
+            foreach ($lines as $line) {
+                $this->printLine(wordwrap('  ' . $line, max(16, $this->columns - 1)));
+            }
+        }
+        if ($page < $pages) {
+            $this->printLine('Next page: BBSLIST ' . $query . ' ' . ($page + 1));
+        }
     }
 
     private function searchWhitePages(string $argument): void

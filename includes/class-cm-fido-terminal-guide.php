@@ -94,7 +94,8 @@ final class CM_FIDO_Terminal_Guide
             'JS8 console by port'=>'GUIDE JS8','Radio commands'=>'JS8 HELP',
             'Connect and monitor help'=>'GUIDE RADIO',
         ]);
-        $page('people','People and chat', ['Online users'=>'USERS','Chat room'=>'CHAT','Station information'=>'INFO']);
+        $page('people','People and chat', ['Online users'=>'USERS','Chat room'=>'CHAT','Station information'=>'INFO',
+            'World BBS Directory'=>'BBSLIST||Find stations by callsign or country']);
         $page('prefs','My settings', [
             'Account and preferences'=>'SETTINGS HELP','Display and prompts'=>'@display',
             'Reading and scans'=>'@reading','File transfers'=>'@transfer','Profile help'=>'GUIDE PROFILE',
