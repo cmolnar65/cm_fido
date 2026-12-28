@@ -1,7 +1,9 @@
 <?php
 declare(strict_types=1);
 
-if (!defined('ABSPATH') && PHP_SAPI !== 'cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 
 /** Native wire text must also work in the standalone terminal without WordPress. */
 final class CM_FIDO_Native_Help

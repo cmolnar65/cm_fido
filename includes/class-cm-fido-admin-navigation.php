@@ -272,8 +272,8 @@ final class CM_FIDO_Admin_Navigation
         $until = (int)(CM_FIDO_Mail_Policy::settings()['until'] ?? 0);
         echo '<div class="wrap bbs-admin">';
         if ($until > time()) {
-            echo '<div class="notice notice-warning inline"><p>'.self::link(admin_url('admin.php?page=cm-fido-mail-security#bbs-emergency'),
-                'Emergency operations active until '.wp_date('M j, Y H:i T',$until)).'</p></div>';
+            echo '<div class="notice notice-warning inline"><p>'.wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-mail-security#bbs-emergency'),
+                'Emergency operations active until '.wp_date('M j, Y H:i T',$until))).'</p></div>';
         }
         echo '<p><small>'.esc_html(CM_FIDO_Build::display()).'</small></p>';
         echo '<nav aria-label="Anything Goes BBS"><strong>Anything Goes BBS</strong>';
@@ -284,13 +284,13 @@ final class CM_FIDO_Admin_Navigation
             <label>Search all sections <input type="search" autocomplete="off" placeholder="Try SMTP, Hamlib or spool"></label>
             <span role="status"></span>';
         foreach (self::SECTIONS as $id=>$label) {
-            echo '<section><h2>'.esc_html($label).'</h2><ul>'.self::items([$id]).'</ul></section>';
+            echo '<section><h2>'.esc_html($label).'</h2><ul>'.wp_kses_post(self::items([$id])).'</ul></section>';
         }
         echo '</details>';
-        echo '<details><summary>Help for '.esc_html(self::SECTIONS[$key]).'</summary>'.self::help($key).'</details>';
+        echo '<details><summary>Help for '.esc_html(self::SECTIONS[$key]).'</summary>'.wp_kses_post(self::help($key)).'</details>';
         if ($plugin_page !== self::slug($key)) {
-            echo '<p>'.self::link(self::url($key),self::SECTIONS[$key]).' / '.esc_html(self::$pages[$plugin_page]).'</p>';
-            echo '<details><summary>Related tasks</summary><ul>'.self::items([$key]).'</ul></details>';
+            echo '<p>'.wp_kses_post(self::link(self::url($key),self::SECTIONS[$key])).' / '.esc_html(self::$pages[$plugin_page]).'</p>';
+            echo '<details><summary>Related tasks</summary><ul>'.wp_kses_post(self::items([$key])).'</ul></details>';
         }
         echo '</div>';
     }
@@ -317,24 +317,24 @@ final class CM_FIDO_Admin_Navigation
             CM_FIDO_Support_Bundle::render();
             CM_FIDO_Config_Backup::render();
         }
-        echo '<h2>Tasks</h2><ul>'.self::items([$key]).'</ul></div>';
+        echo '<h2>Tasks</h2><ul>'.wp_kses_post(self::items([$key])).'</ul></div>';
     }
 
     private static function wizard(): void
     {
         $step = (int)self::query('bbs_step');
         if ($step < 1 || $step > count(self::STEPS)) {
-            echo '<p>'.self::link(self::url('station',['bbs_step'=>1]),'Start optional guided setup').'</p>';
+            echo '<p>'.wp_kses_post(self::link(self::url('station',['bbs_step'=>1]),'Start optional guided setup')).'</p>';
             return;
         }
         $name = array_keys(self::STEPS)[$step-1];
         echo '<section class="bbs-guide"><h2>'.esc_html("Step $step of 7 · $name").'</h2>
             <p>Open the settings you need in a new tab. Save on each screen, then return here. Skip services you do not operate.</p>
-            <ul>'.self::items(array_keys(self::SECTIONS),self::STEPS[$name]).'</ul><nav aria-label="Guided setup">';
-        if ($step>1) echo self::link(self::url('station',['bbs_step'=>$step-1]),'Previous');
-        echo $step===7 ? self::link(self::url('dashboard'),'Finish and view dashboard')
-            : self::link(self::url('station',['bbs_step'=>$step+1]),'Next or skip');
-        echo self::link(self::url('station'),'Leave guide').'</nav></section>';
+            <ul>'.wp_kses_post(self::items(array_keys(self::SECTIONS),self::STEPS[$name])).'</ul><nav aria-label="Guided setup">';
+        if ($step>1) echo wp_kses_post(self::link(self::url('station',['bbs_step'=>$step-1]),'Previous'));
+        echo $step===7 ? wp_kses_post(self::link(self::url('dashboard'),'Finish and view dashboard'))
+            : wp_kses_post(self::link(self::url('station',['bbs_step'=>$step+1]),'Next or skip'));
+        echo wp_kses_post(self::link(self::url('station'),'Leave guide')).'</nav></section>';
     }
 
     private static function features(): void
@@ -356,7 +356,7 @@ final class CM_FIDO_Admin_Navigation
         echo '<h2>Service configuration</h2><p>Saved settings only. Check Worker Status for running services.</p><p>';
         foreach ($features as $label=>$on) echo '<strong>'.esc_html($label).'</strong> '.($on?'On':'Off').' &nbsp; ';
         echo '</p><details><summary>Configure individual services</summary><ul>'
-            .self::items(['station','mail','ports','content'],self::STEPS['Choose services']).'</ul></details>';
+            .wp_kses_post(self::items(['station','mail','ports','content'],self::STEPS['Choose services'])).'</ul></details>';
     }
 
     private static function dashboard(): void
@@ -364,8 +364,8 @@ final class CM_FIDO_Admin_Navigation
         global $wpdb;
         $station = get_option(CM_FIDO_Settings::OPTION_NAME,[]);
         echo '<h2>'.esc_html(($station['bbs_name']??'') ?: 'Set your station identity').'</h2><p>'
-            .self::link(self::url('station',['bbs_step'=>1]),'Guided setup').' · '
-            .self::link(self::url('maintenance'),'Review queues and recovery').'</p>';
+            .wp_kses_post(self::link(self::url('station',['bbs_step'=>1]),'Guided setup')).' · '
+            .wp_kses_post(self::link(self::url('maintenance'),'Review queues and recovery')).'</p>';
         echo '<h2>Items to review</h2><ul>';
         $checks = [
             ['Pending profiles','users','packet-users',$wpdb->prefix.'cm_fido_packet_users','approval_status','pending','#bbs-profiles'],
@@ -384,7 +384,7 @@ final class CM_FIDO_Admin_Navigation
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Live count capped at 100.
             $rows = $wpdb->get_col($wpdb->prepare('SELECT 1 FROM %i WHERE %i=%s LIMIT 100',$table,$column,$value));
             $count = $wpdb->last_error ? 'Unknown' : (count($rows)===100?'100+':(string)count($rows));
-            echo '<li>'.self::link(admin_url('admin.php?page=cm-fido-'.$page.'&bbs_section='.$section.$anchor),$label).' · '.esc_html($count).'</li>';
+            echo '<li>'.wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-'.$page.'&bbs_section='.$section.$anchor),$label)).' · '.esc_html($count).'</li>';
         }
         echo '</ul><p>'.esc_html(CM_FIDO_Worker_Report::restartHelperMessage()).'</p>';
         require_once __DIR__.'/class-cm-fido-worker-status.php';
@@ -402,15 +402,15 @@ final class CM_FIDO_Admin_Navigation
         else {
             echo '<ul>';
             foreach ($services as $name=>$state) {
-                echo '<li>'.self::link(admin_url('admin.php?page=cm-fido-worker-status'),$name).' · '.esc_html(implode(' / ',$state)).'</li>';
+                echo '<li>'.wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-worker-status'),$name)).' · '.esc_html(implode(' / ',$state)).'</li>';
             }
             echo '</ul>';
         }
-        echo '<h2>Recent activity</h2><p>'.self::link(admin_url('admin.php?page=cm-fido-packet-report&fbb_minutes=90#bbs-fbb'),'FBB sessions in the last 90 minutes')
-            .' · '.self::link(admin_url('admin.php?page=cm-fido-fidonet-report'),'FidoNet today')
-            .' · '.self::link(admin_url('admin.php?page=cm-fido-radio-archive'),'Radio log').'</p>';
+        echo '<h2>Recent activity</h2><p>'.wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-packet-report&fbb_minutes=90#bbs-fbb'),'FBB sessions in the last 90 minutes'))
+            .' · '.wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-fidonet-report'),'FidoNet today'))
+            .' · '.wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-radio-archive'),'Radio log')).'</p>';
         if (isset(self::$pages['cm-fido-packet-ports'])) self::ports();
-        else echo '<p>Packet Mail is off. '.self::link(self::url('station'),'Configure services').'</p>';
+        else echo '<p>Packet Mail is off. '.wp_kses_post(self::link(self::url('station'),'Configure services')).'</p>';
     }
 
     private static function stationHealth(array $services): void
@@ -428,7 +428,7 @@ final class CM_FIDO_Admin_Navigation
         foreach ($summary['items'] as [$label, $state, $detail, $target]) {
             [$page,$fragment]=array_pad(explode('#',$targets[$target],2),2,'');
             $url=admin_url('admin.php?page='.$page).($fragment!==''?'#'.$fragment:'');
-            echo '<li><strong>'.self::link($url, $label).'</strong> · '
+            echo '<li><strong>'.wp_kses_post(self::link($url, $label)).'</strong> · '
                 .esc_html(ucfirst($state)).' · '.esc_html($detail).'</li>';
         }
         echo '</ul></section>';
@@ -443,7 +443,7 @@ final class CM_FIDO_Admin_Navigation
         echo '<h2>AX/IP forwarding</h2>';
         $recovery = admin_url('admin.php?page=cm-fido-fbb-recovery');
         if (!$health || $at < time()-45) {
-            echo '<p>No recent AX/IP heartbeat. '.self::link($recovery,'Check Port 1 health').'</p>';
+            echo '<p>No recent AX/IP heartbeat. '.wp_kses_post(self::link($recovery,'Check Port 1 health')).'</p>';
             return;
         }
         $spool = $health['spool'] ?? [];
@@ -451,23 +451,23 @@ final class CM_FIDO_Admin_Navigation
         $review = $health['recovery'] ?? [];
         echo '<p>Worker snapshot · '.esc_html(wp_date('M j, H:i:s T',$at)).'</p><ul>';
         if (isset($spool['files'])) {
-            echo '<li>'.self::link(admin_url('admin.php?page=cm-fido-packet-quarantine#axip-spool'),'AX/IP inbound spool')
+            echo '<li>'.wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-packet-quarantine#axip-spool'),'AX/IP inbound spool'))
                 .'<span>'.(int)$spool['files'].' files in total</span></li>';
         }
-        echo '<li>'.self::link($recovery.'&pending=1','FBB recovery')
+        echo '<li>'.wp_kses_post(self::link($recovery.'&pending=1','FBB recovery'))
             .'<span>Pending claims · '.(int)($pending['claim']??0).' / Blocked sends · '.(int)($pending['intent']??0).'</span>'
             .'<span>Flagged at startup · '.(int)($review['review']??0).'</span></li>';
         $alerts = ['unmapped'=>'No enabled MAP','blocked_mode_required'=>'Blocked mode required','retry_backoff'=>'Retry cooldown'];
         foreach (($snapshot['partners']??[]) as $call=>$entry) {
             $state = $entry['state']??'';
             if (!isset($alerts[$state])) continue;
-            echo '<li>'.self::link(add_query_arg('peer',$entry['peer']??$call,$recovery),(string)$call)
+            echo '<li>'.wp_kses_post(self::link(add_query_arg('peer',$entry['peer']??$call,$recovery),(string)$call))
                 .'<span>'.esc_html($alerts[$state]).'</span></li>';
         }
         echo '</ul>';
         if (($spool['files']??0)>=9000 || ($spool['bytes']??0)>=0.9*67108864 || !empty($health['storage_errors'])
             || (is_numeric($health['free_bytes']??null) && $health['free_bytes']<67108864)) {
-            echo '<p role="alert">'.self::link($recovery,'Check AX/IP storage and free space before resuming forwarding.').'</p>';
+            echo '<p role="alert">'.wp_kses_post(self::link($recovery,'Check AX/IP storage and free space before resuming forwarding.')).'</p>';
         }
         $history = [];
         foreach (($snapshot['history']??[]) as $peer=>$entry) {
@@ -478,7 +478,7 @@ final class CM_FIDO_Admin_Navigation
         echo '<h3>Last transfer by peer</h3><ul>';
         foreach (array_slice($history,0,5,true) as $peer=>$when) {
             $url = add_query_arg(['page'=>'cm-fido-packet-report','fbb_peer'=>$peer,'fbb_minutes'=>1440],admin_url('admin.php'));
-            echo '<li>'.self::link($url.'#bbs-fbb',(string)$peer).'<span>'.esc_html(wp_date('M j, Y H:i T',$when)).'</span></li>';
+            echo '<li>'.wp_kses_post(self::link($url.'#bbs-fbb',(string)$peer)).'<span>'.esc_html(wp_date('M j, Y H:i T',$when)).'</span></li>';
         }
         echo '</ul>';
     }
@@ -498,9 +498,9 @@ final class CM_FIDO_Admin_Navigation
                 $state = CM_FIDO_KISS_Port_Status::stateLabel($port,$live);
                 $monitor = CM_FIDO_Radio_Archive_Admin::filterUrl((int)$number);
             }
-            echo '<tr><th scope="row">'.self::link(admin_url('admin.php?page=cm-fido-packet-ports#bbs-port-'.(int)$number),'Port '.$number)
+            echo '<tr><th scope="row">'.wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-packet-ports#bbs-port-'.(int)$number),'Port '.$number))
                 .'</th><td>'.esc_html(trim($name.' '.($port['id']??''))).'</td><td>'.esc_html($state).'</td><td>'
-                .self::link($monitor,$number>2?'Activity log':'Packet Report').'</td></tr>';
+                .wp_kses_post(self::link($monitor,$number>2?'Activity log':'Packet Report')).'</td></tr>';
         }
         echo '</tbody></table>';
     }
@@ -509,9 +509,9 @@ final class CM_FIDO_Admin_Navigation
     {
         require_once __DIR__.'/class-cm-fido-delivery-overview.php';
         CM_FIDO_Delivery_Overview::render();
-        echo '<p>'.self::link(admin_url('admin.php?page=cm-fido-packet-report#bbs-delivery-report'),'Stored personal mail');
-        echo '</p><p>'.self::link(self::url('reports'),'Delivery and forwarding reports').' · '
-            .self::link(self::url('maintenance'),'Troubleshoot delivery').'</p>';
+        echo '<p>'.wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-packet-report#bbs-delivery-report'),'Stored personal mail'));
+        echo '</p><p>'.wp_kses_post(self::link(self::url('reports'),'Delivery and forwarding reports')).' · '
+            .wp_kses_post(self::link(self::url('maintenance'),'Troubleshoot delivery')).'</p>';
     }
 
     private static function reports(): void
@@ -519,7 +519,7 @@ final class CM_FIDO_Admin_Navigation
         echo '<h2>FBB activity</h2><nav aria-label="FBB time window">';
         require_once __DIR__.'/class-cm-fido-fbb-activity.php';
         foreach (CM_FIDO_FBB_Activity::WINDOWS as $minutes=>$title) {
-            echo self::link(admin_url('admin.php?page=cm-fido-packet-report&fbb_minutes='.$minutes.'#bbs-fbb'),$title);
+            echo wp_kses_post(self::link(admin_url('admin.php?page=cm-fido-packet-report&fbb_minutes='.$minutes.'#bbs-fbb'),$title));
         }
         echo '</nav>';
     }

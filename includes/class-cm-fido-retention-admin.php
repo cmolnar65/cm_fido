@@ -43,6 +43,7 @@ final class CM_FIDO_Retention_Admin
         foreach ([CM_FIDO_Settings::OPTION_NAME=>self::FTN,CM_FIDO_Packet_Mail_Settings::OPTION_NAME=>self::PACKET] as $option=>$fields) {
             $saved=(array)get_option($option,[]);
             foreach ($fields as $key=>$_) {
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- sanitize_limit applies the policy and preserves the prior value on invalid input.
                 if (isset($_POST[$key])) $saved[$key]=CM_FIDO_Housekeeping::sanitize_limit(wp_unslash($_POST[$key]),(int)($saved[$key] ?? 0),$key,$option);
             }
             if ($option===CM_FIDO_Settings::OPTION_NAME) $saved['housekeeping_enabled']=isset($_POST['housekeeping_enabled'])?1:0;
@@ -121,7 +122,8 @@ final class CM_FIDO_Retention_Admin
         }
         CM_FIDO_Housekeeping::render_panel();
         echo '<p><a class="button" href="'.esc_url(admin_url('admin.php?page=cm-fido-retention&worker_preview=1')).'">Preview worker-managed files and logs</a></p>';
-        if (($_GET['worker_preview'] ?? '')==='1') self::filesPreview($ftn,time());
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only file retention preview.
+        if (is_string($_GET['worker_preview'] ?? null) && sanitize_key(wp_unslash($_GET['worker_preview']))==='1') self::filesPreview($ftn,time());
         echo '</div>';
     }
 }

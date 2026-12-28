@@ -137,7 +137,9 @@ final class CM_FIDO_Caller_Settings
             }
             $notice = self::save($user, 0, $changes)
                 ? __('Caller settings saved.', 'anything-goes-bbs') : __('Could not save caller settings.', 'anything-goes-bbs');
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Caller_Notices::save checks each known preference and normalizes switches.
             $notices = is_array($_POST['notices'] ?? null) ? wp_unslash($_POST['notices']) : [];
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The same save method checks the allowed RF notice preferences.
             $radio = is_array($_POST['rf_notices'] ?? null) ? wp_unslash($_POST['rf_notices']) : [];
             try {
                 if ($notices || $radio) CM_FIDO_Caller_Notices::save($user,0,$notices,$radio);

@@ -520,6 +520,7 @@ final class CM_FIDO_Help_Registry
             'Doors'=>[(bool)array_filter(CM_FIDO_Door_Settings::settings(),static fn(array $door): bool => !empty($door['enabled'])), ['doors']],
         ] as $service=>[$enabled,$slugs]) {
             if ($enabled) continue;
+            /* translators: %s is the name of the BBS service. */
             foreach ($slugs as $slug) $disabled[$slug] = sprintf(__('%s is disabled or has no configured port on this station.', 'anything-goes-bbs'), $service);
         }
         if (!$user && !$packet) $disabled['offline-mail'] = __('Sign in to use Offline Mail.', 'anything-goes-bbs');

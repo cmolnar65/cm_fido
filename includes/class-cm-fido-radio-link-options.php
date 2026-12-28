@@ -29,19 +29,21 @@ final class CM_FIDO_Radio_Link_Options
             wp_die('Sysop access required.', '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_radio_link_options');
-        $port = filter_var($_POST['port'] ?? null, FILTER_VALIDATE_INT);
+        $port = isset($_POST['port']) ? filter_var(wp_unslash($_POST['port']), FILTER_VALIDATE_INT) : false;
         $card = self::ports()[$port] ?? null;
         if (!$card) {
             wp_die('Unknown or disabled port.', '', ['response' => 400]);
         }
         $number = static function (string $key, int $min, int $max): int {
-            $value = filter_var($_POST[$key] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]);
+            // phpcs:ignore WordPress.Security.NonceVerification.Missing -- This local closure runs only after the save action's nonce check.
+            $value = isset($_POST[$key]) ? filter_var(wp_unslash($_POST[$key]), FILTER_VALIDATE_INT, ['options' => ['min_range' => $min, 'max_range' => $max]]) : false;
             if ($value === false) {
                 wp_die('Enter a value within the displayed limits.', '', ['response' => 400]);
             }
             return $value;
         };
         $driver = $card['driver'] ?? 'kiss';
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The complete callsign is checked against the AX.25 syntax below.
         $peer = is_string($_POST['trace_peer'] ?? null) ? strtoupper(trim(wp_unslash($_POST['trace_peer']))) : '';
         $peer = preg_replace('/-0$/D', '', $peer);
         if ($peer !== '' && ($driver === 'vara' || !preg_match('/^[A-Z0-9]{1,6}(?:-(?:[1-9]|1[0-5]))?$/D', $peer))) {

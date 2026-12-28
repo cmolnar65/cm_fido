@@ -92,13 +92,14 @@ final class CM_FIDO_First_Login
         if (!current_user_can('read')) wp_die('Tour unavailable.','',['response'=>403]);
         nocache_headers();
         $user=get_current_user_id();
-        if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST') {
+        if (isset($_SERVER['REQUEST_METHOD']) && sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD']))==='POST') {
             check_admin_referer('cm_fido_finish_tour');
             update_option(self::doneKey($user,0),1,false);
             wp_safe_redirect(CM_FIDO_BBS_URL::url(),303);
             exit;
         }
-        $step=is_string($_GET['step'] ?? null) && ctype_digit($_GET['step'])?min(4,max(1,(int)$_GET['step'])):1;
+        $step=is_string($_GET['step'] ?? null) ? sanitize_text_field(wp_unslash($_GET['step'])) : '';
+        $step=ctype_digit($step)?min(4,max(1,(int)$step)):1;
         [$title,$body]=self::steps($user,0,false,false)[$step];
         $links=[
             1=>['Caller Settings',CM_FIDO_Caller_Settings::url()],

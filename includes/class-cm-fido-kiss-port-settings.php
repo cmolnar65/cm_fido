@@ -1282,6 +1282,7 @@ final class CM_FIDO_KISS_Port_Settings
         <p><strong><?php esc_html_e('Connection status', 'anything-goes-bbs'); ?></strong> <?php echo esc_html($state); ?></p>
         <?php if (isset($status['netrom']) && is_array($status['netrom'])): ?>
             <details><summary><?php esc_html_e('NET/ROM routes on this channel', 'anything-goes-bbs'); ?></summary>
+                <?php /* translators: %1$d is the route cap per update and %2$d is the minimum interval in minutes. */ ?>
                 <p><?php echo esc_html(sprintf(__('Up to %1$d learned routes per update, at least %2$d minutes between tables for each neighbour.', 'anything-goes-bbs'),
                     (int)($status['netrom']['max_advertised'] ?? 25),(int)ceil(($status['netrom']['refresh_seconds'] ?? 1800)/60))); ?></p>
                 <?php foreach ((array)($status['netrom']['nodes'] ?? []) as $node): ?>

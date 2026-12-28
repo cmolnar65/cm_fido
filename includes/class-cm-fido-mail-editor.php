@@ -7,11 +7,13 @@ final class CM_FIDO_Mail_Editor
 {
     private static function query(string $name): string
     {
-        return is_string($_GET[$name] ?? null)?wp_unslash($_GET[$name]):'';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The editor GET parameters select a draft, contact or source to display.
+        return is_string($_GET[$name] ?? null)?sanitize_text_field(wp_unslash($_GET[$name])):'';
     }
 
     private static function field(string $name): string
     {
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only called after the editor nonce check. Field-specific validation preserves literal subject and body text.
         return is_string($_POST[$name] ?? null)?wp_unslash($_POST[$name]):'';
     }
 
@@ -48,7 +50,7 @@ final class CM_FIDO_Mail_Editor
         $contact = [];
         $title = ['compose'=>'Compose personal mail','drafts'=>'Saved drafts','address-book'=>'Address book'][$page];
         try {
-            if (($_SERVER['REQUEST_METHOD'] ?? '')==='POST') {
+            if (isset($_SERVER['REQUEST_METHOD']) && sanitize_text_field(wp_unslash($_SERVER['REQUEST_METHOD']))==='POST') {
                 check_admin_referer('cm_fido_mail_editor');
                 $action = self::field('editor_action');
                 $id = self::field('entry');
@@ -155,7 +157,7 @@ final class CM_FIDO_Mail_Editor
         echo '<form method="post" action="'.esc_url(CM_FIDO_Mailbox_UI::url(['mailbox'=>$page])).'">';
         wp_nonce_field('cm_fido_mail_editor');
         echo '<input type="hidden" name="entry" value="'.esc_attr($id).'">'
-            .'<input type="hidden" name="revision" value="'.$revision.'">';
+            .'<input type="hidden" name="revision" value="'.esc_attr((string)$revision).'">';
     }
 
     private static function renderBook(CM_FIDO_Mail_Workspace $workspace,array $contact): void
@@ -205,7 +207,7 @@ final class CM_FIDO_Mail_Editor
 
     private static function addressFields(int $port,string $to): void
     {
-        echo '<p><label>Port <input type="number" name="port" min="0" max="255" value="'.$port.'"></label> '
+        echo '<p><label>Port <input type="number" name="port" min="0" max="255" value="'.esc_attr((string)$port).'"></label> '
             .'<label>Destination <input name="to" maxlength="256" value="'.esc_attr($to).'"></label></p>';
         echo '<p>Packet CALL@BBS · FTN Name@zone:net/node · QWKnet peer/name · Local SYSOP</p>';
     }

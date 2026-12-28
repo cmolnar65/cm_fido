@@ -126,8 +126,8 @@ final class CM_FIDO_Mailbox_UI
                     }
                 }
             } else {
-                echo '<form method="get"><input type="hidden" name="mailbox" value="'.esc_attr($folder).'"><input type="hidden" name="owner" value="'.$owner.'">';
-                echo '<input type="hidden" name="caller" value="'.$packet.'"><input type="hidden" name="guest" value="'.esc_attr($guest).'">';
+                echo '<form method="get"><input type="hidden" name="mailbox" value="'.esc_attr($folder).'"><input type="hidden" name="owner" value="'.esc_attr((string)$owner).'">';
+                echo '<input type="hidden" name="caller" value="'.esc_attr((string)$packet).'"><input type="hidden" name="guest" value="'.esc_attr($guest).'">';
                 echo '<label>Sender, recipient or subject <input name="find" value="'.esc_attr($search).'"></label> <select aria-label="Mode" name="mode"><option value="">All modes</option>';
                 foreach (CM_FIDO_Mail_Policy::MODES as $m) echo '<option '.selected($m,$mode,false).'>'.esc_html($m).'</option>';
                 echo '</select> <select aria-label="Order" name="sort"><option>Newest</option><option '.selected('Oldest',$order,false).'>Oldest</option></select> <button>Filter</button></form>';

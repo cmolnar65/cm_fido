@@ -51,8 +51,9 @@ final class CM_FIDO_Browser_Help
         }
         echo '</p></nav>';
 
-        $query = isset($_GET['help_search']) && is_string($_GET['help_search'])
-            ? trim(substr(sanitize_text_field(wp_unslash($_GET['help_search'])), 0, 100)) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only help search.
+        $query = is_string($_GET['help_search'] ?? null) ? sanitize_text_field(wp_unslash($_GET['help_search'])) : '';
+        $query = trim(substr($query, 0, 100));
         echo '<form method="get" action="' . esc_url(CM_FIDO_BBS_URL::url('help/')) . '"><label>'
             . esc_html__('Search topics and commands', 'anything-goes-bbs')
             . ' <input name="help_search" type="search" maxlength="100" value="' . esc_attr($query) . '"></label> '

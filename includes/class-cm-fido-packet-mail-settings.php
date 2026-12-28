@@ -617,7 +617,8 @@ final class CM_FIDO_Packet_Mail_Settings
             return;
         }
         // This link asks for a read-only preview of one partner's normal next candidate.
-        $selected = is_string($_GET['airtime_peer'] ?? null) ? strtoupper(wp_unslash($_GET['airtime_peer'])) : '';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only airtime estimate for a configured peer.
+        $selected = is_string($_GET['airtime_peer'] ?? null) ? strtoupper(sanitize_text_field(wp_unslash($_GET['airtime_peer']))) : '';
         if ($selected !== $call) {
             echo '<p><a href="' . esc_url(add_query_arg('airtime_peer', $call, admin_url('admin.php?page=cm-fido-packet-forwarding')))
                 . '#bbs-airtime-' . esc_attr($call) . '">Estimate airtime for next queued message</a></p>';

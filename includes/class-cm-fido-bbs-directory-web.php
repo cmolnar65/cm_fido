@@ -49,7 +49,9 @@ final class CM_FIDO_BBS_Directory_Web
         if (!current_user_can('manage_options')) {
             wp_die(esc_html__('You cannot review directory updates.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- This integer is part of the action nonce verified before the decision.
         $source = (int) self::input($_POST, 'source_id');
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- This baseline is part of the same action nonce.
         $baseline = (int) self::input($_POST, 'baseline');
         check_admin_referer(self::nonce($source, $baseline));
         $result = CM_FIDO_BBS_Directory::decide($source, $baseline, self::input($_POST, 'decision'));
@@ -68,6 +70,7 @@ final class CM_FIDO_BBS_Directory_Web
             return;
         }
         CM_FIDO_BBS_Directory::scan();
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only result notice matched against fixed values.
         $notice = match (self::input($_GET, 'directory_result')) {
             'approved' => __('Directory update approved and published.', 'anything-goes-bbs'),
             'declined' => __('Directory update declined. The published issue is still available.', 'anything-goes-bbs'),
@@ -89,6 +92,7 @@ final class CM_FIDO_BBS_Directory_Web
             echo '<p>' . esc_html__('No F1OYP issues are waiting for review.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Select an issue to display from the current pending list.
         $source = (int) self::input($_GET, 'issue');
         $selected = in_array($source, array_map('intval', array_column($pending, 'source_id')), true)
             ? $source : (int) $pending[0]['source_id'];
@@ -152,8 +156,8 @@ final class CM_FIDO_BBS_Directory_Web
             foreach ($rows as $key => $lines) {
                 [$country, $call] = explode('|', $key, 2);
                 echo '<tr><td>' . esc_html($labels[$change]) . '</td><th scope="row">' . esc_html($call . ' · ' . $country)
-                    . '</th><td>' . self::details($before[$key] ?? []) . '</td><td>'
-                    . self::details($change === 'removed' ? [] : $lines) . '</td></tr>';
+                    . '</th><td>' . wp_kses_post(self::details($before[$key] ?? [])) . '</td><td>'
+                    . wp_kses_post(self::details($change === 'removed' ? [] : $lines)) . '</td></tr>';
             }
         }
         echo '</tbody></table>';
@@ -208,7 +212,7 @@ final class CM_FIDO_BBS_Directory_Web
         foreach ($stations as [$country, $call, $entries]) {
             echo '<tr><th scope="row">' . esc_html($call) . '</th><td>' . esc_html($country) . '</td>';
             foreach (array_keys($columns) as $field) {
-                echo '<td>' . self::directoryCell($entries, $field) . '</td>';
+                echo '<td>' . wp_kses_post(self::directoryCell($entries, $field)) . '</td>';
             }
             echo '</tr>';
         }
@@ -227,6 +231,7 @@ final class CM_FIDO_BBS_Directory_Web
             echo '<p>' . esc_html__('No F1OYP issue is available to browse yet.', 'anything-goes-bbs') . '</p></header></main>';
             return;
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only directory search.
         $query = self::input($_GET, 'bbs_search');
         echo '<p>' . esc_html(self::label($issue)) . '</p><p>'
             . esc_html__('F1OYP publishes these station details for reference. Verify access details with the station operator.', 'anything-goes-bbs')
@@ -239,6 +244,7 @@ final class CM_FIDO_BBS_Directory_Web
         $rows = CM_FIDO_BBS_Directory::search($issue, $query, true);
         $per_page = 50;
         $last = (int) ceil(count($rows) / $per_page);
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only paging bounded by the result count.
         $page = min(max(1, (int) self::input($_GET, 'directory_page')), max(1, $last));
         if (!$rows) {
             echo '<p>' . esc_html__('No directory entries match that search.', 'anything-goes-bbs') . '</p>';
