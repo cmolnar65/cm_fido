@@ -142,6 +142,26 @@ reservations, stored mail and all outbound attempts. Review any retained
 receiving BIDs separately. A new reverse poll uses a fresh session and can
 complete on the existing schedule.
 
+#### Request a reverse-only NET/ROM poll from WP-CLI
+
+Run as a packet sysop with an approved terminal profile. Use the Port 1 MAP
+callsign, which can include an SSID absent from the forwarding partner name.
+
+```bash
+wp --user=cmolnar cm-fido fbb-reverse-poll N2NOV-7
+```
+
+The running AX/IP worker admits a single request for an enabled NET/ROM FBB
+route with reverse forwarding enabled. It respects the route's allowed times
+and link reservations. The request connects to the mapped mailbox directly and
+uses standard BBS sign-on. It sends no mail offers and leaves outbound holds
+in place. The normal forward schedule remains independent.
+
+CLI success confirms the request was queued. Check `packet_sysop_node_action`
+for the worker's response, then look for `packet_fbb_outbound_session_started`
+with `reverse_only` true, `reverse_poll` true and `message_queued` false.
+`packet_fbb_reverse_completed` confirms that the receive turn finished.
+
 ### 3l. Live receiver ownership and durable frame handoff — implemented
 
 The existing live AX/IP receiver now uses the database checkpoint and claim

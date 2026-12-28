@@ -117,6 +117,11 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-files.php';
 
 if (defined('WP_CLI') && WP_CLI) {
     require_once CM_FIDO_DIR . 'worker/class-cm-fido-fbb-retire-receiver.php';
+    require_once CM_FIDO_DIR . 'worker/class-cm-fido-packet-terminal-data.php';
+    WP_CLI::add_command('cm-fido fbb-reverse-poll', [CM_FIDO_Packet_Sysop::class, 'cliReversePoll'], [
+        'shortdesc' => 'Request one reverse-only NET/ROM poll on the Port 1 AX/IP worker.',
+        'synopsis' => '<map-peer>',
+    ]);
     WP_CLI::add_command('cm-fido fbb-retire-receiver', [CM_FIDO_FBB_Retire_Receiver::class, 'cli'], [
         'shortdesc' => 'Preview or retire an interrupted FBB receiver session while preserving its evidence.',
         'synopsis' => '<peer> <frame-id-or-prefix> [--spool=<path>] [--apply=<preview-token>] [--note=<note>]',

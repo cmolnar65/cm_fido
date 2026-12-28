@@ -2493,14 +2493,16 @@ function cm_fido_axip_run(array $options): int
                             }
                         }
                         $result = "Disconnect requested on $reset idle Port 1 links. Skipped $skipped busy or unavailable links.";
-                    } elseif ($action === 'forward_now') {
+                    } elseif ($action === 'forward_now' || $action === 'reverse_poll') {
                         if (!$environment) {
                             $forwarding_routes = CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes(
                                 CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners());
                         }
                         $scheduled_peers = $fbb_forwarder->scheduledPeers($forwarding_routes, $peer_calls);
                         $queue_snapshot = null;
-                        $result = $fbb_forwarder->requestPoll($peer, $forwarding_routes, $peer_calls, $unavailable_tcp);
+                        $reverse_poll = $action === 'reverse_poll';
+                        $result = $fbb_forwarder->requestPoll($peer, $forwarding_routes, $peer_calls,
+                            $reverse_poll ? $unavailable_tcp + $draining : $unavailable_tcp, $reverse_poll);
                     } elseif (in_array($action, ['startport', 'stopport', 'startroute', 'stoproute'], true)) {
                         $wholePort = $action === 'startport' || $action === 'stopport';
                         $stop = $action === 'stopport' || $action === 'stoproute';

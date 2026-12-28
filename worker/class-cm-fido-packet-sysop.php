@@ -52,9 +52,25 @@ final class CM_FIDO_Packet_Sysop
         if ($action === 'restart_axip') {
             if (!self::axipRestartAllowed()) return false;
             $peer = '';
-        } elseif (!in_array($action,['forward_now','startroute','stoproute','refresh_dns','disconnect_idle','connect_idle','recycle_receiver'],true)
+        } elseif (!in_array($action,['forward_now','reverse_poll','startroute','stoproute','refresh_dns','disconnect_idle','connect_idle','recycle_receiver'],true)
             || !preg_match('/^'.self::CALL.'$/D',$peer)) return false;
         return self::write(self::NODE_REQUEST,['action'=>$action,'peer'=>$peer,'user'=>$user,'time'=>time()],true);
+    }
+
+    public static function cliReversePoll(array $args): void
+    {
+        $peer = strtoupper(trim((string) ($args[0] ?? '')));
+        $user = get_current_user_id();
+        if (!preg_match('/^' . self::CALL . '$/D', $peer)) {
+            WP_CLI::error('Specify a valid Port 1 MAP callsign.');
+        }
+        if (!CM_FIDO_Packet_Terminal_Data::isSysop($user)) {
+            WP_CLI::error('Use --user to select a packet sysop with an approved terminal profile.');
+        }
+        if (!self::dashboardAction('reverse_poll', $peer, $user)) {
+            WP_CLI::error('Could not queue the request. Check for a pending Port 1 action.');
+        }
+        WP_CLI::success("Requested a reverse-only NET/ROM poll for $peer. Check the AX/IP worker journal for the result.");
     }
 
     public static function pendingNodeAction(): ?array

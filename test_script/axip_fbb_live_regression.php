@@ -156,8 +156,21 @@ try {
         foreach ($handled as $completed) $finish($completed);
         return $id;
     };
+    $negotiateReverseNetrom = static function (string $sid) use (
+        $jnos, $node, $jnosHeader, $jnosInput, $forwarder, $links, &$sent
+    ): void {
+        $previous = count($sent[$jnos] ?? []);
+        $jnosInput("\0\0\x05" . $sid . "\rde TEST>\r");
+        live_check($forwarder->isAwaitingReverseSidAck($jnos) && count($sent[$jnos]) === $previous + 1,
+            'NET/ROM peer receives our B1 SID separately from FF');
+        $forwarder->tickNetrom($links, $node);
+        $forwarder->receiveNetrom($jnos, $jnosHeader . "\0\x01\x06");
+        $forwarder->tickNetrom($links, $node);
+        live_check($forwarder->reverseMode($jnos) === 'FA' && end($sent[$jnos]) === "FF\r",
+            'NET/ROM SID acknowledgment opens the FA reverse turn');
+    };
     $openReverseNetrom = static function (string $sid = '[JNOS-2.0r-rc2-B1FHIM$]') use (
-        $jnos, $node, $jnosHeader, $jnosInput, $forwarder, $links, $sessions, $circuits, &$sent
+        $jnos, $node, $jnosHeader, $forwarder, $sessions, $circuits, $negotiateReverseNetrom
     ): void {
         $circuit = new CM_FIDO_NETROM_Terminal_Circuit($node, $jnos, $jnos, 'KO4YAW', 26, 1);
         $circuit->receive($jnosHeader . "\x07\x02\x02\x01\x0a");
@@ -169,15 +182,7 @@ try {
             'reverse_due'=>true, 'message'=>null, 'script'=>['commands'=>[]],
             'remote_sid'=>'', 'buffer'=>'', 'started_at'=>microtime(true),
         ]]);
-        $previous = count($sent[$jnos] ?? []);
-        $jnosInput("\0\0\x05" . $sid . "\rde TEST>\r");
-        live_check($forwarder->isAwaitingReverseSidAck($jnos) && count($sent[$jnos]) === $previous + 1,
-            'NET/ROM peer receives our B1 SID separately from FF');
-        $forwarder->tickNetrom($links, $node);
-        $forwarder->receiveNetrom($jnos, $jnosHeader . "\0\x01\x06");
-        $forwarder->tickNetrom($links, $node);
-        live_check($forwarder->reverseMode($jnos) === 'FA' && end($sent[$jnos]) === "FF\r",
-            'NET/ROM SID acknowledgment opens the FA reverse turn');
+        $negotiateReverseNetrom($sid);
     };
     $failuresForJnos = static function () use ($jnos, &$events): array {
         return array_values(array_filter($events, static fn(array $e): bool =>
@@ -317,10 +322,53 @@ try {
         && (live_record($jnos, 'claim', $freshPoll)['resolution'] ?? '') === 'checkpoint_committed'
         && json_decode($wpdb->get_var($wpdb->prepare("SELECT payload FROM %i WHERE record_id=%s", $journal, $result['archive_id'])), true) === $archive,
         'fresh JNOS reverse poll completes and leaves the saved checkpoint unchanged');
+    $forwarder->tickNetrom($links, $node);
+    $forwarder->receiveNetrom($jnos, $jnosHeader . "\0\x03\x06");
+    $forwarder->tickNetrom($links, $node);
 
-    // JNOS sends a classic B1 bulletin, then an offer we already have. Its
-    // sender waits for a post-block line even when FS declines every proposal.
-    $openReverseNetrom();
+    // A requested reverse-only poll skips both the forward schedule and eligible mail.
+    $jnosPartner = explode('-', $jnos)[0];
+    $route = ['callsign'=>$jnosPartner, 'enabled'=>true, 'fbb_blocked'=>true, 'netrom_mailbox'=>true,
+        'request_reverse'=>true, 'allow_binary'=>true, 'use_b1'=>true, 'send_new_without_poll'=>true,
+        'forward_received_bulletins'=>true, 'bulletin_routes'=>['TEST'], 'connect_script'=>"C 1 $jnos\nSP TEST"];
+    $readyBid = strtoupper(bin2hex(random_bytes(6)));
+    live_check($wpdb->insert($outgoing, ['bid_key'=>$readyBid, 'message_type'=>'B', 'from_user_id'=>0,
+        'area_tag'=>'TEST', 'route_lines'=>'', 'raw_headers'=>'', 'raw_message'=>'eligible fixture bulletin',
+        'route_target'=>$jnosPartner, 'state'=>'ready_route', 'last_error'=>'', 'created_at'=>$utc, 'updated_at'=>$utc]) === 1,
+        'create an eligible bulletin alongside the two held outbound BIDs');
+    $outboxIds[] = $readyId = (int) $wpdb->insert_id;
+    live_check($wpdb->insert($deliveries, ['outgoing_id'=>$readyId, 'route_peer'=>$jnosPartner,
+        'state'=>'ready_route', 'updated_at'=>$utc]) === 1
+        && ($forwarder->selectScheduled($jnosPartner, $jnos, [$route], [$jnos])->bid_key ?? '') === $readyBid,
+        'the normal scheduler can select the ready bulletin');
+    live_check(str_contains($forwarder->requestPoll($jnos, [array_replace($route, ['netrom_mailbox'=>false])], [$jnos], [], true), 'required')
+        && str_contains($forwarder->requestPoll($jnos, [array_replace($route, ['request_reverse'=>false])], [$jnos], [], true), 'disabled'),
+        'a reverse-only request requires an enabled NET/ROM reverse route');
+    live_check(str_contains($forwarder->requestPoll($jnos, [$route], [$jnos], [], true), 'scheduled')
+        && str_contains($forwarder->requestPoll($jnosPartner, [$route], [$jnos], []), 'already pending'),
+        'MAP callsign queues one reverse-only request that an ordinary poll cannot replace');
+    $selectionCalls = 0;
+    $selectMail = static function () use (&$selectionCalls, $forwarder, $jnosPartner, $jnos, $route): ?object {
+        ++$selectionCalls;
+        return $forwarder->selectScheduled($jnosPartner, $jnos, [$route], [$jnos]);
+    };
+    $forwarder->tick([$route], $links, [$jnos], $sendFrame, [$jnos=>true], null, false, null, $selectMail);
+    live_check(!isset($forwarder->activePeers()[$jnos]) && $selectionCalls === 0, 'link reservation defers the reverse-only request');
+    $forwarder->tick([$route], $links, [$jnos], $sendFrame, [], null, false, null, $selectMail);
+    $started = end($events);
+    live_check($started['event'] === 'packet_fbb_outbound_session_started' && $started['peer'] === $jnos
+        && $started['manual_poll'] && $started['reverse_only'] && $started['reverse_poll'] && !$started['forward_poll']
+        && !$started['message_queued'] && $selectionCalls === 0 && !isset($forwarder->runtimeSnapshot()[$jnos]['forward']),
+        'one-shot JNOS poll starts reverse-only without a forward lookup or schedule update');
+    $previous = count($sent[$jnos]);
+    $forwarder->tickNetrom($links, $node);
+    $connectAck = $jnosHeader . "\x07\x02\x02\x01\x0a";
+    live_check($forwarder->matchesNetrom($jnos, $connectAck) && $forwarder->receiveNetrom($jnos, $connectAck) === '',
+        'the scheduled NET/ROM circuit accepts the simulated JNOS connection');
+    live_check(count($sent[$jnos]) === $previous, 'reverse-only sign-on omits the configured mail command');
+    $negotiateReverseNetrom('[JNOS-2.0r-rc2-B1FHIM$]');
+
+    // JNOS sends a B1 bulletin, then offers the same BID again.
     $jnosBulletinBid = strtoupper(bin2hex(random_bytes(5)));
     $jnosBody = "Isolated JNOS B1 fixture.\r\n";
     // Quarantine a deliberately invalid area in the disposable site.
@@ -364,6 +412,10 @@ try {
     $forwarder->tickNetrom($links, $node);
     live_check(!$forwarder->usesNetrom($jnos) && $links->isConnected($jnos),
         'NET/ROM closes cleanly after the duplicate-only JNOS block');
+    $pollText = array_slice($sent[$jnos], $previous);
+    live_check(!preg_match('/(?:\A|\r)(?:FA |FB |FC |SP )/i', implode('', $pollText))
+        && ($forwarder->selectScheduled($jnosPartner, $jnos, [$route], [$jnos])->bid_key ?? '') === $readyBid,
+        'completed JNOS exchange offered no outbound mail and the eligible bulletin remains ready');
 
     $openReverseNetrom('[BPQ-6.0-B1FHIM$]');
     $otherDuplicate = $jnosInput("\x01\x02\x05" . $proposalBlock);
@@ -455,6 +507,11 @@ try {
         'competing owner prevents sends and cleanup');
 } finally {
     $service->shutdown();
+    $runtime = get_option('cm_fido_packet_forwarding_runtime', []);
+    if (isset($runtime[$jnos])) {
+        unset($runtime[$jnos]);
+        update_option('cm_fido_packet_forwarding_runtime', $runtime, false);
+    }
     CM_FIDO_FBB_Recovery_DB::releaseOwner($blocked);
     fbb_test_cleanup(...$peers);
     foreach ($outboxIds as $id) {
