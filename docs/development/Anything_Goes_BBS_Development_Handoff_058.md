@@ -28,6 +28,8 @@ Installed-station acceptance for the fix is pending. After installing and verify
 
 For the December 27 N2NOV-7 receiver hold, use the preview and token-confirmed [WP-CLI retirement](../AXIP-Persistence-and-Isolation.md#retire-an-interrupted-receiver-from-wp-cli) with frame prefix `20261227030527-`. The archive preserves the unknown send outcome, original recovery rows, frame bytes and checkpoint. The two December 28 test BIDs, `CMSSNRLVJVVH` and `CMY45S1MB041`, stay under their existing outbound holds. After retirement, verify the next scheduled reverse poll in the journal and check the two outbound records.
 
+At `44ac555711ec`, the off-air JNOS fixture retired an interrupted receiver and completed a fresh reverse poll while preserving the archived receiver data, an inbound BID reservation, and held personal mail and bulletin attempts. A separate WP-CLI smoke test passed. The full suite linted 403 PHP files and passed 128 regression scripts. The two supplemental probes passed 34 RF/FBB and 56 terminal sysop checks.
+
 ### 0.6.0 Plugin Check remediation
 
 The original `9c79a0b106d1` development package had 127 errors and 143 warnings. The remediation package `anything-goes-bbs-82124c352102.zip` returned zero findings in the 31 default static checks, five runtime checks and four focused package checks with Plugin Check 2.2.0, WordPress 6.8.12, PHP 8.4.27 and WP-CLI 3.0.1. The work adds output escaping, input validation and translator comments, with individual exceptions for prepared live queries, transaction and lock ownership, and native file and stream semantics. See [the Plugin Check runbook](Plugin_Check.md).
