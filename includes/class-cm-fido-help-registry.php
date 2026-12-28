@@ -131,7 +131,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('KISS, VARA and AX/IP', 'anything-goes-bbs'),
                 'summary' => __('Check the port and remote callsign before connecting. RF traffic is public.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('KISS needs the correct TNC endpoint and channel. For VARA HF check the modem connection and radio availability. A connected modem alone does not confirm a working RF path.', 'anything-goes-bbs'),
+                    __('KISS needs the correct TNC endpoint and channel. Use CONNECT with that port to use its learned NET/ROM routes when enabled. For VARA HF check the modem connection and radio availability.', 'anything-goes-bbs'),
                     __('For AX/IP check Packet Routes for recent communication and outbound NET/ROM NODES. A temporary link alone does not confirm a current route.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
@@ -431,6 +431,7 @@ final class CM_FIDO_Help_Registry
                 'browser'=>[
                     __('In Reports & Logs, filter Forwarding activity by peer to review AX/IP and NET/ROM history. Bulletin trace distinguishes the source partner from duplicate offers and downstream delivery. RF transmission history shows modem, socket and protocol evidence by port.', 'anything-goes-bbs'),
                     __('Dashboard spool and queue alerts flag growth, old staging files and stalled recovery. Follow the maintenance links to review existing records. Email requires the administrator digest to be enabled.', 'anything-goes-bbs'),
+                    __('In Maintenance & Recovery, use Retention and cleanup to edit saved limits and preview eligible mail or worker files. Database diagnostics times named operations when enabled. Worker Status shows service resource samples and trends.', 'anything-goes-bbs'),
                 ],
                 'related'=>['sysop','packet-forwarding','radio'],
             ];
@@ -629,11 +630,11 @@ final class CM_FIDO_Help_Registry
             'dashboard' => ['Station health summarizes workers, enabled radio ports, AX/IP heartbeat and delivery queues. Degraded identifies a reported failure; unknown means status cannot be verified. Follow each row to its diagnostic screen. Operational alerts are optional administrator email digests. WordPress cron samples every 15 minutes, using your queue threshold, recent failure window and minimum email interval. Compare the build with Worker Status after replacement.', 'sysop', 'getting-started'],
             'station' => ['Set station identity and enabled features first. Configuration consistency links to listener, modem, AX/IP MAP, FBB script, Netmail next hop and dependency findings. It checks saved values only. Check the caller entry page and terminal login before announcing access.', 'getting-started', 'terminal', 'display'],
             'users' => ['Verify the linked callsign and BBS flag. Load the intended permission scope before saving. Check emergency expiry.', 'security', 'sysop', 'staff', 'display'],
-            'ports' => ['Match the driver to the modem. Check receive activity, TX permission and response ownership before enabling automatic replies.', 'radio', 'js8-status', 'aprs-gateway'],
+            'ports' => ['Match the driver to the modem. On KISS, set the NET/ROM neighbours, QUALITY and a learned-route advertisement cap from 0 to 25. Zero advertises the home station only. Check receive activity and TX permission.', 'radio', 'js8-status', 'aprs-gateway'],
             'mail' => ['Delivery and forwarding queues show filterable records and totals. Use the row actions for eligible FTN retries, JS8 cancellations and file cancellations. Open controls for native recovery. Check the destination, route, partner schedule and negotiated capabilities before a recovery action.', 'mailbox', 'delivery', 'packet-forwarding', 'offline-mail'],
             'content' => ['Check caller access and transport requirements. Review topic mappings before bridging local chat.', 'files', 'doors', 'chat', 'packet-bulletins'],
             'reports' => ['Compare worker health with the retained AX/IP partner and NET/ROM history in Forwarding activity. Open Bulletin trace for ingress, duplicate proposals and peer outcomes. Use RF transmission history for port and stage filters.', 'operations', 'radio', 'js8-status', 'packet-forwarding'],
-            'maintenance' => ['Inspect claims in FBB Recovery and preview AX/IP spool selections in Packet Bulletin Quarantine. The support bundle downloads sanitized diagnostics. Configuration backup compares station, radio, forwarding and service settings before selective restore. Keep the JSON private. Credentials and local authorizations stay on the station. Download a current backup before restoring. Restore actions are audited. Preserve unresolved mail and BID evidence.', 'packet-forwarding', 'sysop'],
+            'maintenance' => ['Inspect claims in FBB Recovery and preview AX/IP spool selections in Packet Bulletin Quarantine. Use Retention and cleanup to preview database batches and worker files. Database diagnostics and Worker Status provide query timings and resource trends. Configuration backup compares saved settings before selective restore. Download a current backup before restoring and preserve unresolved mail and BID evidence.', 'operations', 'packet-forwarding', 'sysop'],
         ];
     }
 }

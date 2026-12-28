@@ -8,7 +8,7 @@ require_once dirname(__DIR__) . '/worker/class-cm-fido-packet-terminal-activity.
 /** Date-scoped MHEARD views over the packet workers' existing status and logs. */
 final class CM_FIDO_Packet_Heard
 {
-    private static function port1Log(): string
+    public static function port1Log(): string
     {
         return getenv('CM_FIDO_PORT1_LOG')
             ?: (defined('CM_FIDO_PORT1_LOG') ? (string) CM_FIDO_PORT1_LOG : '/var/lib/cm-fido-packet/axip.jsonl');

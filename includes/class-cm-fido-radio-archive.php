@@ -229,13 +229,7 @@ final class CM_FIDO_Radio_Archive
     public static function maintain(string $directory, array $cards, int $now): int
     {
         $removed = 0;
-        foreach (self::files($directory) as $file) {
-            $card = $cards[$file['port']] ?? [];
-            $policy = self::policy($card);
-            if (!$policy['radio_log_enabled'] || empty($card['enabled']) || ($card['driver'] ?? '') !== $file['driver']
-                || $policy['radio_log_days'] === 0 || $file['date'] >= gmdate('Y-m-d', $now - $policy['radio_log_days'] * 86400)) {
-                continue;
-            }
+        foreach (self::expiredFiles($directory,$cards,$now) as $file) {
             // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Remove only an expired, recognized private archive day.
             if (@unlink($file['path'])) {
                 $removed++;
@@ -245,6 +239,19 @@ final class CM_FIDO_Radio_Archive
             }
         }
         return $removed;
+    }
+
+    public static function expiredFiles(string $directory,array $cards,int $now): iterable
+    {
+        foreach (self::files($directory) as $file) {
+            $card = $cards[$file['port']] ?? [];
+            $policy = self::policy($card);
+            if (!$policy['radio_log_enabled'] || empty($card['enabled']) || ($card['driver'] ?? '') !== $file['driver']
+                || $policy['radio_log_days'] === 0 || $file['date'] >= gmdate('Y-m-d', $now - $policy['radio_log_days'] * 86400)) {
+                continue;
+            }
+            yield $file;
+        }
     }
 
     /** Stream records. Invalid, unreadable or incomplete data is explicitly reported, not silently accepted. */

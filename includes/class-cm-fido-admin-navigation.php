@@ -84,6 +84,9 @@ final class CM_FIDO_Admin_Navigation
         ],
         'maintenance'=>[
             ['Worker management','worker-status','Inspect services and restart selected workers.'],
+            ['Worker resource history','worker-status','Sample service memory, CPU, tasks and socket use.','bbs-worker-resources'],
+            ['Database diagnostics','database-diagnostics','Configure timing of selected database operations.'],
+            ['Retention and cleanup','retention','Edit retention rules and preview eligible mail, files and log records.'],
             ['AX/IP inbound spool','packet-quarantine','Preview, review and archive frames in bulk.','axip-spool'],
             ['Bulletin quarantine','packet-quarantine','Review rejected messages and reasons.'],
             ['FBB recovery','fbb-recovery','Inspect failed sessions, checkpoints and retained send intents.'],

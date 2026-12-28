@@ -45,6 +45,37 @@ final class CM_FIDO_File_Retention
     }
 
     /** Remove only records with a known timestamp older than the cutoff. */
+    private static function timestamp(string $line,array $fields): int|false
+    {
+        $event=json_decode($line,true);
+        foreach ($fields as $field) {
+            if (is_string($event[$field] ?? null) && ($at=strtotime($event[$field]))!==false) return $at;
+        }
+        return false;
+    }
+
+    /** Metadata-only preview. Large or changing files are marked partial. */
+    public static function preview_log(string $path,int $days,array $fields,int $now): ?array
+    {
+        if ($days<1) return ['count'=>0,'oldest'=>0,'newest'=>0,'partial'=>false];
+        if (is_link($path) || !is_file($path) || !($file=@fopen($path,'rb'))) return null;
+        $count=$oldest=$newest=$scanned=0;
+        $cutoff=$now-$days*86400;
+        try {
+            while ($scanned<8388608 && ($line=fgets($file,1048577))!==false) {
+                $scanned+=strlen($line);
+                if (!str_ends_with($line,"\n") && !feof($file)) break;
+                $at=self::timestamp($line,$fields);
+                if ($at===false || $at>=$cutoff) continue;
+                ++$count;
+                $oldest=$oldest ? min($oldest,$at) : $at;
+                $newest=max($newest,$at);
+            }
+            $partial=!feof($file);
+        } finally { fclose($file); }
+        return compact('count','oldest','newest','partial');
+    }
+
     public static function prune_log(string $path, int $days, array $date_fields, int $now): bool
     {
         if ($days < 1 || is_link($path) || !is_file($path)) {
@@ -73,16 +104,7 @@ final class CM_FIDO_File_Retention
                 @chmod($temporary, $mode & 0660);
                 $pruned = false;
                 while (($line = fgets($input)) !== false) {
-                    $event = json_decode($line, true);
-                    $timestamp = false;
-                    foreach ($date_fields as $field) {
-                        if (is_string($event[$field] ?? null)) {
-                            $timestamp = strtotime($event[$field]);
-                            if ($timestamp !== false) {
-                                break;
-                            }
-                        }
-                    }
+                    $timestamp=self::timestamp($line,$date_fields);
                     if ($timestamp !== false && $timestamp < $cutoff) {
                         $pruned = true;
                         continue;
@@ -118,10 +140,16 @@ final class CM_FIDO_File_Retention
     /** BinkP never resumes these random-name temporary writes across sessions. */
     public static function prune_binkp_partials(string $directory, int $days, int $now): int
     {
+        return self::binkp_partials($directory,$days,$now,false)['count'];
+    }
+
+    public static function binkp_partials(string $directory,int $days,int $now,bool $preview=true): array
+    {
+        $count=$oldest=$newest=0;
+        $partial=false;
         if ($days < 1) {
-            return 0;
+            return compact('count','oldest','newest','partial');
         }
-        $removed = 0;
         foreach (glob($directory . '/{.cm-fido-,inbound-}*.part', GLOB_BRACE) ?: [] as $path) {
             if (!preg_match('/^(?:\.cm-fido-|inbound-)[0-9]{14}-[a-f0-9]{16}\.part$/D', basename($path))
                 || is_link($path) || !is_file($path) || (filemtime($path) ?: $now) >= $now - $days * 86400) {
@@ -136,14 +164,15 @@ final class CM_FIDO_File_Retention
                 $opened = fstat($handle);
                 $named = @lstat($path);
                 if ($opened && $named && $opened['ino'] === $named['ino'] && $opened['dev'] === $named['dev']
-                    // phpcs:ignore WordPress.WP.AlternativeFunctions.unlink_unlink -- Local retention preserves advisory locks, permissions, and atomic replacement.
-                    && $opened['mtime'] < $now - $days * 86400 && @unlink($path)) {
-                    ++$removed;
+                    && $opened['mtime'] < $now - $days * 86400 && ($preview || @unlink($path))) {
+                    ++$count;
+                    $oldest=$oldest ? min($oldest,$opened['mtime']) : $opened['mtime'];
+                    $newest=max($newest,$opened['mtime']);
                 }
             }
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Local retention preserves advisory locks, permissions, and atomic replacement.
             fclose($handle);
         }
-        return $removed;
+        return compact('count','oldest','newest','partial');
     }
 }

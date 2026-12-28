@@ -119,6 +119,7 @@ function cm_fido_vara_run(): void
             }
             if ($now >= $nextStatus) {
                 CM_FIDO_RF_History::flush('vara');
+                CM_FIDO_DB_Diagnostics::flush();
                 foreach ($ports as $number => $port) {
                     $port->publishMonitor(CM_FIDO_KISS_Port_Status::monitorPath((int) $number, $state));
                 }

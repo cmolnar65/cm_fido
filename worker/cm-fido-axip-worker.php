@@ -2302,6 +2302,7 @@ function cm_fido_axip_run(array $options): int
             $transit->tick($route_engine, $link_engine, $transit_peers, $busy, $scheduled_peers, $send_link_frame);
         }
         if ($now - $last_forwarding_status >= 10) {
+            CM_FIDO_DB_Diagnostics::flush();
             $stations = [];
             foreach ($peer_calls as $call) {
                 $stations[$call] = $link_engine->diagnostics($call) + $fbb_forwarder->diagnostics($call);

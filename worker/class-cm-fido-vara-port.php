@@ -456,7 +456,7 @@ final class CM_FIDO_VARA_Port
 
     private function rfHistory(string $state,string $event): void
     {
-        if (class_exists('CM_FIDO_RF_History',false)) {
+        if (class_exists('CM_FIDO_RF_History')) {
             CM_FIDO_RF_History::record('vara',(int)$this->port['portnum'],'vara',$state,$event);
         }
     }

@@ -5,6 +5,9 @@ define('ARRAY_A', 'ARRAY_A');
 define('DB_NAME', 'retention_test');
 define('DAY_IN_SECONDS', 86400);
 require_once dirname(__DIR__) . '/includes/class-cm-fido-housekeeping.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-retention-admin.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-mail-policy.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-db-diagnostics.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-bulletins.php';
 require_once dirname(__DIR__) . '/worker/class-cm-fido-file-retention.php';
 
@@ -31,6 +34,7 @@ final class HousekeepingDatabase
 {
     public string $prefix = 'test_';
     public string $options = 'test_options';
+    public string $usermeta = 'test_usermeta';
     public string $last_error = '';
     public array $queries = [];
     public array $policies = [
@@ -63,7 +67,7 @@ final class HousekeepingDatabase
     {
         [$sql, $args] = $this->prepared[$statement] ?? [$statement, []];
         if (str_contains($sql, 'option_value')) {
-            return serialize($this->policies[$args[0]]);
+            return serialize($this->policies[$args[0]] ?? []);
         }
         if (str_contains($sql, 'GET_LOCK') || str_contains($sql, 'RELEASE_LOCK')) {
             return '1';
@@ -113,6 +117,8 @@ expect(CM_FIDO_Housekeeping::run() === null && !$wpdb->queries, 'disabled housek
 $result = CM_FIDO_Housekeeping::run(true);
 expect($result['counts']['packet_deliveries_expired'] === 1 && $wpdb->states['OFFLINE'] === 'ready_route',
     'the preview reports a candidate without expiring it');
+expect($result['ages']['packet_deliveries_expired']===['2025-01-01 00:00:00','2025-01-01 00:00:00'],
+    'delivery preview reports the age range of the next batch');
 $wpdb->policies['settings']['housekeeping_enabled'] = 1;
 $result = CM_FIDO_Housekeeping::run();
 expect($result['counts']['packet_deliveries_expired'] === 0 && $wpdb->states['OFFLINE'] === 'in_transfer',
@@ -142,6 +148,8 @@ expect(str_contains($queries, ' AND EXISTS (SELECT 1 FROM test_cm_fido_packet_bu
     'both retention protections combine with AND using the newest quota per area');
 expect(str_contains($queries, 'FROM test_cm_fido_outbox m') && str_contains($queries, "d.status NOT IN ('sent','cancelled')"),
     'FidoNet covers the actual sent outbox table and protects outstanding echo delivery');
+expect(str_contains($queries,"_cm_fido_personal_deleted_") && str_contains($queries,'_cm_fido_box_deleted_if'),
+    'Recoverable Packet and FTN trash is excluded from cleanup candidates');
 expect(str_contains($queries, 'test_cm_fido_packet_message_quarantine') && str_contains($queries, "state NOT IN ('receiving','pending_toss')"),
     'BID cleanup excludes live and quarantined references');
 
@@ -174,7 +182,7 @@ require_once dirname(__DIR__) . '/includes/class-cm-fido-packet-nts.php';
 
 function get_option(string $key, $default = false)
 {
-    return $key === 'packet' ? ['nodecall' => 'N0HUB-7'] : $default;
+    return $GLOBALS['wpdb']->policies[$key] ?? ($key === 'packet' ? ['nodecall' => 'N0HUB-7'] : $default);
 }
 
 final class CM_FIDO_Packet_Users
@@ -198,6 +206,10 @@ final class NoticeDatabase
     public function get_col(string $sql): array
     {
         return str_contains($sql, 'non_delivery_notified_at') ? ($this->notified ? [] : [2]) : [1];
+    }
+    public function get_results(string $sql,string $format): array
+    {
+        return [['id'=>1,'received_at'=>'2025-01-01 00:00:00']];
     }
     public function get_row(string $sql): ?object
     {

@@ -72,7 +72,9 @@ final class CM_FIDO_Delivery_Overview
                 continue;
             }
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bounded state projection without message content.
+            $started=CM_FIDO_DB_Diagnostics::begin();
             $rows = $wpdb->get_results($wpdb->prepare('SELECT %i AS queue_state, COUNT(*) AS total FROM '.self::tableSql($label).' '.($where?'WHERE '.$where.' ':'').'GROUP BY %i',$column,$table,$column));
+            CM_FIDO_DB_Diagnostics::finish('delivery-count',$started,$wpdb->last_error!=='');
             if ($wpdb->last_error) {
                 $result[$label] = ['groups'=>[], 'states'=>[], 'unavailable'=>true, 'target'=>$target];
                 continue;
@@ -187,8 +189,11 @@ final class CM_FIDO_Delivery_Overview
             return array_slice($rows,$offset,$size+1);
         }
         if (!$queries) return [];
-        return (array)$wpdb->get_results(implode(' UNION ALL ',$queries)
+        $started=CM_FIDO_DB_Diagnostics::begin();
+        $rows = (array)$wpdb->get_results(implode(' UNION ALL ',$queries)
             .$wpdb->prepare(' ORDER BY stamp DESC,transport DESC,id DESC,peer DESC LIMIT %d OFFSET %d',$size+1,$offset),ARRAY_A);
+        CM_FIDO_DB_Diagnostics::finish('delivery-list',$started,$wpdb->last_error!=='');
+        return $rows;
     }
 
     private static function renderRecords(array $snapshot,string $transport,string $group): void

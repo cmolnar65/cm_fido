@@ -9,6 +9,8 @@ final class CM_FIDO_Housekeeping
     private const LAST_RUN = 'cm_fido_housekeeping_last_run';
     private const PREVIEW = 'cm_fido_housekeeping_preview';
     private const BATCH = 100;
+    private static array $ages=[];
+    private static int $restoreCutoff=0;
 
     public static function init(): void
     {
@@ -72,9 +74,12 @@ final class CM_FIDO_Housekeeping
             return null;
         }
         $now = time();
+        self::$ages=[];
         $result = ['at' => gmdate('Y-m-d H:i:s', $now), 'counts' => [], 'error' => ''];
         try {
             $packet = self::read_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME);
+            $restoreDays=(int)(self::read_option(CM_FIDO_Mail_Policy::OPTION)['retention'] ?? 0);
+            self::$restoreCutoff=$restoreDays>0 ? max(0,$now-$restoreDays*DAY_IN_SECONDS) : 0;
             if (!empty($ftn['enable_packet_mail'])) {
                 self::expire_deliveries($packet, $preview, $now, $result);
                 self::prune_packet($packet, $preview, $now, $result);
@@ -86,6 +91,10 @@ final class CM_FIDO_Housekeeping
         } finally {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+        if ($preview) {
+            $result['ages']=self::$ages;
+            $result['policy']=CM_FIDO_Retention_Admin::signature();
         }
         update_option($preview ? self::PREVIEW : self::LAST_RUN, $result, false);
         if (!$preview && class_exists('CM_FIDO_Report_History')) {
@@ -132,6 +141,7 @@ final class CM_FIDO_Housekeeping
         if ($preview) {
             $result['preview_deliveries'] = $targets;
             $result['counts']['packet_deliveries_expired'] = count($targets);
+            self::recordAges('packet_deliveries_expired',array_column($targets,'queued_at'));
             return;
         }
         foreach ($targets as $target) {
@@ -210,17 +220,19 @@ final class CM_FIDO_Housekeeping
                 self::write($wpdb->prepare("DELETE FROM %i WHERE id=%d", $outbox, $queue['id']));
                 return true;
             },
-            'bid_key'
+            'bid_key', 'packet_bulletins_removed'
         );
         $result['counts']['packet_personal_removed'] = self::prune($private, 'received_at', ['recipient_user_id'],
-            "m.message_type='P' AND m.recipient_status='approved' AND m.recipient_user_id IS NOT NULL", '1=1', $count, $days, $preview, $now);
+            "m.message_type='P' AND m.recipient_status='approved' AND m.recipient_user_id IS NOT NULL",
+            self::outsideTrash('recipient_user_id','_cm_fido_personal_'), $count, $days, $preview, $now,category:'packet_personal_removed');
         $result['counts']['packet_sent_personal_removed'] = self::prune($outbox, 'sent_at', ['from_user_id'],
-            "m.message_type='P' AND m.state='sent' AND m.sent_at IS NOT NULL", '1=1', $count, $days, $preview, $now);
+            "m.message_type='P' AND m.state='sent' AND m.sent_at IS NOT NULL",
+            self::outsideTrash('from_user_id','_cm_fido_box_','sp'), $count, $days, $preview, $now,category:'packet_sent_personal_removed');
 
         $nts_days = (int) ($policy['nts_closed_retention_days'] ?? 0);
         $result['counts']['packet_nts_delivered_removed'] = self::prune($private, 'processed_at', ['message_type'],
             "m.message_type='T' AND m.state='delivered' AND m.processed_at IS NOT NULL", '1=1',
-            0, $nts_days, $preview, $now);
+            0, $nts_days, $preview, $now,category:'packet_nts_delivered_removed');
         $result['counts']['packet_nts_relayed_removed'] = self::prune($outbox, 'sent_at', ['message_type'],
             "m.message_type='T' AND m.state='sent' AND m.state_detail='forwarded' AND m.sent_at IS NOT NULL", '1=1',
             0, $nts_days, $preview, $now,
@@ -229,7 +241,7 @@ final class CM_FIDO_Housekeeping
                     "DELETE FROM %i WHERE bid_key=%s AND message_type='T' AND state='pending'", $private, $row['bid_key']
                 ));
                 return true;
-            }, 'bid_key');
+            }, 'bid_key','packet_nts_relayed_removed');
 
         $bid_days = (int) ($policy['bid_retention_days'] ?? 0);
         if ($bid_days < 1) {
@@ -248,10 +260,11 @@ final class CM_FIDO_Housekeeping
         if ($preview) {
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-            $rows = $wpdb->get_col($wpdb->prepare("SELECT bid_key FROM %i WHERE {$eligible} LIMIT %d", $bids, self::BATCH));
+            $rows = $wpdb->get_col($wpdb->prepare("SELECT received_at FROM %i WHERE {$eligible} ORDER BY received_at LIMIT %d", $bids, self::BATCH));
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
             self::check_read('Could not preview packet BID retention.');
             $result['counts']['packet_bids_removed'] = count($rows);
+            self::recordAges('packet_bids_removed',$rows);
         } else {
             $result['counts']['packet_bids_removed'] = self::write($wpdb->prepare(
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
@@ -278,13 +291,15 @@ final class CM_FIDO_Housekeeping
                 AND t.received_at<=%s AND NOT EXISTS (SELECT 1 FROM %i q WHERE q.bid_key=t.bid_key
                     AND q.message_type='T' AND q.state IN ('in_transfer','sent','cancelled'))";
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Use the prepared plugin query against current database state. Generated placeholders and replacements are built from the same inputs.
-            $ids = $wpdb->get_col($wpdb->prepare(
+            $candidates = $wpdb->get_results($wpdb->prepare(
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- Retention predicates are fixed SQL with prepared values or matching placeholders.
-                "SELECT t.id FROM %i t WHERE {$condition} ORDER BY t.received_at,t.id LIMIT %d",
+                "SELECT t.id,t.received_at FROM %i t WHERE {$condition} ORDER BY t.received_at,t.id LIMIT %d",
                 $private, gmdate('Y-m-d H:i:s', $now - $nts_days * DAY_IN_SECONDS), $outbox, self::BATCH
                 // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber
-            ));
+            ),ARRAY_A);
             self::check_read('Could not find expired unresolved NTS traffic.');
+            $ids=array_column($candidates,'id');
+            if ($preview) self::recordAges('packet_nts_unresolved_removed',array_column($candidates,'received_at'));
             $result['counts']['packet_nts_unresolved_removed'] = $preview ? count($ids) : 0;
             $result['counts']['packet_nts_sender_notices_queued'] = 0;
             $result['counts']['packet_nts_notice_blocked'] = 0;
@@ -433,9 +448,10 @@ final class CM_FIDO_Housekeeping
         $echo = $wpdb->prefix . 'cm_fido_echo_messages';
         $deliveries = $wpdb->prefix . 'cm_fido_echo_deliveries';
         $result['counts']['fidonet_netmail_removed'] = self::prune($inbox, 'received_at',
-            ['recipient_user_id', 'recipient_packet_id'], '1=1', '1=1', $count, $days, $preview, $now);
+            ['recipient_user_id', 'recipient_packet_id'], '1=1', self::outsideTrash('recipient_user_id','_cm_fido_box_','if'), $count, $days, $preview, $now,category:'fidonet_netmail_removed');
         $result['counts']['fidonet_sent_netmail_removed'] = self::prune($outbox, 'sent_at',
-            ['sender_user_id', 'sender_packet_id'], "m.status='sent' AND m.sent_at IS NOT NULL", '1=1', $count, $days, $preview, $now);
+            ['sender_user_id', 'sender_packet_id'], "m.status='sent' AND m.sent_at IS NOT NULL",
+            self::outsideTrash('sender_user_id','_cm_fido_box_','sf'), $count, $days, $preview, $now,category:'fidonet_sent_netmail_removed');
         $result['counts']['fidonet_echomail_removed'] = self::prune($echo, 'created_at', ['area_id'],
             "m.status IN ('published','hidden')",
             "NOT EXISTS (SELECT 1 FROM {$deliveries} d WHERE d.message_id=m.id AND d.status NOT IN ('sent','cancelled'))
@@ -450,13 +466,22 @@ final class CM_FIDO_Housekeeping
                 }
                 self::write($wpdb->prepare("DELETE FROM %i WHERE message_id=%d", $deliveries, $message['id']));
                 return true;
-            }
+            },category:'fidonet_echomail_removed'
         );
+    }
+
+    private static function outsideTrash(string $owner,string $prefix,string $key=''): string
+    {
+        global $wpdb;
+        return $wpdb->prepare("NOT EXISTS (SELECT 1 FROM %i trash LEFT JOIN %i stamp ON stamp.user_id=trash.user_id
+            AND stamp.meta_key=CONCAT(%s,m.id) WHERE trash.user_id=m.%i AND trash.meta_key=CONCAT(%s,m.id)
+            AND trash.meta_value='1' AND (%d=0 OR COALESCE(CAST(stamp.meta_value AS UNSIGNED),0)=0 OR CAST(stamp.meta_value AS UNSIGNED)>%d))",
+            $wpdb->usermeta,$wpdb->usermeta,$prefix.'trashed_'.$key,$owner,$prefix.'deleted_'.$key,self::$restoreCutoff,self::$restoreCutoff);
     }
 
     /** A configured age and count each protect a message independently. */
     private static function prune(string $table, string $date, array $group, string $population, string $safety,
-        int $count, int $days, bool $preview, int $now, ?callable $related = null, string $related_column = ''): int
+        int $count, int $days, bool $preview, int $now, ?callable $related = null, string $related_column = '', string $category=''): int
     {
         if ($count < 1 && $days < 1) {
             return 0;
@@ -475,11 +500,15 @@ final class CM_FIDO_Housekeeping
                 AND (n.{$date} > m.{$date} OR (n.{$date}=m.{$date} AND n.id>m.id)) LIMIT 1 OFFSET {$offset})";
         }
         $columns = $related_column === '' ? 'm.id' : 'm.id,m.' . $related_column;
+        if ($preview) $columns.=',m.'.$date.' AS age_at';
         $sql = "SELECT {$columns} FROM {$table} m WHERE " . implode(' AND ', $where) . " ORDER BY m.{$date},m.id LIMIT " . self::BATCH;
         if ($preview) {
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Execute the retention query assembled from internal table and column names and prepared cutoffs. Use the prepared plugin query against current database state.
+            $started=CM_FIDO_DB_Diagnostics::begin();
             $rows = $wpdb->get_results($sql, ARRAY_A);
+            CM_FIDO_DB_Diagnostics::finish('retention-preview',$started,$wpdb->last_error!=='');
             self::check_read('Could not preview stored message retention.');
+            self::recordAges($category,array_column($rows,'age_at'));
             return count($rows);
         }
         self::write('START TRANSACTION');
@@ -521,6 +550,19 @@ final class CM_FIDO_Housekeeping
         }
     }
 
+    private static function recordAges(string $category,array $dates): void
+    {
+        $dates=array_filter($dates);
+        if ($dates) self::$ages[$category]=[min($dates),max($dates)];
+    }
+
+    private static function previewCurrent(array $preview): bool
+    {
+        $at=strtotime(($preview['at'] ?? '').' UTC');
+        return $at && $at>=time()-900 && empty($preview['error']) && !empty($preview['policy'])
+            && $preview['policy']===CM_FIDO_Retention_Admin::signature();
+    }
+
     public static function handle_admin(): void
     {
         if (!current_user_can('manage_options')) {
@@ -528,8 +570,9 @@ final class CM_FIDO_Housekeeping
         }
         check_admin_referer('cm_fido_housekeeping');
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the exact supported form value.
-        self::run(($_POST['mode'] ?? '') !== 'run');
-        wp_safe_redirect(admin_url('admin.php?page=cm-fido-packet-report'));
+        if (($_POST['mode'] ?? '') === 'run' && self::previewCurrent((array)get_option(self::PREVIEW,[]))) self::run();
+        else self::run(true);
+        wp_safe_redirect(admin_url('admin.php?page=cm-fido-retention'));
         exit;
     }
 
@@ -543,7 +586,9 @@ final class CM_FIDO_Housekeeping
             }
             echo '<h3>' . esc_html($label . ' · ' . $result['at'] . ' UTC') . '</h3>';
             foreach ((array) $result['counts'] as $metric => $count) {
-                echo '<p>' . esc_html(ucfirst(str_replace('_', ' ', $metric)) . ' · ' . (int) $count) . '</p>';
+                $range=$result['ages'][$metric] ?? [];
+                echo '<p>' . esc_html(ucfirst(str_replace('_', ' ', $metric)) . ' · ' . (int)$count
+                    . ($range ? ' · oldest '.$range[0].' UTC · newest '.$range[1].' UTC' : '')) . '</p>';
             }
             if (!empty($result['error'])) {
                 echo '<p>' . esc_html($result['error']) . '</p>';
@@ -575,7 +620,7 @@ final class CM_FIDO_Housekeeping
         echo '<form action="' . esc_url(admin_url('admin-post.php')) . '" method="post"><input type="hidden" name="action" value="cm_fido_housekeeping">';
         wp_nonce_field('cm_fido_housekeeping');
         echo '<button class="button" type="submit" name="mode" value="preview">' . esc_html__('Preview saved retention policies', 'anything-goes-bbs') . '</button> ';
-        if (self::enabled()) {
+        if (self::enabled() && self::previewCurrent((array)get_option(self::PREVIEW,[]))) {
             echo '<button class="button" type="submit" name="mode" value="run">' . esc_html__('Run housekeeping now', 'anything-goes-bbs') . '</button>';
         }
         echo '</form>';

@@ -3193,7 +3193,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     private function rfHistory(string $state,string $event,string $reference,int $now): void
     {
-        if (class_exists('CM_FIDO_RF_History',false)) {
+        if (class_exists('CM_FIDO_RF_History')) {
             CM_FIDO_RF_History::record('js8',$this->number,$this->modem===null?'js8':'js8modem',$state,$event,$reference,$now);
         }
     }

@@ -131,7 +131,9 @@ final class CM_FIDO_Mailbox
                     ? "SELECT id,$fields FROM %i WHERE $where AND id>%d ORDER BY id LIMIT %d"
                     : "SELECT id,$fields$payload FROM %i WHERE $where ORDER BY 5 $order,id $order LIMIT %d OFFSET %d";
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- Owner and delivery state must reflect live queues.
+                $started=CM_FIDO_DB_Diagnostics::begin();
                 $records = $wpdb->get_results($wpdb->prepare($sql,$table,...($count?[$cursor,256]:[$key?1:64,$offset])),ARRAY_N);
+                CM_FIDO_DB_Diagnostics::finish('mailbox-list',$started,$wpdb->last_error!=='');
                 if ($wpdb->last_error!=='') throw new RuntimeException('Cannot read mailbox storage.');
                 foreach ($records as $record) {
                     $id = (int)$record[0];

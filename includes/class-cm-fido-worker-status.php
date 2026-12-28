@@ -15,6 +15,7 @@ final class CM_FIDO_Worker_Status
     private const PROPERTIES = [
         'Id', 'UnitFileState', 'ActiveState', 'SubState', 'Result', 'MainPID',
         'ExecMainStartTimestamp', 'NRestarts', 'Unit', 'InvocationID',
+        'MemoryCurrent','CPUUsageNSec','TasksCurrent',
     ];
 
     private static function renderAllcall(array $cards, array $snapshot): void
@@ -67,6 +68,7 @@ final class CM_FIDO_Worker_Status
         self::renderRigHealth($cards, $snapshot, time());
         self::renderAllcall($cards, $snapshot);
         $status = self::worker_rows();
+        CM_FIDO_Worker_Resources::render($status[3] ?? null);
         if ($status === null) {
             echo '<p>' . esc_html__('Local systemd status is unavailable to WordPress.', 'anything-goes-bbs') . '</p></div>';
             return;
