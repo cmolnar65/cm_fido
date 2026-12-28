@@ -8,7 +8,7 @@ final class CM_FIDO_Mail_Workspace
     private const MAX_CONTACTS = 100;
     private const MAX_DRAFTS = 20;
 
-    public function __construct(private readonly CM_FIDO_Mailbox $box)
+    public function __construct(private CM_FIDO_Mailbox $box)
     {
     }
 
