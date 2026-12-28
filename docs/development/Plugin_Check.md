@@ -30,6 +30,8 @@ At 63702481e392, Plugin Check 2.2.0 reported 214 errors and 329 warnings across 
 
 The 0.6.0 development package at `9c79a0b106d1` had 127 errors and 143 warnings across 33 files in the 31 default static checks on WordPress 6.8.12 and PHP 8.4.27. The five runtime checks and four focused package checks had zero findings. A separate compatibility test reproduced a backup-list failure when `array_is_list()` was unavailable, which includes PHP 8.0 with WordPress 6.2–6.4.
 
+The 0.6.0 remediation results, including the PHP 8.0 and WordPress 6.2 package tests, are recorded in the [development handoff](Anything_Goes_BBS_Development_Handoff_058.md#060-plugin-check-remediation).
+
 Worker entry points retain standalone CLI access. Web entry points require WordPress. Use literal SQL templates with bound identifiers and values, unslash and validate request fields at input, escape output for its destination and document translation placeholders. The offline mail regression checks recipient boundaries and immediate visibility of message flags in MariaDB.
 
 ## How to review exceptions

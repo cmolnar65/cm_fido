@@ -20,7 +20,7 @@ The plugin header, version constant and WordPress stable-tag metadata are set to
 - [x] Implement phases 24–30 across KISS NET/ROM, database timing, worker resources, retention previews, lazy loading, browser and terminal workflow coverage, and off-air benchmarks.
 - [ ] Confirm installed behavior using the [phases 24–30 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-2430-local-acceptance).
 - [x] Set the plugin version to 0.6.0 and reconcile the active READMEs, manuals, handoff and acceptance checklist with `develop`.
-- [ ] Run Plugin Check on the intended package when authorized.
+- [x] Audit the 0.6.0 development package and resolve its findings. Record the disposable checks and the PHP 8.0 / WordPress 6.2 backup round trip in the [development handoff](Anything_Goes_BBS_Development_Handoff_058.md#060-plugin-check-remediation).
 - [ ] Create a release tag, publish the release, or merge to main only with explicit authorization.
 - [x] Shared Inbox and Sent, mode-aware replies and forwarding, audited mailbox review and scoped emergency RF permissions (`f88d11d`).
 - [x] Eight WordPress sections, dashboard, guided setup and task search (`3a5ff74`).
