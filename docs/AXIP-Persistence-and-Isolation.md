@@ -120,6 +120,21 @@ write leaves the action blocked or uncertain.
 
 ### 3k. Recovery reconciliation and sysop review — implemented
 
+When a supervised Port 1 receiver starts a new exchange after an interrupted
+receive, it marks the abandoned session failed under the peer lock. It
+discards the old input and protocol replies, releases the session's empty BID
+reservations and keeps completed messages eligible for duplicate detection.
+The peer can reoffer the missing messages during normal FBB forwarding. This
+works for AX/IP and NET/ROM mailboxes, including B1 and B2, without a restart
+offset or a change to partner settings.
+
+The journal records `packet_fbb_abandoned_receive_failed` and
+`packet_fbb_receive_retry_allowed` for the released BIDs. Verified existing
+storage is recorded as `packet_fbb_receive_storage_recovered`. Explicit sysop
+holds and records that cannot be associated with the abandoned receiver
+remain available for review. Separate outbound delivery records retain their
+configured retry behavior.
+
 **Anything Goes BBS → Maintenance & Recovery → FBB recovery** is available to WordPress administrators. It displays
 retained frame claims, checkpoints, send intents, and receiving BIDs without
 displaying private checkpoint payloads. The page validates nonce and

@@ -226,7 +226,7 @@ final class CM_FIDO_FBB_Recovery_DB
         try {
             $claim = self::get(hash('sha256','claim:'.$id));
             $checkpoint = self::loadCheckpoint($peer,true);
-            if (($claim && ($claim['state'] !== 'resolved' || $claim['resolution'] === 'retired_no_replay')) || !self::canStartReceiver($peer)
+            if (($claim && ($claim['state'] !== 'resolved' || in_array($claim['resolution'], ['retired_no_replay', 'receive_failed'], true))) || !self::canStartReceiver($peer)
                 || in_array($id,(array)($checkpoint['pending_queue_ids'] ?? []),true)) return false;
             $archive = "$spool/.quarantine";
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Quarantine the verified frame by atomic rename into a private local directory while the peer lock is held.
@@ -245,7 +245,7 @@ final class CM_FIDO_FBB_Recovery_DB
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
         $ids = $wpdb->get_col($wpdb->prepare(
-            "SELECT frame_id FROM %i WHERE (record_type='claim' AND (state='claimed' OR resolution='retired_no_replay'))
+            "SELECT frame_id FROM %i WHERE (record_type='claim' AND (state='claimed' OR resolution IN ('retired_no_replay','receive_failed')))
              OR (%d=1 AND record_type='spool')", self::table(),(int)$includeSpool));
         if ($wpdb->last_error !== '') throw new RuntimeException('Cannot list pending frames.');
         return array_fill_keys($ids, true);
@@ -257,7 +257,7 @@ final class CM_FIDO_FBB_Recovery_DB
         self::ready();
         global $wpdb;
         $table = self::table();
-        $summary = ['bids_repaired'=>0,'claims_repaired'=>0,'review'=>0,'corrupt'=>0];
+        $summary = ['bids_repaired'=>0,'claims_repaired'=>0,'failed_frames_discarded'=>self::discardFailedFrames($spool, $finish),'review'=>0,'corrupt'=>0];
         foreach (self::listReceivingBids(0) as $bid) {
             $peer = (string) $bid['source_map_peer'];
             if ($peer === '') continue;
@@ -319,6 +319,47 @@ final class CM_FIDO_FBB_Recovery_DB
             finally { if ($held) self::releaseOwner($peer); }
         }
         return $summary;
+    }
+
+    /** Retry local spool cleanup if a receiver stopped after committing failure. */
+    private static function discardFailedFrames(string $spool, callable $finish): int
+    {
+        global $wpdb;
+        $table = self::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Only auto-failed frames with pending cleanup have a digest.
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT record_id,frame_id,payload FROM %i
+            WHERE record_type='claim' AND state='resolved' AND resolution='receive_failed' AND payload<>'{}'", $table), ARRAY_A);
+        if ($wpdb->last_error !== '') throw new RuntimeException('Cannot read failed FBB spool cleanup records.');
+        $discarded = 0;
+        foreach ($rows as $row) {
+            $proof = json_decode($row['payload'], true);
+            $id = $row['frame_id'];
+            if (($proof['spool'] ?? null) !== hash('sha256', $spool)
+                || !is_string($proof['digest'] ?? null)
+                || !self::discardFailedFrame($spool, $id, $proof['digest'], $finish)) continue;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- The immutable failed-frame disposition survives spool cleanup.
+            if ($wpdb->update($table, ['payload'=>'{}'], ['record_id'=>$row['record_id'], 'resolution'=>'receive_failed',
+                'payload'=>$row['payload']]) === 1) ++$discarded;
+        }
+        return $discarded;
+    }
+
+    public static function discardFailedFrame(string $spool, string $id, string $digest, callable $finish): bool
+    {
+        if (!preg_match('/\A[0-9]{14}-[a-f0-9]{16}\z/D', $id) || !preg_match('/\A[a-f0-9]{64}\z/D', $digest)) return false;
+        $path = "$spool/$id.json";
+        if (is_link($path)) return false;
+        if (!file_exists($path)) return is_readable($spool) && is_executable($spool);
+        // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Verify the exact bounded local spool bytes before retiring the failed frame.
+        $bytes = is_file($path) ? @file_get_contents($path, false, null, 0, 65537) : false;
+        return is_string($bytes) && strlen($bytes) <= 65536 && hash('sha256', $bytes) === $digest && $finish($id);
+    }
+
+    public static function hasCompletedClaim(string $peer, string $session, string $id): bool
+    {
+        $row = self::get(hash('sha256', 'claim:' . $id));
+        return ($row['peer'] ?? null) === $peer && $row['owner_session'] === $session
+            && $row['record_type'] === 'claim' && $row['state'] === 'resolved' && $row['resolution'] === 'checkpoint_committed';
     }
 
     public static function claim(string $peer, string $session, string $frameId, bool $requireOwner = false): bool

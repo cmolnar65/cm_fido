@@ -92,21 +92,13 @@ $ingest = static function (string $text) use ($peer, $node, $header, $spool, &$u
     });
     return $id;
 };
-$open = static function (bool $ready = true, ?object $message = null) use ($receive, $header, $session, $peer, $forwarder, $ingest, $wait, &$wire, &$events): void {
+$open = static function (?object $message = null) use ($receive, $header, $session, $peer, $forwarder, $ingest, $wait, &$wire): void {
     $receive($header . "\x3f");
     $session->setValue($forwarder, [$peer=>['phase'=>'waiting_prompt', 'reverse_due'=>true, 'message'=>$message,
         'partner'=>['callsign'=>'KC2NJV', 'allow_binary'=>true, 'use_b2'=>true, 'reverse_timeout'=>180], 'script'=>['commands'=>[]],
         'remote_sid'=>'', 'buffer'=>'', 'started_at'=>microtime(true)]]);
     $before = count($wire);
-    $priorEvents = count($events);
     $ingest("[BPQ-6.0.26.1-B2FWIHJM$]\rde KC2NJV>\r");
-    if (!$ready) {
-        $wait(static function () use (&$events, $priorEvents): bool {
-            return in_array('reconciliation_required', array_column(array_slice($events, $priorEvents), 'diagnostic'), true);
-        }, 'receiver refuses the partial B2 checkpoint');
-        check_b2_retry(!in_array("FF\r", array_slice($wire, $before), true), 'partial B2 payload blocks the next reverse request');
-        return;
-    }
     $wait(static function () use (&$wire, $before): bool { return count($wire) >= $before + 2; }, 'B2 reverse sign-on');
     if ($message === null) {
         check_b2_retry(end($wire) === "FF\r", 'ready receiver requests a B2 reverse turn');
@@ -130,9 +122,11 @@ $stop = static function () use ($service, $peer, $wait, $forwarder): void {
 // The exact proposal bytes occur both alone and after "FS -" in the supplied spool capture.
 $block = "FC EM 21305_KC2NJV 726 491 0\rF> C3\r";
 $partialBid = 'B2' . strtoupper(bin2hex(random_bytes(4)));
+$secondBid = 'B2' . strtoupper(bin2hex(random_bytes(4)));
 $outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
 $outId = null;
 $storedDuplicates = [];
+$quarantine = CM_FIDO_Packet_Bulletins::quarantine_table();
 try {
     $outBid = strtoupper(bin2hex(random_bytes(5)));
     $utc = gmdate('Y-m-d H:i:s');
@@ -142,7 +136,7 @@ try {
         'last_error'=>'', 'created_at'=>$utc, 'updated_at'=>$utc];
     check_b2_retry($wpdb->insert($outbox, $queued) === 1, 'seed the disposable outbound duplicate');
     $queued['id'] = $outId = (int) $wpdb->insert_id;
-    $open(true, (object) $queued);
+    $open((object) $queued);
     $original = $offer("FS -\r" . $block, "FS +\r");
     $turn = array_values(array_filter($events, static fn(array $event): bool => $event['event'] === 'packet_fbb_reverse_requested'));
     check_b2_retry(($turn[0]['request_sent'] ?? null) === false && $wpdb->get_var($wpdb->prepare(
@@ -179,9 +173,9 @@ try {
 
     $open();
     $retired = array_filter(CM_FIDO_FBB_Recovery_DB::listPeer($peer), static fn(array $record): bool =>
-        $record['frame_id'] === $continued && $record['resolution'] === 'retired_no_replay');
-    check_b2_retry($retired !== []
-        && $reservation() === $row && is_file("$spool/$continued.json"), 'the next link archives the proposal-only interruption and preserves its BID and frame');
+        $record['frame_id'] === $continued && $record['resolution'] === 'receive_failed');
+    $wait(static fn(): bool => !is_file("$spool/$continued.json"), 'discard the old offer frame');
+    check_b2_retry($retired !== [] && $reservation() === null, 'a proposal-only failure releases its reservation and starts a fresh turn');
     $offer($block, "FS +\r");
 
     // The capture ends after the proposal. Generate a valid independent B2 message of the advertised sizes.
@@ -199,8 +193,7 @@ try {
     $wait(static fn(): bool => ($reservation()['state'] ?? '') === 'quarantined', 'B2 message committed to the fixture quarantine');
     $wait(static function () use (&$wire): bool { return end($wire) === "FF\r"; }, 'post-payload FF');
     $committed = $reservation();
-    check_b2_retry($committed['received_at'] === $row['received_at'] && $committed['storage_id'] !== null,
-        'the same BID reservation becomes durable message storage');
+    check_b2_retry($committed['storage_id'] !== null, 'the peer reoffers the BID and the fresh transfer is stored');
 
     // Model LinBPQ 6.0.26.1: after an all-rejected FS, it waits for FF before offering more or sending FQ.
     $duplicateLines = '';
@@ -234,22 +227,39 @@ try {
     }
 
     $open();
-    $partialOffer = "FC EM $bid 726 491 0\rFC EM $partialBid 726 491 0\r";
-    $partial = $offer($partialOffer . sprintf("F> %02X\r", -array_sum(unpack('C*', $partialOffer)) & 0xff), "FS -+\r");
-    $ingest("\x01" . chr(strlen($binaryHeader)) . $binaryHeader . "\x02\x08abc");
+    $partialOffer = "FC EM $bid 726 491 0\rFC EM $partialBid 726 491 0\rFC EM $secondBid 726 491 0\r";
+    $partialBlock = $partialOffer . sprintf("F> %02X\r", -array_sum(unpack('C*', $partialOffer)) & 0xff);
+    $partial = $offer($partialBlock, "FS -++\r");
+    $partialBody = $ingest("\x01" . chr(strlen($binaryHeader)) . $binaryHeader . "\x02\x08abc");
     $wait(static fn(): bool => !empty(CM_FIDO_FBB_Recovery_DB::loadCheckpoint($peer)['record_buffer_base64']), 'partial binary data checkpoint');
     $stop();
-    $open(false);
-    check_b2_retry(is_file("$spool/$partial.json") && $wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE bid_key=%s',
-        $table, $partialBid)) === 'receiving', 'the partial body and its BID remain protected for reconciliation');
+    $open();
+    $wait(static fn(): bool => !is_file("$spool/$partial.json") && !is_file("$spool/$partialBody.json"), 'discard interrupted B2 frames');
+    check_b2_retry($reservation($partialBid) === null && $reservation($secondBid) === null
+        && $reservation() === $committed, 'interrupted B2 block releases both unfinished offers and preserves the committed duplicate');
+    $offer($partialBlock, "FS -++\r");
+    check_b2_retry(($reservation($partialBid)['state'] ?? null) === 'receiving'
+        && ($reservation($secondBid)['state'] ?? null) === 'receiving', 'BPQ can immediately reoffer both BIDs without a restart offset');
+    $storedCopy = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d', $quarantine, $committed['storage_id']), ARRAY_A);
+    unset($storedCopy['id']);
+    $storedCopy['bid'] = $secondBid;
+    check_b2_retry($wpdb->insert($quarantine, $storedCopy) === 1, 'model stored mail with an interrupted ledger update');
+    $storedCopyId = (int) $wpdb->insert_id;
+    $stop();
+    $open();
+    check_b2_retry($reservation($partialBid) === null && ($reservation($secondBid)['state'] ?? null) === 'stored'
+        && (int) $reservation($secondBid)['storage_id'] === $storedCopyId, 'verified existing storage remains a duplicate and only the empty BID is released');
+    $offer($partialBlock, "FS -+-\r");
 } finally {
     $service->shutdown();
     CM_FIDO_AXIP_Application::reap(true);
-    $wpdb->delete(CM_FIDO_Packet_Bulletins::quarantine_table(), ['bid'=>$bid]);
+    $wpdb->delete($quarantine, ['bid'=>$bid]);
+    $wpdb->delete($quarantine, ['bid'=>$secondBid]);
     $wpdb->delete(CM_FIDO_Packet_Bulletins::incoming_table(), ['bid_key'=>$bid]);
     $wpdb->delete(CM_FIDO_Packet_Bulletins::events_table(), ['bid_key'=>$bid]);
     $wpdb->delete($table, ['bid_key'=>$bid]);
     $wpdb->delete($table, ['bid_key'=>$partialBid]);
+    $wpdb->delete($table, ['bid_key'=>$secondBid]);
     foreach (array_keys($storedDuplicates) as $duplicate) {
         $wpdb->delete(CM_FIDO_Packet_Bulletins::events_table(), ['bid_key'=>$duplicate]);
         $wpdb->delete($table, ['bid_key'=>$duplicate]);

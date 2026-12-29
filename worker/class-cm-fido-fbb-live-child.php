@@ -87,11 +87,16 @@ final class CM_FIDO_FBB_Live_Child
             $log, '', $role === 'pickup' ? fn(): bool => $this->queue('pickup', 'request') : null,
             true, $this->session, false, true);
 
-        // A new link must not silently consume a previous owner's partial input.
+        // Fail the abandoned receive before opening a fresh exchange with the peer.
         try {
-            if ($role === 'reverse') {
-                $bid = CM_FIDO_FBB_Retire_Receiver::retireUnstartedB2($peer, $spool);
-                if ($bid !== null) $log(['event'=>'packet_fbb_b2_unstarted_archived', 'bid'=>$bid]);
+            $failed = CM_FIDO_FBB_Retire_Receiver::failAbandonedReceive($peer, $spool);
+            if ($failed !== null) {
+                $log(['event'=>'packet_fbb_abandoned_receive_failed']);
+                foreach ($failed['released_bids'] as $bid) $log(['event'=>'packet_fbb_receive_retry_allowed', 'bid'=>$bid]);
+                foreach ($failed['stored_bids'] as $bid) $log(['event'=>'packet_fbb_receive_storage_recovered', 'bid'=>$bid]);
+                if ($failed['discard_frames']) {
+                    $this->emit('discard_failed_frames', json_encode($failed['discard_frames'], JSON_THROW_ON_ERROR));
+                }
             }
             CM_FIDO_FBB_Recovery_DB::requireCleanStart($peer);
         } catch (Throwable $error) {

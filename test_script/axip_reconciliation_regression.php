@@ -3,6 +3,7 @@ declare(strict_types=1);
 // Only run against a disposable local WordPress installation.
 require __DIR__ . '/fixtures/fbb_test_database.php';
 require_once dirname(__DIR__) . '/worker/cm-fido-axip-worker.php';
+require_once dirname(__DIR__) . '/worker/class-cm-fido-fbb-retire-receiver.php';
 
 function reconcile_check(bool $ok, string $label): void
 {
@@ -59,6 +60,38 @@ try {
     }
     reconcile_check(CM_FIDO_FBB_Recovery_DB::reconcile($dir,$finish)['claims_repaired']===0 && $sent===$before,
         'repeated recovery is idempotent with no network sends');
+
+    $abandoned = $peers['abandoned'] = fbb_test_peer(9);
+    $abandonedFrames = [$stage($abandoned), $stage($abandoned)];
+    $oldSession = bin2hex(random_bytes(16));
+    reconcile_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($abandoned), 'old owner holds the abandoned frames');
+    foreach ($abandonedFrames as $id) {
+        reconcile_check(CM_FIDO_FBB_Recovery_DB::claim($abandoned, $oldSession, $id, true), 'record the old frame claim');
+    }
+    reconcile_check(CM_FIDO_FBB_Recovery_DB::saveCheckpoint($abandoned, ['peer'=>$abandoned, 'phase'=>'fbb',
+        'pending_queue_ids'=>$abandonedFrames, 'line_buffer'=>'partial'], true), 'checkpoint the unfinished receive');
+    CM_FIDO_FBB_Recovery_DB::releaseOwner($abandoned);
+    reconcile_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($abandoned), 'new owner can recover the abandoned receive');
+    $failed = CM_FIDO_FBB_Retire_Receiver::failAbandonedReceive($abandoned, $dir);
+    CM_FIDO_FBB_Recovery_DB::releaseOwner($abandoned);
+    [$unchanged, $changed] = $abandonedFrames;
+    reconcile_check(count($failed['discard_frames']) === 2 && is_file("$dir/$unchanged.json")
+        && CM_FIDO_FBB_Recovery_DB::loadCheckpoint($abandoned) === null,
+        'abandoned receive is terminal even if the parent never receives the cleanup request');
+    file_put_contents("$dir/$changed.json", "{}\n", FILE_APPEND);
+    reconcile_check(CM_FIDO_FBB_Recovery_DB::reconcile($dir, $finish)['failed_frames_discarded'] === 1
+        && !is_file("$dir/$unchanged.json") && is_file("$dir/$changed.json") && $sent === $before,
+        'restart cleans the exact failed frame, preserves changed bytes and sends nothing');
+    $nextId = $stage($abandoned);
+    $nextSession = bin2hex(random_bytes(16));
+    reconcile_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($abandoned)
+        && CM_FIDO_FBB_Recovery_DB::saveCheckpoint($abandoned, ['peer'=>$abandoned, 'phase'=>'complete',
+            'pending_queue_ids'=>[], 'safe_queue_ids'=>[$changed]], true)
+        && CM_FIDO_FBB_Recovery_DB::claim($abandoned, $nextSession, $nextId, true),
+        'model a crash before the new session writes its first checkpoint');
+    reconcile_check(CM_FIDO_FBB_Retire_Receiver::failAbandonedReceive($abandoned, $dir)['discard_frames'] === [
+        $nextId => hash_file('sha256', "$dir/$nextId.json")], 'a stale clean checkpoint does not hold a new session');
+    CM_FIDO_FBB_Recovery_DB::releaseOwner($abandoned);
     $blocked = false;
     try { $receiver->onLinkConnected($peers['unknown']); } catch (RuntimeException $e) { $blocked = true; }
     reconcile_check($blocked && !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peers['unknown']),'failed fallback startup releases owner');

@@ -93,6 +93,7 @@ $handled = [];
 $outboxIds = [];
 $receivingBid = '';
 $jnosBulletinBid = '';
+$resendBid = '';
 try {
     $id = $stage($direct, "BBS\r");
     cm_fido_axip_dispatch_fbb($forwarder, $service, $direct, "BBS\r", $id, false, $handled);
@@ -245,6 +246,10 @@ try {
         'JNOS dispatch failure ends the poll promptly and retains the uncertain work');
     $forwarder->tickNetrom($links, $node);
     $rejectJnosReply = false;
+    $actor = (int) (get_users(['role'=>'administrator', 'number'=>1, 'fields'=>'ID'])[0] ?? 0);
+    $heldIntent = live_record($jnos, 'intent');
+    live_check(CM_FIDO_FBB_Recovery_DB::resolve($heldIntent['record_id'], (int) $heldIntent['version'],
+        'do_not_retry', 'Explicit operator hold for manual recovery fixture.', $actor), 'record an explicit operator hold');
     $beforeBlockedPoll = count($sent[$jnos]);
     $openReverseNetrom(expectReady: false);
     $retry = $jnosInput("\x01\x01\x05FF\r");
@@ -261,7 +266,6 @@ try {
         'JNOS recovery refusal sends no FF and preserves the old hold and unsolicited frame');
 
     // Retire that exact failed receiver while keeping unrelated outbound transfers and inbound BID reservations held.
-    $actor = (int) (get_users(['role'=>'administrator', 'number'=>1, 'fields'=>'ID'])[0] ?? 0);
     $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
     $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
     $outbound = [];
@@ -457,6 +461,39 @@ try {
     live_wait($service, static fn() => !$service->hasActiveConversation($jnos), 'complete BPQ control exchange');
     $forwarder->tickNetrom($links, $node);
 
+    $resendBid = strtoupper(bin2hex(random_bytes(5)));
+    $retryProposal = str_replace($jnosBulletinBid, $resendBid, $proposal);
+    $retryBlock = $retryProposal . sprintf("F> %02X\r", -array_sum(unpack('C*', $retryProposal)) & 0xff);
+    $readResendBid = static fn() => $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE bid_key=%s",
+        CM_FIDO_Packet_Bulletins::bids_table(), $resendBid), ARRAY_A);
+    $openReverseNetrom();
+    $rejectJnosReply = true;
+    $lostOffer = $jnosInput("\x01\x02\x05" . $retryBlock);
+    live_wait($service, static fn() => !$service->hasActiveConversation($jnos), 'interrupted JNOS offer');
+    live_check(($readResendBid()['state'] ?? '') === 'receiving'
+        && live_record($jnos, 'claim', $lostOffer)['state'] === 'claimed', 'lost JNOS proposal reply leaves an interrupted receive');
+    $forwarder->tickNetrom($links, $node);
+    $rejectJnosReply = false;
+    $openReverseNetrom();
+    $lostSession = live_record($jnos, 'claim', $lostOffer)['owner_session'];
+    live_wait($service, static fn() => !is_file("$spool/$lostOffer.json"), 'discard interrupted JNOS frame');
+    live_check($readResendBid() === null
+        && live_record($jnos, 'claim', $lostOffer)['resolution'] === 'receive_failed'
+        && $wpdb->get_var($wpdb->prepare("SELECT resolution FROM %i WHERE peer=%s AND owner_session=%s AND record_type='intent'", $journal,
+            $jnos, $lostSession)) === 'receive_failed', 'fresh JNOS receiver retires the old reply and releases the abandoned BID');
+    $resent = $jnosInput("\x01\x02\x05" . $retryBlock);
+    live_wait($service, static fn() => $pendingJnos() !== '', 'accept JNOS reoffer');
+    live_check($pendingJnos() === "FS +\r", 'JNOS reoffers the failed transfer with the ordinary B1 reply');
+    $forwarder->tickNetrom($links, $node);
+    $jnosInput("\x02\x03\x05" . $binary);
+    live_wait($service, static fn() => $checkpointed($resent), 'commit the resent B1 bulletin');
+    live_check(($readResendBid()['state'] ?? '') === 'quarantined' && $pendingJnos() === "FF\r",
+        'the retried JNOS transfer commits and advances the turn');
+    $forwarder->tickNetrom($links, $node);
+    $jnosInput("\x03\x04\x05FQ\r");
+    live_wait($service, static fn() => !$service->hasActiveConversation($jnos), 'complete the retried JNOS turn');
+    $forwarder->tickNetrom($links, $node);
+
     foreach ($outbound as $bid => $row) {
         live_check($row === live_record($jnos, 'outbound', $bid) && $row['state'] === 'queued',
             'recovery and reverse polls leave the separate outbound BID held');
@@ -519,8 +556,7 @@ try {
         'MBL reverse pickup returns to the parent and closes when there is no queued mail');
     $text->end();
 
-    // Drop a live child during a fragmented exchange. The next link must
-    // preserve the partial checkpoint rather than treating it as new input.
+    // Drop a live child during a fragmented exchange and open a fresh link.
     $partial = $stage($crash, "BBS\r[BPQ");
     $service->handleInformation($crash, "BBS\r[BPQ", $partial, null);
     live_wait($service, static fn() => (live_record($crash, 'intent')['state'] ?? '') === 'resolved', 'partial checkpoint');
@@ -530,11 +566,12 @@ try {
     $service->onLinkConnected($crash);
     $fresh = $stage($crash, "BBS\r");
     $service->handleInformation($crash, "BBS\r", $fresh, null);
-    live_wait($service, static fn() => !$service->hasActiveConversation($crash), 'recovery gate');
-    live_check(is_file("$spool/$partial.json") && is_file("$spool/$fresh.json")
-        && count($sent[$crash]) === 1 && live_record($crash, 'claim', $partial)['state'] === 'claimed'
-        && CM_FIDO_FBB_Recovery_DB::loadCheckpoint($crash)['pending_queue_ids'] === [$partial],
-        'new link cannot overwrite a dead receiver checkpoint or replay its greeting');
+    live_wait($service, static fn() => !is_file("$spool/$partial.json") && !is_file("$spool/$fresh.json")
+        && (live_record($crash, 'claim', $fresh)['resolution'] ?? '') === 'checkpoint_committed', 'recover the fragmented exchange');
+    live_check(count($sent[$crash]) === 2 && live_record($crash, 'claim', $partial)['resolution'] === 'receive_failed'
+        && live_record($crash, 'claim', $fresh)['resolution'] === 'checkpoint_committed',
+        'new link discards the abandoned input and sends only its own greeting');
+    $service->stop($crash);
 
     $failId = $stage($failed, "BBS\r");
     $service->handleInformation($failed, "BBS\r", $failId, null);
@@ -564,11 +601,11 @@ try {
         $wpdb->delete(CM_FIDO_Packet_Bulletins::outgoing_table(), ['id'=>$id]);
     }
     if ($receivingBid !== '') $wpdb->delete(CM_FIDO_Packet_Bulletins::bids_table(), ['bid_key'=>$receivingBid]);
-    if ($jnosBulletinBid !== '') {
-        $wpdb->delete(CM_FIDO_Packet_Bulletins::events_table(), ['bid_key'=>$jnosBulletinBid]);
-        $wpdb->delete(CM_FIDO_Packet_Bulletins::quarantine_table(), ['bid'=>$jnosBulletinBid]);
-        $wpdb->delete(CM_FIDO_Packet_Bulletins::incoming_table(), ['bid_key'=>$jnosBulletinBid]);
-        $wpdb->delete(CM_FIDO_Packet_Bulletins::bids_table(), ['bid_key'=>$jnosBulletinBid]);
+    foreach (array_filter([$jnosBulletinBid, $resendBid]) as $bid) {
+        $wpdb->delete(CM_FIDO_Packet_Bulletins::events_table(), ['bid_key'=>$bid]);
+        $wpdb->delete(CM_FIDO_Packet_Bulletins::quarantine_table(), ['bid'=>$bid]);
+        $wpdb->delete(CM_FIDO_Packet_Bulletins::incoming_table(), ['bid_key'=>$bid]);
+        $wpdb->delete(CM_FIDO_Packet_Bulletins::bids_table(), ['bid_key'=>$bid]);
     }
     foreach (glob($spool . '/*.json') ?: [] as $file) unlink($file);
     foreach (glob($spool . '/.fbb-sessions/*') ?: [] as $file) unlink($file);

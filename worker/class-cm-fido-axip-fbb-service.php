@@ -14,6 +14,7 @@ final class CM_FIDO_AXIP_FBB_Service
     private array $peers = [];
     private array $reverse = [];
     private array $blocked = [];
+    private array $failedFrames = [];
     private int $failures = 0;
     private int $starts = 0;
     private int $lastDurable = 0;
@@ -28,7 +29,7 @@ final class CM_FIDO_AXIP_FBB_Service
         return ['active'=>$active,'failures'=>$this->failures,'starts'=>$this->starts,'last_durable'=>$this->lastDurable];
     }
 
-    public function __construct(string $root, string $server, string $spool, private string $local,
+    public function __construct(string $root, string $server, private string $spool, private string $local,
         private Closure $send, private Closure $finish, private Closure $log, private ?Closure $reverseComplete = null,
         private ?Closure $reverseFailed = null, private ?Closure $reverseReady = null)
     {
@@ -74,6 +75,20 @@ final class CM_FIDO_AXIP_FBB_Service
             $entry['ready'] = true;
             return;
         }
+        if ($type === 'discard_failed_frames' && !$entry['ready'] && !$entry['failed_frames_reported']) {
+            $frames = json_decode($payload, true, 2, JSON_THROW_ON_ERROR);
+            if (!is_array($frames) || !$frames || count($frames) > 258) throw new RuntimeException('Invalid failed FBB frame list.');
+            foreach ($frames as $id => $digest) {
+                if (!is_string($id) || !preg_match('/\A[0-9]{14}-[a-f0-9]{16}\z/D', $id)
+                    || !is_string($digest) || !preg_match('/\A[a-f0-9]{64}\z/D', $digest)) {
+                    throw new RuntimeException('Invalid failed FBB frame proof.');
+                }
+            }
+            // The database also retains the proofs for cleanup on restart.
+            $this->failedFrames += array_slice($frames, 0, 1024 - count($this->failedFrames), true);
+            $entry['failed_frames_reported'] = true;
+            return;
+        }
         if ($entry['current'] === null) throw new RuntimeException('Unexpected receiver control.');
         if ($type === 'pickup' && $payload === 'request' && $entry['role'] === 'pickup') {
             ($entry['pickup'])();
@@ -101,7 +116,7 @@ final class CM_FIDO_AXIP_FBB_Service
         if (isset($this->peers[$peer])) throw new RuntimeException('FBB receiver busy.');
         $this->peers[$peer] = compact('role','local','netrom','send','pickup','complete','failed')
             + ['queue'=>[], 'current'=>null, 'phase'=>'active', 'last'=>hrtime(true)/1e9, 'stopping'=>false, 'prefix'=>[],
-                'ready'=>false, 'preparing_reverse'=>false, 'idle_timeout'=>120];
+                'ready'=>false, 'failed_frames_reported'=>false, 'preparing_reverse'=>false, 'idle_timeout'=>120];
         try {
             $this->coordinator->start($peer);
             ++$this->starts;
@@ -243,6 +258,12 @@ final class CM_FIDO_AXIP_FBB_Service
     {
         $now = hrtime(true)/1e9;
         $this->coordinator->tick($now);
+        foreach (array_slice($this->failedFrames, 0, 8, true) as $id => $digest) {
+            unset($this->failedFrames[$id]);
+            if (!CM_FIDO_FBB_Recovery_DB::discardFailedFrame($this->spool, $id, $digest, $this->finish)) {
+                ($this->log)(['event'=>'packet_fbb_failed_frame_cleanup_pending', 'queue_id'=>$id]);
+            }
+        }
         foreach (array_keys($this->peers) as $peer) {
             $entry = &$this->peers[$peer];
             $status = $this->coordinator->status($peer);
