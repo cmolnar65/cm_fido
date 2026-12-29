@@ -8,6 +8,7 @@
 defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/class-cm-fido-external-service-defaults.php';
+require_once __DIR__ . '/class-cm-fido-ftn-networks.php';
 
 require_once __DIR__ . '/class-cm-fido-schema.php';
 
@@ -23,7 +24,7 @@ final class CM_FIDO_Nodelist
     const NOTICE_KEY = 'cm_fido_nodelist_notice_';
     const SOURCE_URL = 'https://nodelist.5001.ru/download/latest?domain=fidonet';
     const MAX_DOWNLOAD_BYTES = 2097152;
-    const SCHEMA_VERSION = '1';
+    const SCHEMA_VERSION = '2';
 
     /** Attach scheduled and administrator actions. */
     public static function init(): void
@@ -32,6 +33,7 @@ final class CM_FIDO_Nodelist
         add_action('init', [self::class, 'ensure_schedule']);
         add_action(self::CRON_HOOK, [self::class, 'scheduled_update']);
         add_action('admin_post_cm_fido_nodelist_update', [self::class, 'manual_update']);
+        add_action('admin_post_cm_fido_nodelist_upload', [self::class, 'upload_zone']);
         add_action('admin_post_cm_fido_nodelist_save_schedule', [self::class, 'save_schedule']);
         add_action('wp_ajax_cm_fido_nodelist_lookup', [self::class, 'ajax_lookup']);
         add_action('admin_enqueue_scripts', [self::class, 'enqueue_admin_script']);
@@ -68,6 +70,7 @@ final class CM_FIDO_Nodelist
         $collate = $wpdb->get_charset_collate();
         $sql = "CREATE TABLE {$table} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+            directory_zone smallint unsigned NOT NULL DEFAULT 0,
             zone smallint(5) unsigned NOT NULL,
             net smallint(5) unsigned NOT NULL,
             node smallint(5) unsigned NOT NULL,
@@ -83,6 +86,8 @@ final class CM_FIDO_Nodelist
             PRIMARY KEY  (id),
             KEY address (address),
             KEY components (zone,net,node),
+            KEY directory_address (directory_zone,address),
+            KEY directory_components (directory_zone,zone,net,node),
             KEY entry_type (entry_type),
             KEY system_name (system_name(80)),
             KEY location (location(80))
@@ -100,20 +105,50 @@ final class CM_FIDO_Nodelist
         return $wpdb->prefix . 'cm_fido_nodelist';
     }
 
-    /** Look up a stored FidoNet entry by its three-dimensional address. */
+    private static function isolated_zones(): array
+    {
+        return CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+    }
+
+    /** Select the directory by zone and reject a conflicting explicit domain. */
+    private static function directory_for_address(string $address, array $zones): ?int
+    {
+        $aka = CM_FIDO_FTN_Networks::canonical_aka($address);
+        if ($aka === null) {
+            return null;
+        }
+        $directory = CM_FIDO_FTN_Networks::scope($aka, $zones);
+        $domain = $directory === 0 ? 'fidonet' : explode('@', $zones[$directory], 2)[1];
+        return !str_contains($address, '@') || str_ends_with($aka, '@' . $domain) ? $directory : null;
+    }
+
+    private static function directory_address(string $numeric, int $directory, array $zones): string
+    {
+        if ($directory === 0) {
+            return $numeric;
+        }
+        $domain = explode('@', $zones[$directory], 2)[1];
+        return $domain === 'fidonet' ? $numeric : $numeric . '@' . $domain;
+    }
+
+    /** Look up a node only in its assigned directory. */
     public static function find_by_address(string $address): ?array
     {
         global $wpdb;
-        $address = strtolower(trim($address));
-        $address = preg_replace('/@fidonet$/', '', $address);
-        if (!preg_match('/^(\d+):(\d+)\/(\d+)$/', $address, $matches)) {
+        $zones = self::isolated_zones();
+        $directory = self::directory_for_address($address, $zones);
+        $aka = CM_FIDO_FTN_Networks::canonical_aka($address);
+        if ($directory === null || $aka === null) {
             return null;
         }
-        $canonical = sprintf('%d:%d/%d', (int) $matches[1], (int) $matches[2], (int) $matches[3]);
+        $canonical = CM_FIDO_FTN_Networks::numeric($aka);
+        if (str_contains($canonical, '.')) {
+            return null;
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $row = $wpdb->get_row($wpdb->prepare(
-            'SELECT * FROM %i WHERE address = %s ORDER BY entry_type = %s DESC LIMIT 1',
-            self::table_name(), $canonical,
+            'SELECT * FROM %i WHERE directory_zone=%d AND address=%s ORDER BY entry_type = %s DESC LIMIT 1',
+            self::table_name(), $directory, $canonical,
             'node'
         ), ARRAY_A);
         return is_array($row) ? $row : null;
@@ -131,11 +166,13 @@ final class CM_FIDO_Nodelist
     public static function routing_candidates(string $address, int $local_zone): array
     {
         global $wpdb;
-        $address = strtolower(trim($address));
-        if (strpos($address, '@') !== false && !preg_match('/@fidonet$/', $address)) {
+        $zones = self::isolated_zones();
+        $directory = self::directory_for_address($address, $zones);
+        $aka = CM_FIDO_FTN_Networks::canonical_aka($address);
+        if ($directory === null || $aka === null) {
             return [];
         }
-        $address = preg_replace('/@fidonet$/', '', $address);
+        $address = CM_FIDO_FTN_Networks::numeric($aka);
         if (!preg_match('/^(\d+):(\d+)\/(\d+)(?:\.(\d+))?$/', $address, $parts)) {
             return [];
         }
@@ -143,15 +180,16 @@ final class CM_FIDO_Nodelist
         $net = (int) $parts[2];
         $node = (int) $parts[3];
         $point = isset($parts[4]) ? (int) $parts[4] : 0;
-        if ($zone < 1 || $zone !== $local_zone || $net > 32767 || $node > 32767 || $point > 32767) {
+        $limit = $directory === 0 ? 32767 : 65535;
+        if ($zone < 1 || $zone !== $local_zone || $net > $limit || $node > $limit || $point > $limit) {
             return [];
         }
 
         $table = self::table_name();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $entry = $wpdb->get_row($wpdb->prepare(
-            "SELECT id,entry_type,status FROM %i WHERE zone=%d AND net=%d AND node=%d ORDER BY entry_type='node' DESC,id DESC LIMIT 1",
-            $table, $zone,
+            "SELECT id,entry_type,status FROM %i WHERE directory_zone=%d AND zone=%d AND net=%d AND node=%d ORDER BY entry_type='node' DESC,id DESC LIMIT 1",
+            $table, $directory, $zone,
             $net,
             $node
         ), ARRAY_A);
@@ -163,8 +201,8 @@ final class CM_FIDO_Nodelist
         if ((string) $entry['entry_type'] === 'node') {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
             $hub = $wpdb->get_var($wpdb->prepare(
-                "SELECT node FROM %i WHERE zone=%d AND net=%d AND entry_type=%s AND id<%d ORDER BY id DESC LIMIT 1",
-                $table, $zone,
+                "SELECT node FROM %i WHERE directory_zone=%d AND zone=%d AND net=%d AND entry_type=%s AND id<%d ORDER BY id DESC LIMIT 1",
+                $table, $directory, $zone,
                 $net,
                 'hub',
                 (int) $entry['id']
@@ -172,22 +210,23 @@ final class CM_FIDO_Nodelist
             if ($hub !== null) {
                 $hub_address = sprintf('%d:%d/%d', $zone, $net, (int) $hub);
                 if ($hub_address !== $address) {
-                    $candidates[] = ['address' => $hub_address, 'type' => 'hub'];
+                    $candidates[] = ['address' => self::directory_address($hub_address, $directory, $zones), 'type' => 'hub'];
                 }
             }
         }
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $host = $wpdb->get_var($wpdb->prepare(
-            "SELECT node FROM %i WHERE zone=%d AND net=%d AND entry_type=%s ORDER BY id ASC LIMIT 1",
-            $table, $zone,
+            "SELECT node FROM %i WHERE directory_zone=%d AND zone=%d AND net=%d AND entry_type=%s ORDER BY id ASC LIMIT 1",
+            $table, $directory, $zone,
             $net,
             'host'
         ));
         if ($host !== null) {
             $host_address = sprintf('%d:%d/%d', $zone, $net, (int) $host);
-            if ($host_address !== $address && !in_array($host_address, array_column($candidates, 'address'), true)) {
-                $candidates[] = ['address' => $host_address, 'type' => 'host'];
+            $host_aka = self::directory_address($host_address, $directory, $zones);
+            if ($host_address !== $address && !in_array($host_aka, array_column($candidates, 'address'), true)) {
+                $candidates[] = ['address' => $host_aka, 'type' => 'host'];
             }
         }
         return $candidates;
@@ -220,6 +259,9 @@ final class CM_FIDO_Nodelist
     /** A FidoNet node without continuous mail or additional online hours advertises only ZMH. */
     public static function zmh_only(array $entry): bool
     {
+        if (!empty($entry['directory_zone'])) {
+            return false;
+        }
         $flags = array_map('trim', explode(',', (string) ($entry['flags'] ?? '')));
         foreach ($flags as $flag) {
             if (in_array(strtoupper($flag), ['ZMH', 'ZMHONLY'], true)) {
@@ -294,68 +336,38 @@ final class CM_FIDO_Nodelist
         if (strlen($query) < 2) {
             wp_send_json_success(['results' => []]);
         }
-        $table = self::table_name();
-        if (preg_match('/^zone\s+(\d{1,5})$/i', $query, $zone_query) && (int) $zone_query[1] <= 32767) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
-            $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
-                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM %i WHERE zone=%d ORDER BY net,node LIMIT 25",
-                $table, (int) $zone_query[1]
-            ), ARRAY_A);
-        } elseif (preg_match('/^net\s+(\d{1,5}):(\d{1,5})$/i', $query, $net_query) && (int) $net_query[1] <= 32767 && (int) $net_query[2] <= 32767) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
-            $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
-                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM %i WHERE zone=%d AND net=%d ORDER BY node LIMIT 25",
-                $table, (int) $net_query[1],
-                (int) $net_query[2]
-            ), ARRAY_A);
-        } else {
-            $like = '%' . $GLOBALS['wpdb']->esc_like($query) . '%';
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
-            $rows = $GLOBALS['wpdb']->get_results($GLOBALS['wpdb']->prepare(
-                "SELECT address, entry_type, status, system_name, location, sysop, phone, flags FROM %i
-                 WHERE address LIKE %s OR system_name LIKE %s OR location LIKE %s OR sysop LIKE %s
-                 ORDER BY zone,net,node LIMIT 25",
-                $table, $like,
-                $like,
-                $like,
-                $like
-            ), ARRAY_A);
+        $directory = filter_var($_POST['directory_zone'] ?? 0, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0,'max_range'=>65535]]);
+        $zones = self::isolated_zones();
+        if ($directory === false || ($directory !== 0 && !isset($zones[$directory]))) {
+            wp_send_json_error(['message'=>__('Select a configured nodelist.', 'anything-goes-bbs')], 400);
         }
-
+        $rows = self::search_entries($query, $directory);
         $results = [];
         $local_settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
-        $local_aka = (string) ($local_settings['primary_aka'] ?? '');
-        $local_zone = preg_match('/^(\d+):/', $local_aka, $zone_match) ? (int) $zone_match[1] : 0;
+        $local_zone = $directory ?: CM_FIDO_FTN_Networks::zone((string) ($local_settings['primary_aka'] ?? ''));
         $enabled_peers = [];
-        $peer_rows = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
-        if (is_array($peer_rows)) {
-            foreach ($peer_rows as $peer_row) {
-                if (!is_array($peer_row) || empty($peer_row['enabled'])) {
-                    continue;
-                }
-                $peer_address = strtolower(trim((string) ($peer_row['address'] ?? '')));
-                $peer_address = preg_replace('/@fidonet$/', '', $peer_address);
-                if ($peer_address !== '') {
-                    $enabled_peers[$peer_address] = true;
+        foreach ((array) get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []) as $peer_row) {
+            if (is_array($peer_row) && !empty($peer_row['enabled'])) {
+                $peer_aka = CM_FIDO_FTN_Networks::canonical_aka((string) ($peer_row['address'] ?? ''));
+                if ($peer_aka !== null) {
+                    $enabled_peers[$peer_aka] = true;
                 }
             }
         }
-        foreach ((array) $rows as $row) {
+        foreach ($rows as $row) {
+            if ($directory === 0 && isset($zones[(int) $row['zone']])) {
+                continue;
+            }
+            $address = self::directory_address((string) $row['address'], $directory, $zones);
             $endpoint = self::connection_details($row);
-            $routing = class_exists('CM_FIDO_Messages')
-                ? CM_FIDO_Messages::preview_outbound_route((string) $row['address'])
-                : null;
+            $routing = class_exists('CM_FIDO_Messages') ? CM_FIDO_Messages::preview_outbound_route($address) : null;
             $route_candidates = [];
-            foreach (self::routing_candidates((string) $row['address'], $local_zone) as $candidate) {
-                $candidate_address = strtolower((string) $candidate['address']);
-                $route_candidates[] = [
-                    'address' => (string) $candidate['address'],
-                    'type' => (string) $candidate['type'],
-                    'configured' => isset($enabled_peers[$candidate_address]),
-                ];
+            foreach (self::routing_candidates($address, $local_zone) as $candidate) {
+                $candidate_aka = CM_FIDO_FTN_Networks::canonical_aka($candidate['address']);
+                $route_candidates[] = $candidate + ['configured'=>isset($enabled_peers[$candidate_aka])];
             }
             $results[] = [
-                'address' => (string) $row['address'],
+                'address' => $address,
                 'entry_type' => (string) $row['entry_type'],
                 'status' => (string) $row['status'],
                 'system_name' => (string) $row['system_name'],
@@ -363,7 +375,7 @@ final class CM_FIDO_Nodelist
                 'sysop' => (string) $row['sysop'],
                 'phone' => (string) $row['phone'],
                 'flags' => (string) $row['flags'],
-                'zmh_only' => self::zmh_only((array) $row),
+                'zmh_only' => self::zmh_only($row),
                 'binkp' => $endpoint['binkp'],
                 'host' => $endpoint['host'],
                 'port' => $endpoint['port'],
@@ -372,6 +384,35 @@ final class CM_FIDO_Nodelist
             ];
         }
         wp_send_json_success(['results' => $results]);
+    }
+
+    private static function search_entries(string $query, int $directory): array
+    {
+        global $wpdb;
+        $table = self::table_name();
+        if (preg_match('/^zone\s+(\d{1,5})$/i', $query, $zone_query) && (int) $zone_query[1] <= 65535) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
+            return (array) $wpdb->get_results($wpdb->prepare(
+                "SELECT * FROM %i WHERE directory_zone=%d AND zone=%d ORDER BY net,node LIMIT 25",
+                $table, $directory, (int) $zone_query[1]
+            ), ARRAY_A);
+        }
+        if (preg_match('/^net\s+(\d{1,5}):(\d{1,5})$/i', $query, $net_query) && (int) $net_query[1] <= 65535 && (int) $net_query[2] <= 65535) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
+            return (array) $wpdb->get_results($wpdb->prepare(
+                "SELECT * FROM %i WHERE directory_zone=%d AND zone=%d AND net=%d ORDER BY node LIMIT 25",
+                $table, $directory, (int) $net_query[1],
+                (int) $net_query[2]
+            ), ARRAY_A);
+        }
+        $aka = CM_FIDO_FTN_Networks::canonical_aka($query);
+        $like = '%' . $wpdb->esc_like($aka !== null ? CM_FIDO_FTN_Networks::numeric($aka) : $query) . '%';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Search only the selected stored directory.
+        return (array) $wpdb->get_results($wpdb->prepare(
+            'SELECT * FROM %i WHERE directory_zone=%d AND (address LIKE %s OR system_name LIKE %s OR location LIKE %s OR sysop LIKE %s)
+             ORDER BY zone,net,node LIMIT 25',
+            $table, $directory, $like, $like, $like, $like
+        ), ARRAY_A);
     }
 
     /** Default scheduled update configuration. */
@@ -515,6 +556,51 @@ final class CM_FIDO_Nodelist
         self::redirect_to_settings();
     }
 
+    /** Import the administrator's plain-text nodelist for one configured zone. */
+    public static function upload_zone(): void
+    {
+        self::require_admin();
+        check_admin_referer('cm_fido_nodelist_upload');
+        $zone = filter_var($_POST['directory_zone'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>65535]]);
+        $zones = self::isolated_zones();
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate the PHP upload before reading its private temporary path.
+        $file = $_FILES['nodelist_file'] ?? [];
+        if ($zone === false || !isset($zones[$zone])) {
+            $result = new WP_Error('nodelist_zone_invalid', __('Select a configured isolated FTN zone.', 'anything-goes-bbs'));
+        } elseif (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)
+            || !is_uploaded_file($file['tmp_name'])) {
+            $result = new WP_Error('nodelist_upload_invalid', __('Choose a plain-text nodelist file and upload it again.', 'anything-goes-bbs'));
+        } else {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Bounded read of the verified PHP upload. The file is never published.
+            $body = file_get_contents($file['tmp_name'], false, null, 0, self::MAX_DOWNLOAD_BYTES);
+            $result = self::import_zone($zone, is_string($body) ? $body : '');
+        }
+        if (is_wp_error($result)) {
+            self::set_notice('error', [$result->get_error_message()]);
+        } else {
+            self::set_notice('success', [sprintf(
+                /* translators: 1: edition identifier, 2: FTN zone number, 3: entry count. */
+                __('Nodelist %1$s is stored for zone %2$d (%3$d entries).', 'anything-goes-bbs'),
+                $result['edition'], $zone, $result['count']
+            )]);
+        }
+        self::redirect_to_settings();
+    }
+
+    /** @return array|WP_Error */
+    public static function import_zone(int $zone, string $body)
+    {
+        if (!isset(self::isolated_zones()[$zone])) {
+            return new WP_Error('nodelist_zone_invalid', __('Select a configured isolated FTN zone.', 'anything-goes-bbs'));
+        }
+        if ($body === '' || strlen($body) >= self::MAX_DOWNLOAD_BYTES) {
+            return new WP_Error('nodelist_size_error', __('The nodelist was empty or exceeded the 2 MiB safety limit.', 'anything-goes-bbs'));
+        }
+        self::maybe_install();
+        $parsed = self::parse_nodelist($body, $zone);
+        return is_wp_error($parsed) ? $parsed : self::store_directory($parsed, $zone);
+    }
+
     /** Validate, download, parse, and replace the stored directory if changed. */
     private static function update_directory()
     {
@@ -553,8 +639,42 @@ final class CM_FIDO_Nodelist
             return self::record_failure($parsed);
         }
 
+        $result = self::store_directory($parsed, 0);
+        return is_wp_error($result) ? self::record_failure($result) : $result;
+    }
+
+    private static function state_option(int $directory): string
+    {
+        return $directory === 0 ? self::OPTION_NAME : self::OPTION_NAME . '_zone_' . $directory;
+    }
+
+    /** Serialize updates to a directory so its edition describes the last committed rows. */
+    private static function store_directory(array $parsed, int $directory)
+    {
+        global $wpdb;
+        $lock = 'cm_fido_nodelist_' . md5(DB_NAME . ':' . $wpdb->prefix . ':' . $directory);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Exclude concurrent imports for this directory.
+        if ((string) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,0)', $lock)) !== '1') {
+            return new WP_Error('nodelist_import_busy', __('This nodelist is already being updated. Try again after the current import.', 'anything-goes-bbs'));
+        }
+        try {
+            $result = self::write_directory($parsed, $directory);
+        } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the connection-scoped import lock.
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+        if (!is_wp_error($result) && !empty($result['changed']) && class_exists('CM_FIDO_Messages')) {
+            CM_FIDO_Messages::routes_updated($directory);
+        }
+        return $result;
+    }
+
+    private static function write_directory(array $parsed, int $directory)
+    {
         $now = current_time('mysql', true);
-        $state = get_option(self::OPTION_NAME, []);
+        $option = self::state_option($directory);
+        wp_cache_delete($option, 'options');
+        $state = get_option($option, []);
         if (!is_array($state)) {
             $state = [];
         }
@@ -564,7 +684,7 @@ final class CM_FIDO_Nodelist
         if (!empty($state['content_sha256']) && hash_equals((string) $state['content_sha256'], $parsed['sha256'])) {
             $state['edition'] = $parsed['edition'];
             $state['header'] = $parsed['header'];
-            update_option(self::OPTION_NAME, $state, false);
+            update_option($option, $state, false);
             return [
                 'changed' => false,
                 'edition' => $parsed['edition'],
@@ -573,9 +693,9 @@ final class CM_FIDO_Nodelist
             ];
         }
 
-        $stored = self::replace_entries($parsed['entries']);
+        $stored = self::replace_entries($parsed['entries'], $directory);
         if (is_wp_error($stored)) {
-            return self::record_failure($stored);
+            return $stored;
         }
 
         $state = [
@@ -588,10 +708,7 @@ final class CM_FIDO_Nodelist
             'last_updated_at' => $now,
             'last_error' => '',
         ];
-        update_option(self::OPTION_NAME, $state, false);
-        if (class_exists('CM_FIDO_Messages')) {
-            CM_FIDO_Messages::routes_updated();
-        }
+        update_option($option, $state, false);
 
         return [
             'changed' => true,
@@ -615,7 +732,7 @@ final class CM_FIDO_Nodelist
     }
 
     /** Parse a full FTS-5000 list and verify its header CRC before import. */
-    private static function parse_nodelist(string $body)
+    private static function parse_nodelist(string $body, int $directory = 0)
     {
         if (strpos(substr($body, 0, 512), '<html') !== false || stripos(substr($body, 0, 512), '<!doctype') !== false) {
             return new WP_Error('nodelist_not_text', __('The nodelist server returned HTML instead of a nodelist.', 'anything-goes-bbs'));
@@ -670,7 +787,7 @@ final class CM_FIDO_Nodelist
                 ));
             }
             $number = (int) $number_text;
-            if ($number < 1 || $number > 32767) {
+            if ($number < 1 || $number > ($directory === 0 ? 32767 : 65535)) {
                 return new WP_Error('nodelist_node_range', sprintf(
                     /* translators: %d is a one-based line number. */
                     __('Nodelist data line %d has a node number outside the FTS-5000 range.', 'anything-goes-bbs'),
@@ -679,6 +796,13 @@ final class CM_FIDO_Nodelist
             }
 
             if (strcasecmp($keyword, 'Zone') === 0) {
+                if ($directory !== 0 && $number !== $directory) {
+                    return new WP_Error('nodelist_wrong_zone', sprintf(
+                        /* translators: 1: zone in the uploaded list, 2: selected isolated zone. */
+                        __('The nodelist contains zone %1$d. The selected directory accepts only zone %2$d.', 'anything-goes-bbs'),
+                        $number, $directory
+                    ));
+                }
                 $zone = $number;
                 $net = $number;
                 $entries[] = self::make_entry($zone, $net, 0, 'zone', '', $fields);
@@ -765,22 +889,25 @@ final class CM_FIDO_Nodelist
         ];
     }
 
-    /** Replace all rows in a single transaction after a complete parse. */
-    private static function replace_entries(array $entries)
+    /** Replace only this directory in a single transaction after a complete parse. */
+    private static function replace_entries(array $entries, int $directory)
     {
         global $wpdb;
         $table = self::table_name();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
-        $wpdb->query('START TRANSACTION');
+        $table_status = $wpdb->get_row($wpdb->prepare('SHOW TABLE STATUS WHERE Name=%s', $table), ARRAY_A);
+        if (strcasecmp((string) ($table_status['Engine'] ?? ''), 'InnoDB') !== 0 || $wpdb->query('START TRANSACTION') === false) {
+            return new WP_Error('nodelist_transaction_failed', __('Updating a nodelist requires transactional database storage.', 'anything-goes-bbs'));
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
-        if ($wpdb->query($wpdb->prepare('DELETE FROM %i', $table)) === false) {
+        if ($wpdb->query($wpdb->prepare('DELETE FROM %i WHERE directory_zone=%d', $table, $directory)) === false) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
             $wpdb->query('ROLLBACK');
             return new WP_Error('nodelist_table_clear_failed', __('Could not clear the existing nodelist table; no update was applied.', 'anything-goes-bbs'));
         }
         foreach ($entries as $entry) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
-            $inserted = $wpdb->insert($table, $entry, ['%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s']);
+            $inserted = $wpdb->insert($table, $entry + ['directory_zone'=>$directory], ['%d', '%d', '%d', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%d']);
             if ($inserted === false) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
@@ -788,7 +915,10 @@ final class CM_FIDO_Nodelist
             }
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
-        $wpdb->query('COMMIT');
+        if ($wpdb->query('COMMIT') === false) {
+            $wpdb->query('ROLLBACK');
+            return new WP_Error('nodelist_commit_failed', __('The nodelist update could not be committed.', 'anything-goes-bbs'));
+        }
         return true;
     }
 
@@ -816,6 +946,27 @@ final class CM_FIDO_Nodelist
         exit;
     }
 
+    /** Reuse the same network names in directory and peer search controls. */
+    public static function render_directory_selector(bool $include_fidonet = true, int $selected_zone = 0): void
+    {
+        $zones = self::isolated_zones();
+        if ($zones === []) {
+            return;
+        }
+        ?>
+        <label><?php esc_html_e('Nodelist network', 'anything-goes-bbs'); ?>
+            <select class="cm-fido-nodelist-directory" <?php if (!$include_fidonet) echo 'name="directory_zone"'; ?>>
+                <?php if ($include_fidonet) : ?>
+                    <option value="0"><?php esc_html_e('FidoNet', 'anything-goes-bbs'); ?></option>
+                <?php endif; ?>
+                <?php foreach ($zones as $zone => $aka) : ?>
+                    <option value="<?php echo (int) $zone; ?>" <?php selected($selected_zone, $zone); ?>><?php echo esc_html($aka); ?></option>
+                <?php endforeach; ?>
+            </select>
+        </label>
+        <?php
+    }
+
     /** Render nodelist controls, update status, and a small directory search. */
     public static function render_admin_panel(): void
     {
@@ -840,7 +991,7 @@ final class CM_FIDO_Nodelist
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         $table_exists = $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
-        $entry_count = $table_exists ? (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i', $table)) : 0;
+        $entry_count = $table_exists ? (int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE directory_zone=0', $table)) : 0;
         $config = self::config();
         ?>
         <p><?php echo esc_html__('The full distribution nodelist is downloaded, CRC-checked, parsed, and stored in its own indexed database table. It is separate from remote-node credentials and passwords.', 'anything-goes-bbs'); ?></p>
@@ -882,8 +1033,42 @@ final class CM_FIDO_Nodelist
             <?php submit_button(__('Save nodelist schedule', 'anything-goes-bbs'), 'secondary'); ?>
         </form>
 
+        <?php $zones = self::isolated_zones(); ?>
+        <?php if ($zones !== []) : ?>
+            <h3><?php esc_html_e('Isolated-zone nodelists', 'anything-goes-bbs'); ?></h3>
+            <table class="widefat striped" style="max-width: 900px">
+                <thead><tr>
+                    <th scope="col"><?php esc_html_e('Local AKA', 'anything-goes-bbs'); ?></th>
+                    <th scope="col"><?php esc_html_e('Stored edition', 'anything-goes-bbs'); ?></th>
+                    <th scope="col"><?php esc_html_e('Entries', 'anything-goes-bbs'); ?></th>
+                    <th scope="col"><?php esc_html_e('Last successful update', 'anything-goes-bbs'); ?></th>
+                </tr></thead>
+                <tbody>
+                    <?php foreach ($zones as $zone => $aka) :
+                        $edition = (array) get_option(self::state_option($zone), []);
+                        ?>
+                        <tr>
+                            <th scope="row"><?php echo esc_html($aka); ?></th>
+                            <td><?php echo esc_html((string) ($edition['edition'] ?? __('Not uploaded', 'anything-goes-bbs'))); ?></td>
+                            <td><?php echo esc_html(number_format_i18n((int) ($edition['entry_count'] ?? 0))); ?></td>
+                            <td><?php echo esc_html(self::format_local_time((string) ($edition['last_updated_at'] ?? ''))); ?></td>
+                        </tr>
+                    <?php endforeach; ?>
+                </tbody>
+            </table>
+            <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post" enctype="multipart/form-data" style="margin-top: 12px">
+                <input type="hidden" name="action" value="cm_fido_nodelist_upload" />
+                <?php wp_nonce_field('cm_fido_nodelist_upload'); ?>
+                <?php self::render_directory_selector(false); ?>
+                <label><?php esc_html_e('Plain-text nodelist', 'anything-goes-bbs'); ?> <input type="file" name="nodelist_file" required /></label>
+                <?php submit_button(__('Upload zone nodelist', 'anything-goes-bbs'), 'secondary', 'submit', false); ?>
+                <p class="description"><?php esc_html_e('Upload a full, uncompressed nodelist for the selected zone. A valid upload replaces that zone’s previous edition.', 'anything-goes-bbs'); ?></p>
+            </form>
+        <?php endif; ?>
+
         <h3><?php echo esc_html__('Search stored nodes', 'anything-goes-bbs'); ?></h3>
         <div class="cm-fido-directory-search">
+            <?php self::render_directory_selector(); ?>
             <label class="screen-reader-text" for="cm-fido-nodelist-search"><?php echo esc_html__('Search address, system, location, sysop, zone, or net', 'anything-goes-bbs'); ?></label>
             <input id="cm-fido-nodelist-search" type="search" class="regular-text cm-fido-directory-search-input" autocomplete="off" placeholder="<?php echo esc_attr__('Address, system, location, Zone 1, or Net 1:105', 'anything-goes-bbs'); ?>" />
             <button type="button" class="button button-secondary cm-fido-directory-search-submit"><?php echo esc_html__('Search nodelist', 'anything-goes-bbs'); ?></button>

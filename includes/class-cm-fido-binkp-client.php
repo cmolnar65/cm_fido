@@ -8,6 +8,7 @@
 defined('ABSPATH') || exit;
 
 require_once __DIR__ . '/class-cm-fido-packed-message.php';
+require_once __DIR__ . '/class-cm-fido-ftn-networks.php';
 
 final class CM_FIDO_BinkP_Client
 {
@@ -171,7 +172,8 @@ final class CM_FIDO_BinkP_Client
         }
         $zones = [1 => 540, 2 => 150, 3 => 1080, 4 => 480, 5 => 60, 6 => 1200];
         $zone = (int) explode(':', $address, 2)[0];
-        if (substr($address, -8) !== '@fidonet' || !isset($zones[$zone])) {
+        $isolated = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        if (substr($address, -8) !== '@fidonet' || !isset($zones[$zone]) || isset($isolated[$zone])) {
             return null;
         }
         $now = time();
@@ -480,7 +482,7 @@ final class CM_FIDO_BinkP_Client
         $port = $port === false ? 24554 : (int) $port;
         if ($host === '' && $address !== null && class_exists('CM_FIDO_Nodelist')) {
             $entry = CM_FIDO_Nodelist::find_by_address($address);
-            if ($entry !== null) {
+            if ($entry !== null && (empty($entry['directory_zone']) || (string) $entry['status'] === '')) {
                 $details = CM_FIDO_Nodelist::connection_details($entry);
                 if (!empty($details['binkp'])) {
                     $host = (string) $details['host'];

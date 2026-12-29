@@ -991,12 +991,15 @@ final class CM_FIDO_Messages
         $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         if (CM_FIDO_FTN_Networks::scope($recipient, $zones) !== 0) {
             $peer = self::find_enabled_node($recipient);
-            if ($peer === null || trim((string) ($peer['endpoint_host'] ?? '')) === '') {
+            if ($peer === null) {
                 return null;
             }
             try {
-                CM_FIDO_BinkP_Client::resolve_endpoint($peer, $recipient);
+                $endpoint = CM_FIDO_BinkP_Client::resolve_endpoint($peer, $recipient);
             } catch (Throwable $error) {
+                return null;
+            }
+            if ($endpoint['host'] === '') {
                 return null;
             }
             return self::direct_route($recipient, $peer);
@@ -1141,12 +1144,12 @@ final class CM_FIDO_Messages
 
         // Use the local-zone Hub segment, then the net Host, only when the
         // nodelist identifies one of those targets and it is a configured peer.
-        $local_aka = self::canonical_aka((string) ($settings['primary_aka'] ?? ''));
-        if ($scope === 0 && $local_aka !== null && class_exists('CM_FIDO_Nodelist')) {
+        $local_aka = $zones[$scope] ?? self::canonical_aka((string) ($settings['primary_aka'] ?? ''));
+        if ($local_aka !== null && class_exists('CM_FIDO_Nodelist')) {
             [$local_zone] = self::address_parts((string) preg_replace('/@[^@]+$/', '', $local_aka));
             foreach (CM_FIDO_Nodelist::routing_candidates($recipient, $local_zone) as $candidate) {
                 $next_hop = self::canonical_aka((string) ($candidate['address'] ?? ''));
-                if ($next_hop === null || !isset($peers[$next_hop]) || CM_FIDO_FTN_Networks::scope($next_hop, $zones) !== 0) {
+                if ($next_hop === null || !isset($peers[$next_hop]) || CM_FIDO_FTN_Networks::scope($next_hop, $zones) !== $scope) {
                     continue;
                 }
                 return [
@@ -1229,12 +1232,13 @@ final class CM_FIDO_Messages
     }
 
     /** Re-resolve messages held for a route and queue those that now have one. */
-    public static function routes_updated(): void
+    public static function routes_updated(?int $directory = null): void
     {
         global $wpdb;
         $table = self::outbox_table_name();
         $queued = 0;
         $last_id = 0;
+        $zones = $directory !== null ? CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, [])) : [];
         do {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $waiting = $wpdb->get_results($wpdb->prepare(
@@ -1246,6 +1250,9 @@ final class CM_FIDO_Messages
                 $recipient = self::canonical_aka((string) $row->recipient_address);
                 if ($recipient === null) {
                     $recipient = self::canonical_aka((string) ($row->next_hop_address ?: $row->remote_address));
+                }
+                if ($directory !== null && CM_FIDO_FTN_Networks::scope($recipient ?? '', $zones) !== $directory) {
+                    continue;
                 }
                 $delivery_mode = (string) ($row->delivery_mode ?? 'normal') === 'crash_direct' ? 'crash_direct' : 'normal';
                 $is_areafix = in_array((string) ($row->route_id ?? ''), ['areafix-direct', 'filefix-direct'], true);

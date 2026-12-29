@@ -7,6 +7,11 @@
     }
 
     const timers = new WeakMap();
+    const pending = new WeakMap();
+
+    function directory(root) {
+        return root.querySelector('.cm-fido-nodelist-directory')?.value || '0';
+    }
 
     function setMessage(container, message) {
         container.replaceChildren();
@@ -108,6 +113,8 @@
 
     async function search(row, query) {
         const container = row.querySelector('.cm-fido-node-lookup-results');
+        const request = Symbol();
+        pending.set(container, request);
         if (query.length < 2) {
             setMessage(container, query.length ? settings.minimum : '');
             return;
@@ -117,6 +124,7 @@
             action: 'cm_fido_nodelist_lookup',
             nonce: settings.nonce,
             query,
+            directory_zone: directory(row),
         });
 
         try {
@@ -127,13 +135,14 @@
                 body,
             });
             const payload = await response.json();
+            if (pending.get(container) !== request) return;
             if (!response.ok || !payload.success || !payload.data) {
                 setMessage(container, settings.error);
                 return;
             }
             renderResults(row, payload.data.results || []);
         } catch (error) {
-            setMessage(container, settings.error);
+            if (pending.get(container) === request) setMessage(container, settings.error);
         }
     }
 
@@ -204,6 +213,9 @@
 
     async function searchDirectory(input, button, container) {
         const query = input.value.trim();
+        const root = input.closest('.cm-fido-directory-search');
+        const request = Symbol();
+        pending.set(container, request);
         if (query.length < 2) {
             setMessage(container, settings.minimum);
             return;
@@ -214,6 +226,7 @@
             action: 'cm_fido_nodelist_lookup',
             nonce: settings.nonce,
             query,
+            directory_zone: directory(root),
         });
         try {
             const response = await fetch(settings.ajaxUrl, {
@@ -223,15 +236,16 @@
                 body,
             });
             const payload = await response.json();
+            if (pending.get(container) !== request) return;
             if (!response.ok || !payload.success || !payload.data) {
                 setMessage(container, settings.searchFailed);
                 return;
             }
             renderDirectoryResults(container, payload.data.results || []);
         } catch (error) {
-            setMessage(container, settings.searchFailed);
+            if (pending.get(container) === request) setMessage(container, settings.searchFailed);
         } finally {
-            button.disabled = false;
+            if (pending.get(container) === request) button.disabled = false;
         }
     }
 
@@ -249,6 +263,10 @@
             }
         });
         const button = row.querySelector('.cm-fido-node-lookup-submit');
+        row.querySelector('.cm-fido-nodelist-directory')?.addEventListener('change', () => {
+            window.clearTimeout(timers.get(input));
+            search(row, input.value.trim());
+        });
         if (button) {
             button.addEventListener('click', () => {
                 window.clearTimeout(timers.get(input));
@@ -263,6 +281,12 @@
         const button = directorySearch.querySelector('.cm-fido-directory-search-submit');
         const results = directorySearch.querySelector('.cm-fido-directory-search-results');
         if (input && button && results) {
+            directorySearch.querySelector('.cm-fido-nodelist-directory')?.addEventListener('change', () => {
+                pending.delete(results);
+                button.disabled = false;
+                setMessage(results, '');
+                if (input.value.trim().length >= 2) searchDirectory(input, button, results);
+            });
             button.addEventListener('click', () => searchDirectory(input, button, results));
             input.addEventListener('keydown', (event) => {
                 if (event.key === 'Enter') {
