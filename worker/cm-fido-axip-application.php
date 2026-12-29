@@ -105,5 +105,6 @@ try {
         }
     }
 } finally {
+    if ($sender !== null) $sender->closeApplication($peer);
     $terminal?->end();
 }

@@ -57,7 +57,7 @@ final class CM_FIDO_FBB_Parent_Dispatch
             || ($event['session'] ?? null) !== $this->session || !is_int($event['seq'] ?? null)
             || $this->sequenceExhausted || $event['seq'] !== $this->nextSequence
             || (!in_array($type, ['send_application', 'frame_durable'], true)
-                && ($this->control === null || !in_array($type, ['frame_done', 'pickup', 'receiver_log'], true)))
+                && ($this->control === null || !in_array($type, ['frame_done', 'pickup', 'receiver_log', 'receiver_ready'], true)))
             || !is_string($payload) || $payload === '' || strlen($payload) > 65536
             || ($type === 'frame_durable' && strlen($payload) > 8192)
             || count($this->events) >= self::MAX_EVENTS || $this->eventBytes + strlen($payload) > self::MAX_BYTES) {

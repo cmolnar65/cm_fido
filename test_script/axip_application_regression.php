@@ -152,6 +152,31 @@ try {
         $sender->onLinkDisconnected($fast,'operator_stopped');
     }
 
+    // BPQ can emit this status and DISC in the same receive batch.
+    $row = (array) $states[$fast]['message'];
+    unset($row['id']);
+    $row['bid_key'] = strtoupper(bin2hex(random_bytes(5)));
+    app_check($wpdb->insert($table, $row) === 1, 'disposable pre-payload refusal row');
+    $ids[] = $row['id'] = (int) $wpdb->insert_id;
+    $state = $states[$fast];
+    $state['message'] = (object) $row;
+    $property->setValue($sender, [$fast=>$state]);
+    $writes[$fast] = [];
+    $sender->handleInformation($fast, "[TEST-1-B2FHIM$]\r>\r");
+    app_wait($tick, static function () use (&$writes, $fast) { return isset($writes[$fast][1]); });
+    $ownedInput = [];
+    $sameLog = static function ($event) use (&$appEvents) { $appEvents[] = $event; };
+    $unusedReceiver = new CM_FIDO_AX25_FBB_Receiver('K0BBS-7', sys_get_temp_dir(), static fn() => true, $sameLog, maintenanceOnly:true);
+    app_check(cm_fido_axip_dispatch_node_fbb($sender, $unusedReceiver, $fast, "Already Connected\r", 'busy', false, $ownedInput, $sameLog),
+        'BPQ mailbox busy status is consumed separately from mail');
+    $sender->onLinkDisconnected($fast, 'link_disconnected');
+    app_wait(static fn() => CM_FIDO_AXIP_Application::reap(), static fn() =>
+        $wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE id=%d', $table, $row['id'])) === 'ready_route');
+    $refused = array_column(array_filter(CM_FIDO_FBB_Recovery_DB::listPeer($fast), static fn(array $entry): bool =>
+        $entry['record_type'] === 'outbound' && $entry['frame_id'] === $row['bid_key']), 'resolution');
+    app_check($refused === ['offer_interrupted'] && count($writes[$fast]) === 2 && !$sender->applicationActive($fast),
+        'a mailbox close releases only the proven pre-payload offer and records the outcome');
+
     // Kill a live sender after payload admission but before the remote FF.
     $row = (array)$states[$slow]['message'];
     unset($row['id']);

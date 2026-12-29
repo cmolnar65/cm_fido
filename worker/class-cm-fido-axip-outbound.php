@@ -94,6 +94,14 @@ final class CM_FIDO_AXIP_Outbound
 
     private function token(): string { return 'axip_' . substr($this->id,0,32); }
 
+    /** The owning process can close an offer that never entered the payload state. */
+    public function releaseUnsentOffer(): bool
+    {
+        // The reservation starts at version 1. Payload and remote receipt
+        // transitions increment it before issuing any corresponding output.
+        return $this->version === 1 && $this->finish('ready_route', 'offer_interrupted');
+    }
+
     private function change(string $from, string $to, string $detail): bool
     {
         global $wpdb;

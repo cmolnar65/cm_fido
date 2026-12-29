@@ -914,6 +914,36 @@ function cm_fido_axip_dispatch_fbb(CM_FIDO_AX25_FBB_Forwarder $forwarder,
     }
 }
 
+/** Route PID F0 node-link input without crossing a mailbox or NET/ROM conversation. */
+function cm_fido_axip_dispatch_node_fbb(CM_FIDO_AX25_FBB_Forwarder $forwarder,
+    CM_FIDO_AX25_FBB_Receiver|CM_FIDO_AXIP_FBB_Service $receiver, string $peer, string $text,
+    string $id, bool $mailboxOwned, array &$handled, callable $log): bool
+{
+    $netrom = $forwarder->usesNetrom($peer);
+    if ($mailboxOwned || $netrom) {
+        // Only retire a complete SID with an optional bare prompt. A shared
+        // frame can also carry proposals, or bytes from a partial exchange.
+        $signon = preg_match('/\A\[[A-Z0-9][A-Z0-9._+-]{0,89}-[A-Z0-9]{1,24}\$?\](?:\r\n?|\n)(?:[ \t]*>(?:\r\n?|\n)?)?\z/i', $text) === 1;
+        $log(['event'=>$signon ? 'packet_fbb_overlapping_signon_ignored' : 'packet_fbb_overlapping_input_retained',
+            'peer'=>$peer, 'queue_id'=>$id, 'owner'=>$netrom ? 'netrom' : 'mailbox']);
+        return $signon;
+    }
+    if ($forwarder->handleBusyMailbox($peer, $text)) return true;
+    cm_fido_axip_dispatch_fbb($forwarder, $receiver, $peer, $text, $id, false, $handled);
+    return false;
+}
+
+/** Decline a competing application SABM on that address pair only. */
+function cm_fido_axip_decline_mailbox_connect(array $frame, callable $send): bool
+{
+    $source = cm_fido_axip_encode_address($frame['destination'], true, true);
+    $destination = cm_fido_axip_encode_address($frame['source'], false);
+    if ($source === null || $destination === null || $frame['address_count'] !== 2
+        || strlen($frame['frame']) !== 15 || ($frame['control'] & 0xEF) !== 0x2F) return false;
+    $dm = $destination . $source . chr(0x0F | ($frame['control'] & 0x10));
+    return $send($frame['source'], $dm . pack('v', (~cm_fido_axip_crc($dm)) & 0xFFFF));
+}
+
 function cm_fido_axip_run(array $options): int
 {
     $wp_root = cm_fido_axip_load_wordpress($options['wp_path'], (string) $options['server_name']);
@@ -1250,6 +1280,8 @@ function cm_fido_axip_run(array $options): int
                 $fbb_forwarder->completeReverse($peer);
             }, static function (string $peer, string $diagnostic) use (&$fbb_forwarder): void {
                 $fbb_forwarder->failReverse($peer, $diagnostic);
+            }, static function (string $peer) use (&$fbb_forwarder): void {
+                $fbb_forwarder->reverseReceiverReady($peer);
             });
         register_shutdown_function([$fbb_service, 'shutdown']);
     }
@@ -1344,9 +1376,7 @@ function cm_fido_axip_run(array $options): int
         $bbs_call,
         $send_fbb_text,
         $log_link_event,
-        static function (string $peer_call) use ($fbb_receiver): void {
-            $fbb_receiver->beginFbbConversation($peer_call);
-        },
+        $fbb_service === null ? [$fbb_receiver, 'beginFbbConversation'] : null,
         $fbb_service === null ? [$fbb_receiver, 'onLinkConnected'] : [$fbb_service, 'stop'],
         (string) $config['nodecall'],
         $queued_retry_backoff, journal: true, environment:$environment,
@@ -1362,7 +1392,8 @@ function cm_fido_axip_run(array $options): int
                 $spool_usage['bytes']-=$size;
                 $log_link_event(['event'=>'axip_abandoned_banner_archived','peer'=>$peer,'queue_id'=>$id]);
             }
-        }
+        },
+        startReverseReceiver: $fbb_service === null ? null : Closure::fromCallable([$fbb_service, 'prepareReverse'])
     );
     $pressure = new CM_FIDO_AXIP_Pressure(fn()=>$link_engine->pendingBytes(),fn()=>$fbb_forwarder->pendingBytes());
     $link_engine->setPressure($pressure);
@@ -1727,7 +1758,14 @@ function cm_fido_axip_run(array $options): int
                             if (isset($fbb_forwarder->activePeers()[$callsign])
                                 || $fbb_receiver->hasActiveConversation($callsign) || isset($netrom_inbound->peers()[$callsign])
                                 || $existing_source !== $source_call) {
-                                cm_fido_axip_fail('Forwarding partner already has an active conversation.');
+                                $send_dm = $reply ?? static function (string $peer, string $data) use ($listener, $remote): bool {
+                                    return @stream_socket_sendto($listener['socket'], $data, 0, $remote) === strlen($data);
+                                };
+                                $log_link_event(['event'=>'packet_fbb_overlapping_mailbox_declined','peer'=>$callsign,
+                                    'source_callsign'=>$source_call,'destination'=>$frame['destination'],
+                                    'dm_sent'=>cm_fido_axip_decline_mailbox_connect($frame, $send_dm)]);
+                                if ($options['once']) break 2;
+                                continue;
                             }
                             $map = $peers[$callsign];
                             $open_forwarding = static function () use ($callsign, $source_call, $frame, $route, $spool, &$spool_usage, $map, $remote_address, $remote_port, $listener, $options, $log_link_event, $fbb_service, $pressure, $environment): CM_FIDO_AXIP_Inbound_FBB {
@@ -1951,14 +1989,17 @@ function cm_fido_axip_run(array $options): int
                     }
                 }
                 $fbb_handled_ids = [];
-                $on_information = static function (string $peer_call, string $information) use ($fbb_receiver, $fbb_forwarder, $terminal_bridge, $queue_id, &$fbb_handled_ids): void {
+                $node_control_handled = false;
+                $bbs_login = $application_logins[$packet_config['bbs_appl_call'] ?? ''] ?? null;
+                $on_information = static function (string $peer_call, string $information) use ($fbb_receiver, $fbb_service, $fbb_forwarder,
+                    $terminal_bridge, $queue_id, $bbs_login, $netrom_inbound, $log_link_event, &$fbb_handled_ids, &$node_control_handled): void {
                     if ($terminal_bridge !== null && $terminal_bridge->information($peer_call, $information)) {
                         return;
                     }
-                    if ($fbb_forwarder->usesNetrom($peer_call)) {
-                        return;
-                    }
-                    cm_fido_axip_dispatch_fbb($fbb_forwarder, $fbb_receiver, $peer_call, $information, $queue_id, false, $fbb_handled_ids);
+                    $mailbox_owned = ($fbb_service?->ownsMailbox($peer_call) ?? false)
+                        || isset($bbs_login?->forwardingPeers()[$peer_call]) || isset($netrom_inbound->peers()[$peer_call]);
+                    $node_control_handled = cm_fido_axip_dispatch_node_fbb($fbb_forwarder, $fbb_receiver, $peer_call, $information,
+                        $queue_id, $mailbox_owned, $fbb_handled_ids, $log_link_event);
                 };
                 $was_connected = $link_engine->isConnected($callsign);
                 $is_inbound_sabm = (((int) ($frame['control'] ?? -1) & 0xEF) === 0x2F);
@@ -2102,7 +2143,8 @@ function cm_fido_axip_run(array $options): int
                         'payload_bytes' => max(0, strlen((string) ($frame['frame'] ?? '')) - (7 * (int) ($frame['address_count'] ?? 2)) - 2),
                     ], $log_path, $options['syslog']);
                 }
-                if ($queue_id !== '' && ($netrom_control_handled || $nodes_poll || $aprs_handled || cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall']))) {
+                if ($queue_id !== '' && ($node_control_handled || $netrom_control_handled || $nodes_poll || $aprs_handled
+                    || cm_fido_axip_frame_is_handled($frame, $nodes_handled, (string) $config['nodecall']))) {
                     if (!cm_fido_axip_finish_spool($spool, $spool_usage, $queue_id, (bool) $options['debug_spool'])) {
                         $log_link_event(['event'=>'spool_processed_record_cleanup_failed','queue_id'=>$queue_id]);
                     }

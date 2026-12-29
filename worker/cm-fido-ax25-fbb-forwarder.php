@@ -46,7 +46,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
     private const QUEUED_RETRY_MAX = 300;
 
     public function __construct(string $bbsCall, callable $sendText, callable $log, ?callable $prepareIncoming = null, ?callable $abandonIncoming = null, private string $localAx25Call = '', private bool $queuedRetryBackoff = false, private int $transportPort = 1, private string $transport = 'ax25', private bool $journal = false,
-        private ?array $environment = null, private ?Closure $retireFrame = null, private ?Closure $archiveBanner = null)
+        private ?array $environment = null, private ?Closure $retireFrame = null, private ?Closure $archiveBanner = null,
+        private ?Closure $startReverseReceiver = null)
     {
         $this->bbsCall = strtoupper(trim($bbsCall));
         $this->sendText = $sendText;
@@ -125,7 +126,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
     public function reverseMode(string $peer): ?string
     {
         $session = $this->sessions[$peer] ?? [];
-        return ($session['phase'] ?? '') === 'reverse_receive' ? $session['mode'] : null;
+        return in_array($session['phase'] ?? '', ['waiting_reverse_receiver', 'reverse_receive'], true) ? $session['mode'] : null;
     }
 
     /** Inline compatibility path also hands off only the bytes after the reply. */
@@ -500,7 +501,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $sessionTimeout = max(30, (int) ($session['partner']['incoming_timeout'] ?? 120));
             $field = match ($session['phase']) {
                 'waiting_idmsg','waiting_prompt','script_prompt','mbl_ready' => 'prompt_timeout',
-                'reverse_receive','waiting_reverse_sid_ack' => 'reverse_timeout',
+                'reverse_receive','waiting_reverse_sid_ack','waiting_reverse_receiver' => 'reverse_timeout',
                 default => '',
             };
             if ($field && !empty($session['partner'][$field])) {
@@ -708,11 +709,25 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return ($this->sessions[$peer]['phase'] ?? '') === 'waiting_prompt';
     }
 
+    /** BPQ can refuse a second mailbox on a link that already has an application. */
+    public function handleBusyMailbox(string $peer, string $bytes): bool
+    {
+        $phase = $this->sessions[$peer]['phase'] ?? '';
+        if (!in_array($phase, ['waiting_idmsg','waiting_prompt','script_prompt','script_delay','application','proposal_sent'], true)
+            || preg_match('/\AAlready Connected[.!]?(?:\r\n?|\n)\z/i', $bytes) !== 1) return false;
+        $this->fail($peer, 'remote_mailbox_busy');
+        return true;
+    }
+
     public function handleInformation(string $peer, string $bytes, string $queueId = '', ?array &$handledIds = null,
         bool $receiverOwnsQuit = false): bool
     {
         if (!isset($this->sessions[$peer])) {
             return false;
+        }
+        if ($this->sessions[$peer]['phase'] === 'waiting_reverse_receiver') {
+            $this->sessions[$peer]['reverse_peer_started'] = true;
+            return false; // The supervised child holds early input until ready.
         }
         if ($this->applicationActive($peer)) {
             $this->sessions[$peer]['started_at'] = microtime(true);
@@ -778,9 +793,11 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return true;
         }
         while ($state['buffer'] !== '') {
+            if (!isset($this->sessions[$peer])) return true;
             // A response and the first incoming proposal can share an I frame.
             if ($this->insideApplication && $state['phase'] === 'turn') break;
-            if ($state['phase']==='reverse_receive' && ($queueId!=='' || $this->transport==='kiss')) {
+            if (in_array($state['phase'], ['waiting_reverse_receiver','reverse_receive'], true)
+                && ($queueId!=='' || $this->transport==='kiss')) {
                 $state['handoff']=$state['buffer'];
                 $state['buffer']='';
                 return false;
@@ -1264,6 +1281,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
                         unset($state['application']);
                         if ($result['phase']==='turn') {
                             $this->finishSending($peer,$state,(bool)$incoming);
+                            if (!isset($this->sessions[$peer])) continue;
                             foreach ($incoming as [$request,$id]) {
                                 $bytes = base64_decode($request['data'],true);
                                 if (!$this->reverseMode($peer) || $id==='' || $bytes===false || $bytes==='') {
@@ -1301,6 +1319,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return isset($this->sessions[$peer]['application']);
     }
 
+    public function closeApplication(string $peer): void
+    {
+        $attempt = $this->sessions[$peer]['message']->attempt ?? null;
+        if ($this->transportPort === 1 && $this->transport === 'ax25' && $attempt instanceof CM_FIDO_AXIP_Outbound) {
+            $attempt->releaseUnsentOffer();
+        }
+    }
+
     public function runtimeSnapshot(): array { return $this->lastAttempt; }
 
     private function finishSending(string $peer, array &$state, bool $alreadySending = false): void
@@ -1314,16 +1340,27 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         $mbl = ($state['mode'] ?? '') === 'MBL';
         if (!empty($state['reverse_due'])) {
-            if (is_callable($this->prepareIncoming)) {
-                ($this->prepareIncoming)($peer);
-            }
-            $state['phase'] = 'reverse_receive';
-            if (!$alreadySending && empty($state['buffer']) && !(($this->sendText)($peer, $mbl ? "F>\r" : "FF\r"))) {
-                $this->fail($peer, 'reverse_request_send_failed');
+            $state['phase'] = 'waiting_reverse_receiver';
+            $state['started_at'] = microtime(true);
+            $state['reverse_peer_started'] = $alreadySending || !empty($state['buffer']);
+            if ($this->startReverseReceiver !== null) {
+                try {
+                    ($this->startReverseReceiver)($peer, $this->usesNetrom($peer));
+                    $state['reverse_receiver_owned'] = true;
+                } catch (Throwable $error) {
+                    $this->failReverse($peer, 'receiver_start_failed');
+                }
                 return;
             }
-            $state['reverse_buffer'] = '';
-            ($this->log)(['event' => 'packet_fbb_reverse_requested', 'peer' => $peer]);
+            if (is_callable($this->prepareIncoming)) {
+                try {
+                    ($this->prepareIncoming)($peer);
+                } catch (Throwable $error) {
+                    $this->failReverse($peer, 'receiver_start_failed');
+                    return;
+                }
+            }
+            $this->reverseReceiverReady($peer);
             return;
         }
         $quit = !$mbl ? "FQ\r" : (!empty($state['mbl_pickup']) ? "*** DONE\r" : "B\r");
@@ -1333,6 +1370,23 @@ final class CM_FIDO_AX25_FBB_Forwarder
         }
         unset($this->connectionRetry[$peer]);
         $state['phase'] = 'finished';
+    }
+
+    /** Only the current supervised reverse owner can open the receive turn. */
+    public function reverseReceiverReady(string $peer): void
+    {
+        if (($this->sessions[$peer]['phase'] ?? '') !== 'waiting_reverse_receiver') return;
+        $state = &$this->sessions[$peer];
+        $state['phase'] = 'reverse_receive';
+        $state['started_at'] = microtime(true);
+        $requestSent = empty($state['reverse_peer_started']);
+        if ($requestSent && !(($this->sendText)($peer, $state['mode'] === 'MBL' ? "F>\r" : "FF\r"))) {
+            $this->fail($peer, 'reverse_request_send_failed');
+            return;
+        }
+        unset($state['reverse_peer_started']);
+        $state['reverse_buffer'] = '';
+        ($this->log)(['event' => 'packet_fbb_reverse_requested', 'peer' => $peer, 'request_sent' => $requestSent]);
     }
 
     private function sendProposal(string $peer, array &$state): void
@@ -2240,7 +2294,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
         }
         unset($this->sessions[$peer]);
-        if (($state['phase'] ?? '') === 'reverse_receive' && is_callable($this->abandonIncoming)) {
+        if ((($state['phase'] ?? '') === 'reverse_receive' || !empty($state['reverse_receiver_owned']))
+            && is_callable($this->abandonIncoming)) {
             ($this->abandonIncoming)($peer);
         }
         ($this->log)(['event' => 'packet_fbb_outbound_session_failed', 'peer' => $peer, 'reason' => $reason,

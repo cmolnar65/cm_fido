@@ -253,7 +253,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         return ($this->sessions[self::normalizeCall($peerCall)]['phase'] ?? '') === 'complete';
     }
 
-    public function beginFbbConversation(string $peerCall): void
+    public function beginFbbConversation(string $peerCall, bool $persist = true): void
     {
         $peerCall = self::normalizeCall($peerCall);
         if ($peerCall === '') {
@@ -266,7 +266,12 @@ final class CM_FIDO_AX25_FBB_Receiver
         $state['greeted'] = true;
         $state['phase'] = 'fbb';
         $state['updated_at'] = gmdate('c');
-        $this->saveSession($peerCall, $state);
+        if ($persist) {
+            $this->saveSession($peerCall, $state);
+        } else {
+            // A reverse owner waiting for its first frame has no durable input yet.
+            $this->sessions[$peerCall] = $state;
+        }
     }
 
     private function consumeMbl(array &$state, string $bytes, string $peerCall, bool $inbound): void

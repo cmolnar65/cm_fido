@@ -84,9 +84,11 @@ $service = new CM_FIDO_AXIP_FBB_Service($wpRoot, 'localhost', $spool, $node,
         return $send($peer, $bytes);
     }, $finish, $log,
     static function ($peer) use (&$forwarder) { $forwarder->completeReverse($peer); },
-    static function ($peer, $diagnostic) use (&$forwarder) { $forwarder->failReverse($peer, $diagnostic); });
+    static function ($peer, $diagnostic) use (&$forwarder) { $forwarder->failReverse($peer, $diagnostic); },
+    static function ($peer) use (&$forwarder) { $forwarder->reverseReceiverReady($peer); });
 $forwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $send, $log,
-    [$service, 'beginFbbConversation'], [$service, 'stop']);
+    [$service, 'beginFbbConversation'], [$service, 'stop'],
+    startReverseReceiver: Closure::fromCallable([$service, 'prepareReverse']));
 $handled = [];
 $outboxIds = [];
 $receivingBid = '';
@@ -115,7 +117,10 @@ try {
     $promptId = $stage($reverse, $prompt);
     cm_fido_axip_dispatch_fbb($forwarder, $service, $reverse, $prompt, $promptId, false, $handled);
     live_check($handled === [$promptId] && $finish($promptId) && $forwarder->reverseMode($reverse) === 'FA'
-        && end($sent[$reverse]) === "FF\r", 'outbound prompt and reverse request remain parent-owned');
+        && !in_array("FF\r", $sent[$reverse], true), 'outbound prompt does not request the reverse turn before readiness');
+    live_wait($service, static fn() => $forwarder->activePeers()[$reverse]['phase'] === 'reverse_receive', 'direct receiver readiness');
+    live_check(end($sent[$reverse]) === "FF\r" && live_record($reverse, 'checkpoint') === [],
+        'a ready direct receiver allows FF without making an empty recovery checkpoint');
     $turn = $stage($reverse, "FF\r");
     cm_fido_axip_dispatch_fbb($forwarder, $service, $reverse, "FF\r", $turn, false, $handled);
     live_wait($service, static fn() => !$service->hasActiveConversation($reverse), 'reverse completion');
@@ -156,8 +161,8 @@ try {
         foreach ($handled as $completed) $finish($completed);
         return $id;
     };
-    $negotiateReverseNetrom = static function (string $sid) use (
-        $jnos, $node, $jnosHeader, $jnosInput, $forwarder, $links, &$sent
+    $negotiateReverseNetrom = static function (string $sid, bool $expectReady = true) use (
+        $jnos, $node, $jnosHeader, $jnosInput, $forwarder, $links, $service, &$sent
     ): void {
         $previous = count($sent[$jnos] ?? []);
         $jnosInput("\0\0\x05" . $sid . "\rde TEST>\r");
@@ -166,10 +171,15 @@ try {
         $forwarder->tickNetrom($links, $node);
         $forwarder->receiveNetrom($jnos, $jnosHeader . "\0\x01\x06");
         $forwarder->tickNetrom($links, $node);
-        live_check($forwarder->reverseMode($jnos) === 'FA' && end($sent[$jnos]) === "FF\r",
-            'NET/ROM SID acknowledgment opens the FA reverse turn');
+        live_check($forwarder->reverseMode($jnos) === 'FA' && count($sent[$jnos]) === $previous + 1,
+            'NET/ROM SID acknowledgment prepares the receiver without sending FF');
+        if ($expectReady) {
+            live_wait($service, static fn() => ($forwarder->activePeers()[$jnos]['phase'] ?? '') === 'reverse_receive', 'JNOS receiver readiness');
+            live_check(end($sent[$jnos]) === "FF\r", 'ready JNOS receiver opens the FA reverse turn');
+            $forwarder->tickNetrom($links, $node);
+        }
     };
-    $openReverseNetrom = static function (string $sid = '[JNOS-2.0r-rc2-B1FHIM$]') use (
+    $openReverseNetrom = static function (string $sid = '[JNOS-2.0r-rc2-B1FHIM$]', bool $expectReady = true) use (
         $jnos, $node, $jnosHeader, $forwarder, $sessions, $circuits, $negotiateReverseNetrom
     ): void {
         $circuit = new CM_FIDO_NETROM_Terminal_Circuit($node, $jnos, $jnos, 'KO4YAW', 26, 1);
@@ -182,13 +192,24 @@ try {
             'reverse_due'=>true, 'message'=>null, 'script'=>['commands'=>[]],
             'remote_sid'=>'', 'buffer'=>'', 'started_at'=>microtime(true),
         ]]);
-        $negotiateReverseNetrom($sid);
+        $negotiateReverseNetrom($sid, $expectReady);
     };
     $failuresForJnos = static function () use ($jnos, &$events): array {
         return array_values(array_filter($events, static fn(array $e): bool =>
             $e['event'] === 'packet_fbb_outbound_session_failed' && ($e['peer'] ?? '') === $jnos));
     };
     $openReverseNetrom();
+    $signon = "[JNOS-2.0r-rc2-B1FHIM$]\r>\r";
+    $service->onLinkConnected($jnos);
+    $overlap = $stage($jnos, $signon);
+    $mixedSignon = $signon . "FA B K0BBS WW TEST TESTBID 15\r";
+    $mixedOverlap = $stage($jnos, $mixedSignon);
+    $otherLink = [];
+    live_check(cm_fido_axip_dispatch_node_fbb($forwarder, $service, $jnos, $signon, $overlap, false, $otherLink, $log)
+        && $finish($overlap) && !cm_fido_axip_dispatch_node_fbb($forwarder, $service, $jnos, $mixedSignon, $mixedOverlap, false, $otherLink, $log)
+        && is_file("$spool/$mixedOverlap.json") && $otherLink === [] && $forwarder->usesNetrom($jnos)
+        && $service->hasActiveConversation($jnos),
+        'overlapping node-link JNOS sign-on retires without feeding NET/ROM or discarding possible mail');
     $pauseJnosReply = true;
     $jnosTurn = $jnosInput("\x01\x02\x05FF\r");
     live_wait($service, static fn() => (live_record($jnos, 'intent')['state'] ?? '') === 'uncertain', 'JNOS reply intent');
@@ -224,8 +245,9 @@ try {
         'JNOS dispatch failure ends the poll promptly and retains the uncertain work');
     $forwarder->tickNetrom($links, $node);
     $rejectJnosReply = false;
-    $openReverseNetrom();
-    $retry = $jnosInput("\x01\x02\x05FF\r");
+    $beforeBlockedPoll = count($sent[$jnos]);
+    $openReverseNetrom(expectReady: false);
+    $retry = $jnosInput("\x01\x01\x05FF\r");
     $child = $children->getValue($pool->getValue($service))[$jnos]['child'];
     $deadline = microtime(true) + 10;
     while ($child->status()['running'] && microtime(true) < $deadline) usleep(5000);
@@ -234,8 +256,9 @@ try {
     $failures = $failuresForJnos();
     live_check(count($failures) === 2 && $failures[1]['reason'] === 'reverse_receiver_failed'
         && $failures[1]['diagnostic'] === 'reconciliation_required' && $forwarder->reverseMode($jnos) === null
-        && is_file("$spool/$held.json") && is_file("$spool/$retry.json") && !live_record($jnos, 'claim', $retry),
-        'JNOS recovery refusal reports its cause and preserves existing and new frames');
+        && is_file("$spool/$held.json") && is_file("$spool/$retry.json") && !live_record($jnos, 'claim', $retry)
+        && count($sent[$jnos]) === $beforeBlockedPoll + 1,
+        'JNOS recovery refusal sends no FF and preserves the old hold and unsolicited frame');
 
     // Retire that exact failed receiver while keeping unrelated outbound transfers and inbound BID reservations held.
     $actor = (int) (get_users(['role'=>'administrator', 'number'=>1, 'fields'=>'ID'])[0] ?? 0);
@@ -466,6 +489,20 @@ try {
     $last = $stage($application, "-6-B1F$]\rFF\r");
     $mailbox->receive("-6-B1F$]\rFF\r", ['queue_id'=>$last]);
     live_check(is_file("$spool/$fragment.json"), 'fragmented direct mailbox SID retained before checkpoint');
+    $overlap = $stage($application, $signon);
+    $otherLink = [];
+    live_check($service->ownsMailbox($application)
+        && cm_fido_axip_dispatch_node_fbb($forwarder, $service, $application, $signon, $overlap, true, $otherLink, $log)
+        && $finish($overlap) && $otherLink === [], 'same-MAP mailbox retains ownership while the separate sign-on is handled');
+    $alias = explode('-', $application)[0] . '-4';
+    $connect = cm_fido_axip_encode_address('KO4YAW-1', false, true) . cm_fido_axip_encode_address($alias, true) . "\x3f";
+    $response = '';
+    live_check(cm_fido_axip_decline_mailbox_connect(cm_fido_ax25_inspect_frame($connect), static function (string $call, string $bytes) use ($alias, &$response): bool {
+        $response = $bytes;
+        return $call === $alias;
+    }) && ord($response[14]) === 0x1F && cm_fido_axip_crc($response) === CM_FIDO_AXIP_FCS_RESIDUE
+        && cm_fido_axip_decode_address(substr($response, 7, 7)) === 'KO4YAW-1' && $service->ownsMailbox($application),
+        'competing alias receives DM on its own address pair while the original mailbox stays owned');
     live_wait($service, static fn() => !$service->hasActiveConversation($application), 'direct mailbox');
     live_check($mailbox->closing && !is_file("$spool/$fragment.json") && !is_file("$spool/$last.json"),
         'direct mailbox completes both fragments after durability');

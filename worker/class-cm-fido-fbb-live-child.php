@@ -94,7 +94,11 @@ final class CM_FIDO_FBB_Live_Child
             throw $error;
         }
         $receiver->onLinkConnected($peer);
-        if ($role !== 'direct') $receiver->beginFbbConversation($peer);
+        if ($role !== 'direct') $receiver->beginFbbConversation($peer, $role !== 'reverse');
+        if ($role === 'reverse') {
+            if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) throw new RuntimeException('FBB owner lost.');
+            $this->emit('receiver_ready', 'reverse');
+        }
 
         $id = '';
         $handler = new CM_FIDO_FBB_Child_Frame_Handler($peer, $this->session,

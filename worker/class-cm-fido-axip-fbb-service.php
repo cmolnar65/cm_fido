@@ -30,7 +30,7 @@ final class CM_FIDO_AXIP_FBB_Service
 
     public function __construct(string $root, string $server, string $spool, private string $local,
         private Closure $send, private Closure $finish, private Closure $log, private ?Closure $reverseComplete = null,
-        private ?Closure $reverseFailed = null)
+        private ?Closure $reverseFailed = null, private ?Closure $reverseReady = null)
     {
         $this->supervisor = new CM_FIDO_FBB_Child_Supervisor(function ($peer, $token) use ($root, $server, $spool) {
             $entry = $this->peers[$peer];
@@ -67,6 +67,13 @@ final class CM_FIDO_AXIP_FBB_Service
             ($this->log)(['peer'=>$peer, 'role'=>$entry['role'], 'transport'=>$entry['netrom'] ? 'netrom' : 'ax25'] + $event);
             return;
         }
+        if ($type === 'receiver_ready') {
+            if ($payload !== 'reverse' || $entry['role'] !== 'reverse' || $entry['ready']) {
+                throw new RuntimeException('Unexpected receiver readiness report.');
+            }
+            $entry['ready'] = true;
+            return;
+        }
         if ($entry['current'] === null) throw new RuntimeException('Unexpected receiver control.');
         if ($type === 'pickup' && $payload === 'request' && $entry['role'] === 'pickup') {
             ($entry['pickup'])();
@@ -93,7 +100,8 @@ final class CM_FIDO_AXIP_FBB_Service
     {
         if (isset($this->peers[$peer])) throw new RuntimeException('FBB receiver busy.');
         $this->peers[$peer] = compact('role','local','netrom','send','pickup','complete','failed')
-            + ['queue'=>[], 'current'=>null, 'phase'=>'active', 'last'=>hrtime(true)/1e9, 'stopping'=>false, 'prefix'=>[]];
+            + ['queue'=>[], 'current'=>null, 'phase'=>'active', 'last'=>hrtime(true)/1e9, 'stopping'=>false, 'prefix'=>[],
+                'ready'=>false, 'preparing_reverse'=>false];
         try {
             $this->coordinator->start($peer);
             ++$this->starts;
@@ -125,10 +133,27 @@ final class CM_FIDO_AXIP_FBB_Service
         $this->reverse[$peer] = true;
     }
 
+    /** Start the owner asynchronously. The parent sends the turn only after readiness. */
+    public function prepareReverse(string $peer, bool $netrom): void
+    {
+        if ($this->reverseReady === null) throw new RuntimeException('Reverse readiness callback is unavailable.');
+        $this->open($peer, 'reverse', $this->local, $netrom, $this->send);
+        unset($this->blocked[$peer]);
+        $this->peers[$peer]['preparing_reverse'] = true;
+    }
+
+    public function ownsMailbox(string $peer): bool
+    {
+        return isset($this->peers[$peer]['complete']);
+    }
+
     public function onLinkConnected(string $peer): void
     {
         unset($this->blocked[$peer], $this->reverse[$peer]);
-        if (!isset($this->peers[$peer]['complete'])) $this->stop($peer);
+        // A node-link SABM does not close an existing mailbox or NET/ROM circuit.
+        if (!$this->ownsMailbox($peer) && empty($this->peers[$peer]['netrom'])) {
+            $this->stop($peer);
+        }
     }
 
     public function handleInformation(string $peer, string $bytes, string $id, ?string $mode, bool $netrom = false): array
@@ -229,6 +254,17 @@ final class CM_FIDO_AXIP_FBB_Service
                 continue;
             }
             try {
+                if ($entry['stopping']) continue;
+                if ($entry['preparing_reverse']) {
+                    if (!$entry['ready']) {
+                        if ($now - $entry['last'] > 30) $this->fail($peer, 'receiver_start_timeout');
+                        continue;
+                    }
+                    $entry['preparing_reverse'] = false;
+                    $entry['last'] = $now;
+                    if ($this->reverseReady !== null) ($this->reverseReady)($peer);
+                    if ($entry['stopping']) continue;
+                }
                 $ready = $status['reported_durable'];
                 if ($ready) {
                     $this->lastDurable = time();
