@@ -119,4 +119,77 @@ $netrom = new ReflectionProperty(CM_FIDO_AX25_FBB_Forwarder::class, 'netrom');
 if (PHP_VERSION_ID < 80100) $netrom->setAccessible(true);
 $netrom->setValue($cancelForwarder, [$peer => []]);
 check_handoff(!isset($cancelForwarder->autoConnectReservations()[$peer]), 'NET/ROM cleanup does not reserve the neighbor link');
+
+// Model the KC2NJV-8 journal: connected, BBS requested, no SID or mail yet.
+// RNR(F) acknowledges BBS, but the first RR with ready status is lost.
+$wire = [];
+$transmit = static function (string $call, string $frame) use (&$wire): bool {
+    $wire[] = [ord($frame[14]), substr($frame, 16, -2)];
+    return true;
+};
+$signonEngine = new CM_FIDO_AX25_Link_Engine('KO4YAW-7', 1, '', false, false, '', 240, false, 100);
+$signonSender = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW',
+    static fn(string $call, string $bytes): bool => $signonEngine->sendApplication($call, $bytes),
+    $log, environment: ['/unused', 'localhost']);
+$signonRoute = $route + ['allow_binary' => true, 'use_b2' => true, 'prompt_timeout' => 180];
+$signonTick = static fn() => $signonSender->tick([$signonRoute], $signonEngine, [$peer], $transmit,
+    hasInboundConversation: static fn(): bool => false, selection: static fn() => null);
+$linkTick = static fn() => $signonEngine->tick($transmit, $log, [$peer], [], $signonSender->activePeers());
+$receive = static function (int $control, string $text = '', bool $command = false) use ($peer, $incoming, $signonEngine, $signonSender, $transmit, $log): void {
+    $frame = $incoming($peer, $control);
+    $frame['frame'][6] = $command ? "\xe0" : "\x60";
+    $frame['frame'][13] = $command ? "\x61" : "\xe1";
+    if ($text !== '') $frame['frame'] .= "\xf0" . $text;
+    $signonEngine->handle($frame, $peer, $transmit, $log, [$signonSender, 'handleInformation']);
+};
+$requestBbs = static function () use ($peer, $signonSender, $sessions, $signonTick, $linkTick): void {
+    $signonSender->onLinkConnected($peer);
+    $state = $sessions->getValue($signonSender);
+    $state[$peer]['bbs_deadline'] = 0.0;
+    $sessions->setValue($signonSender, $state);
+    $signonTick();
+    $linkTick();
+};
+$armPoll = static function () use ($peer, $links, $signonEngine, $linkTick): void {
+    $all = $links->getValue($signonEngine);
+    if (isset($all[$peer]['remote_busy_poll_at'])) $all[$peer]['remote_busy_poll_at'] -= 1;
+    $links->setValue($signonEngine, $all);
+    $linkTick();
+};
+$attempt->setValue($signonSender, [$peer => ['forward'=>time(), 'reverse'=>0]]);
+$signonTick();
+$receive(0x73);
+$requestBbs();
+check_handoff($wire === [[0x3f, ''], [0x10, "BBS\r"]], 'the scheduled reverse poll sends one BBS command');
+$receive(0x35);
+check_handoff($signonEngine->unacknowledgedApplicationBytes($peer) === 0
+    && $signonEngine->diagnostics($peer)['remote_busy'], 'RNR(F) can acknowledge BBS while the peer remains busy');
+check_handoff(array_slice(array_column($events, 'event'), -2) === [
+    'packet_fbb_outbound_bbs_link_sent', 'packet_fbb_outbound_bbs_link_acknowledged',
+], 'the journal distinguishes transmitting BBS from its link acknowledgment');
+$armPoll();
+if (end($wire)[0] !== 0x11) {
+    $state = $sessions->getValue($signonSender);
+    $state[$peer]['started_at'] -= 181;
+    $sessions->setValue($signonSender, $state);
+    $signonTick();
+    $failure = end($events);
+    throw new RuntimeException('No readiness poll after RNR(F): ' . json_encode($failure));
+}
+$linkTick();
+check_handoff(array_column($wire, 0) === [0x3f, 0x10, 0x11], 'the readiness poll is paced by FRACK');
+$receive(0x35);
+$armPoll();
+check_handoff(array_column($wire, 0) === [0x3f, 0x10, 0x11, 0x11] && $signonEngine->diagnostics($peer)['remote_busy'],
+    'repeated RNR polls for readiness at the link interval without repeating BBS');
+$receive(0x31);
+$receive(0x30, "[BPQ-6.0.26.1-B2FWIHJM$]\rde KC2NJV>\r", true);
+$linkTick();
+check_handoff($signonSender->reverseMode($peer) === 'FC' && str_contains(end($wire)[1], '[ANYGO-'),
+    'RR(F) releases the link and the BPQ SID reaches B2 negotiation');
+$receive(0x51);
+$linkTick();
+check_handoff(end($wire)[1] === "FF\r", 'the recovered link requests the reverse turn');
+$receive(0x72, "FQ\r", true);
+check_handoff($signonSender->activePeers() === [], 'the recovered reverse poll completes');
 echo "PASS: AX/IP FBB handoff reservation checks\n";

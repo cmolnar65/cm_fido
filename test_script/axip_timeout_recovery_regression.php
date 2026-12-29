@@ -60,4 +60,31 @@ $failSend = static fn(string $peer, string $frame): bool => $peer !== 'N2MH-7';
 $engine->tick($failSend, $log);
 check_link(!$engine->isConnected('N2MH-7'), 'failed disconnect send also marks link unavailable');
 check_link($engine->isConnected('KE0GB-7'), 'failed send does not disconnect another peer');
+
+$peer = 'KC2NJV-8';
+$engine->tunePort1(5000, 2);
+$engine->connectPeer($peer, $send, $log, true);
+$engine->handle($incoming(0x73), $peer, $send, $log);
+$rnr = $incoming(0x15);
+$rnr['frame'][13] = "\x80"; // supervisory response
+$engine->handle($rnr, $peer, $send, $log);
+check_link($engine->sendApplication($peer, "BBS\r"), 'BBS can be queued while the new direct link is busy');
+$directPeers = [$peer=>true];
+$advanceBusyPoll = static function () use ($engine, $peer, $property, $send, $log, $directPeers): void {
+    $links = $property->getValue($engine);
+    $links[$peer]['remote_busy_poll_at'] -= 6;
+    $property->setValue($engine, $links);
+    $engine->tick($send, $log, [], [], $directPeers);
+};
+$advanceBusyPoll();
+check_link(ord(end($frames)[1][14]) === 0x11 && $engine->unacknowledgedApplicationBytes($peer) === 4,
+    'the busy link polls without sending the queued BBS');
+$advanceBusyPoll();
+check_link(ord(end($frames)[1][14]) === 0x11, 'readiness is polled up to the configured retry limit');
+$advanceBusyPoll();
+check_link($engine->isDisconnecting($peer) && end($events)['event'] === 'ax25_link_disconnect_sent',
+    'an unresponsive busy link closes without sending its queued BBS');
+$engine->handle($incoming(0x73), $peer, $send, $log);
+check_link(end($events)['reason'] === 'remote_busy_timeout' && $engine->isConnected('KE0GB-7'),
+    'readiness timeout is reported and the other peer stays connected');
 echo "PASS: AX/IP independent timeout recovery checks\n";

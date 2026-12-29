@@ -266,7 +266,9 @@ final class CM_FIDO_AX25_Link_Engine
                 // The validated frame has been stored in the worker spool before
                 // handle() is called, so it is safe to acknowledge this sequence.
                 $link['vr'] = ($link['vr'] + 1) & 0x07;
-                $link['remote_busy'] = false;
+                if ($link['remote_busy_poll_at'] === null) {
+                    $link['remote_busy'] = false;
+                }
                 $this->reply($peerCall, $link, (($link['vr'] << 5) | 0x01) | ($pollFinal ? 0x10 : 0), $send, $log);
                 if (empty($link['direct_forwarding'])) {
                     $this->handleNetromInformation($peerCall, $link, $raw, $send, $log);
@@ -291,8 +293,22 @@ final class CM_FIDO_AX25_Link_Engine
             $function = $control & 0x0F;
             if ($function === 0x05) {
                 $link['remote_busy'] = true;
-            } elseif ($function === 0x01) {
+                if ($link['state'] === 'connected' && (!empty($link['direct_forwarding']) || $link['remote_busy_poll_at'] !== null)) {
+                    // RNR can acknowledge our last I frame. Keep a separate
+                    // timer so receiving that ACK cannot stop readiness polls.
+                    $answered = $pollFinal && $isResponse && $link['remote_busy_polls'] > 0;
+                    if ($link['remote_busy_poll_at'] === null || $answered) {
+                        $link['remote_busy_poll_at'] = microtime(true) + $this->frackMilliseconds / 1000;
+                        $link['remote_busy_polls'] = 0;
+                    }
+                }
+            } elseif ($function === 0x01 || ($function === 0x09 && $link['remote_busy_poll_at'] !== null)) {
                 $link['remote_busy'] = false;
+                if ($link['remote_busy_poll_at'] !== null) {
+                    $log(['event' => 'ax25_remote_ready', 'peer' => $peerCall]);
+                }
+                $link['remote_busy_poll_at'] = null;
+                $link['remote_busy_polls'] = 0;
             }
             $this->acknowledgeInformation($peerCall, $link, ($control >> 5) & 0x07, $log);
             $command = (ord($raw[6]) & 0x80) !== 0 && (ord($raw[13]) & 0x80) === 0;
@@ -735,13 +751,37 @@ final class CM_FIDO_AX25_Link_Engine
                 $this->disconnectPeer((string) $peerCall, $send, $log);
                 continue;
             }
+            if ($link['remote_busy_poll_at'] !== null) {
+                if ($now < $link['remote_busy_poll_at']) {
+                    continue;
+                }
+                if ($link['remote_busy_polls'] >= max(1, $this->maxConnectRetries)) {
+                    $log(['event' => 'ax25_remote_busy_timeout', 'peer' => (string) $peerCall]);
+                    if ($this->disconnectPeer((string) $peerCall, $send, $log)) {
+                        $link['disconnect_reason'] = 'remote_busy_timeout';
+                    } else {
+                        $this->transportClosed((string) $peerCall, $log, 'remote_busy_timeout');
+                    }
+                    continue;
+                }
+                if ($this->sendDirectPoll((string) $peerCall, $link, $send) && !empty($link['pending_i_frame'])) {
+                    $link['direct_recovery_poll'] = true;
+                }
+                $link['remote_busy_polls']++;
+                $link['remote_busy_poll_at'] = $now + $this->frackMilliseconds / 1000;
+                continue;
+            }
             if ($link['direct_forwarding'] && !empty($link['pending_i_frame'])
                 && $now - (float) $link['pending_i_sent_at'] >= $this->frackMilliseconds / 1000) {
                 if ((int) $link['pending_i_retries'] + 1 >= max(1, $this->maxConnectRetries)) {
                     $log(['event' => 'ax25_information_timeout', 'peer' => $peerCall]);
                     $this->disconnectPeer((string) $peerCall, $send, $log);
                 } else {
-                    $this->sendDirectPoll((string) $peerCall, $link, $send);
+                    if ($this->sendDirectPoll((string) $peerCall, $link, $send)) {
+                        $link['direct_recovery_poll'] = true;
+                    }
+                    $link['pending_i_sent_at'] = $now;
+                    $link['pending_i_retries']++;
                 }
                 continue;
             }
@@ -960,6 +1000,9 @@ final class CM_FIDO_AX25_Link_Engine
         $link['queue_depth'] = 0;
         $link['vr'] = $link['vs'] = $link['va'] = 0;
         $link['remote_busy'] = false;
+        $link['remote_busy_poll_at'] = null;
+        $link['remote_busy_polls'] = 0;
+        $link['direct_recovery_poll'] = false;
         $link['modulo'] = 8;
         $link['info_frames_sent'] = 0;
         $link['rtt_replies_received'] = 0;
@@ -1005,6 +1048,10 @@ final class CM_FIDO_AX25_Link_Engine
         }
         $pendingNs = (int) ($link['pending_i_ns'] ?? 0);
         $pendingNetrom = !empty($link['pending_i_netrom']);
+        if (!empty($link['direct_forwarding']) && strcasecmp(substr($link['pending_i_frame'], 15, -2), "\xf0BBS\r") === 0) {
+            $log(['event' => 'packet_fbb_outbound_bbs_link_acknowledged', 'peer' => $peerCall,
+                'remote_busy' => $link['remote_busy']]);
+        }
         $link['va'] = $expected;
         $link['pending_i_frame'] = null;
         $link['pending_i_sent_at'] = null;
@@ -1199,15 +1246,11 @@ final class CM_FIDO_AX25_Link_Engine
         return true;
     }
 
-    private function sendDirectPoll(string $peer, array &$link, callable $send): void
+    private function sendDirectPoll(string $peer, array $link, callable $send): bool
     {
         $address = self::normalizeCall((string) ($link['remote_ax25_call'] ?? '')) ?: $peer;
         $control = ((int) $link['vr'] << 5) | 0x11;
-        if ($send($peer, $this->buildCommandFrame($address, $control))) {
-            $link['direct_recovery_poll'] = true;
-        }
-        $link['pending_i_sent_at'] = microtime(true);
-        $link['pending_i_retries']++;
+        return $send($peer, $this->buildCommandFrame($address, $control));
     }
 
     private function sendInformation(string $peerCall, array &$link, string $payload, callable $send, callable $log, bool $command = false): bool
@@ -1235,6 +1278,9 @@ final class CM_FIDO_AX25_Link_Engine
         $link['pending_i_retries'] = 0;
         $link['vs'] = ($ns + 1) & 7;
         $link['info_frames_sent']++;
+        if ($direct && strcasecmp($payload, "\xf0BBS\r") === 0) {
+            $log(['event' => 'packet_fbb_outbound_bbs_link_sent', 'peer' => $peerCall]);
+        }
         return true;
     }
 
@@ -1335,6 +1381,9 @@ final class CM_FIDO_AX25_Link_Engine
             'vs' => 0,
             'va' => 0,
             'remote_busy' => false,
+            'remote_busy_poll_at' => null,
+            'remote_busy_polls' => 0,
+            'direct_recovery_poll' => false,
             'modulo' => 8,
             'info_frames_sent' => 0,
             'rtt_replies_received' => 0,
