@@ -40,6 +40,8 @@ if ($stage === 'fresh' || $stage === 'upgrade_before') {
     $check(is_plugin_active($plugin), 'Plugin was not activated');
     if ($stage === 'fresh') {
         $check($expected_revision !== '' && str_contains(CM_FIDO_Build::display(), $expected_revision), 'Installed build identification is wrong');
+        $check(!wp_next_scheduled(CM_FIDO_Queue_Schedule::HOOK, ['spool'])
+            && !wp_next_scheduled(CM_FIDO_Queue_Schedule::HOOK, ['fbb']), 'Queue schedules must default off');
     }
     $check($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table, 'Netmail table missing');
     $check(get_option('cm_fido_messages_db_version') !== false, 'Schema marker missing');

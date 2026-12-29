@@ -49,7 +49,7 @@ spl_autoload_register(static function (string $class): void {
         'cm-fido-web-terminal','cm-fido-qwk-codec','cm-fido-qwk-mail','cm-fido-tic','cm-fido-mailbox',
         'cm-fido-mail-workspace','cm-fido-mail-editor','cm-fido-terminal-guide','cm-fido-caller-settings',
         'cm-fido-caller-notices','cm-fido-first-login','cm-fido-js8-reachability','cm-fido-aprs-views',
-        'cm-fido-fbb-recovery-admin','cm-fido-fbb-bulk-recovery-admin','cm-fido-axip-maintenance-admin','cm-fido-axip-maintenance',
+        'cm-fido-fbb-recovery-admin','cm-fido-fbb-bulk-recovery-admin','cm-fido-axip-maintenance-admin','cm-fido-axip-maintenance','cm-fido-queue-schedule',
         'cm-fido-axip-bulk','cm-fido-axip-inventory','cm-fido-axip-partners','cm-fido-packet-heard',
         'cm-fido-retention-admin','cm-fido-radio-link-options',
     ];
@@ -167,9 +167,11 @@ register_deactivation_hook(CM_FIDO_FILE, static function (): void {
     CM_FIDO_Packet_Chat::deactivate();
     CM_FIDO_Packet_Bulletins::deactivate();
     wp_clear_scheduled_hook(CM_FIDO_BBS_Directory::HOOK);
+    CM_FIDO_Queue_Schedule::deactivate();
 });
 
 add_action('plugins_loaded', static function (): void {
+    CM_FIDO_Queue_Schedule::init();
     add_action('cm_fido_axip_maintenance',[CM_FIDO_AXIP_Maintenance_Admin::class,'run']);
     add_action('wp_ajax_cm_fido_axip_maintenance',[CM_FIDO_AXIP_Maintenance_Admin::class,'request']);
     add_action('wp_ajax_cm_fido_axip_bulk',[CM_FIDO_AXIP_Bulk::class,'request']);

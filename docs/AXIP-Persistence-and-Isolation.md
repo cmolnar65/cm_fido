@@ -116,22 +116,54 @@ record instead reconciles the BID ledger to that record. Every decision keeps
 an audit row with the sysop account and note. No frame cleanup or send replay
 happens as a side effect of a sysop resolution.
 
-#### Review several FBB records together
+#### Clear or reprocess an FBB recovery queue
 
-On **FBB Recovery**, select records on the current page and choose **Archive
-receiver sessions** or **Authorize reprocessing or retry**. Preview first, then
-enter one operator note and apply the batch. Archive previews include the
-related frame claims, checkpoint and send intent for each verified receiver
-session. They preserve the original evidence and prevent replay. A receiving
-BID remains subject to its own storage check. For an unclaimed spool ledger
-entry, Archive records the decision for the next worker startup.
+On **FBB Recovery**, filter by peer or leave the peer blank for the entire queue.
+Leave **All open records matching the filter, across all pages** selected and
+choose **Archive and clear receiver holds** or **Reprocess or retry**. Select
+**Preview bulk action** and confirm the preview once. The note
+is optional. Select **Checked records on this page** to act on a narrower set.
+Use **Include recovery history** to find completed decisions.
 
-Authorize reprocessing or retry only once you have verified the selected sends
-and storage did not complete. Send decisions run before frame claims, followed
-by related checkpoints. The worker handles retries through the normal forwarding
-and receive paths. Changed records, busy peers and unresolved dependencies may
-be skipped. The batch reports each decision. Use **Delete archived spool files**
-to purge archive files through spool maintenance while retaining recovery audits.
+Archive includes matching claims, checkpoints and send intents for verified
+receiver sessions. A standalone claim can also be archived. If its frame is
+absent from the spool and its archive, the preview identifies the missing ID
+and the tool archives the ledger record. Separate spool backups remain in
+place. Retired frames stay out of replay. A receiving BID remains subject to
+its own storage check. For an unclaimed spool ledger entry, Archive records
+the decision for the next worker startup.
+
+Confirm reprocessing after verifying the selected sends and storage did not
+complete. Receiving BIDs in an all-pages batch are checked against WordPress
+storage first. Send decisions run before frame claims and checkpoints. The
+worker handles retries through the normal forwarding and receive paths. The
+results identify changed records, busy peers and unresolved dependencies.
+Use **Delete archived spool files** and choose **Delete from archive** under
+**Bulk spool actions** to remove eligible archive files and retain the audit.
+
+#### Schedule queue maintenance
+
+Open **Scheduled queue maintenance** on **FBB Recovery** or **AX/IP inbound
+spool**. Both schedules start **Off**. Choose an action, set **Run every
+(minutes)** and the minimum age, and save. Leave **Peer** blank to cover every
+peer across all pages. Select **Off** and save to cancel future runs. Set up a
+regular WordPress Cron runner on sites with little traffic if jobs need to start
+close to the displayed UTC time.
+
+- **FBB Recovery** can archive and clear stale receiver holds or release
+  stale receiving BIDs that still have no stored message. Uncertain outbound
+  deliveries require separate confirmation or the outbound restart policy.
+- **AX/IP inbound spool** can archive eligible frames, reprocess verified
+  complete messages, or permanently delete eligible archived files. Select the
+  deletion authorization when saving a delete schedule. Reprocessing runs when
+  the worker is stopped and exclusive spool ownership is available. Archive and
+  delete can run in idle slices. Protected frames, stored mail and resolved BIDs
+  are outside the deletion scope.
+
+The schedule shows its next and last runs. The spool's **Recent jobs and
+rollback** shows progress, skips and completion. The queued spool job uses a
+fresh digest-checked manifest on each scheduled run. Editing or turning off the
+schedule revokes its authorization for subsequent apply steps.
 
 #### Release interrupted outbound attempts at startup
 
@@ -161,11 +193,11 @@ wp --user=cmolnar cm-fido fbb-retire-receiver N2NOV-7 20261227030527- \
 
 Review the peer, session, frames and receiving BIDs before applying the token.
 The peer must be idle. The command checks the original frames and requires the
-intent, claims and any current checkpoint to refer to the same interrupted
-receiver. A changed record or spool file requires a fresh preview. It archives
-the original recovery rows, checkpoint and exact frame bytes in a private
-`rx_retirement` recovery record. The report identifies that archive. The
-original spool files remain protected and the claims prevent their replay.
+claims, any unresolved intent and related checkpoint to refer to the same
+interrupted receiver. A changed record or spool file requires a fresh preview.
+The private `rx_retirement` report identifies the evidence archive, including
+any standalone claim frames absent from the spool. Original frames present in
+the spool remain protected and the claims prevent their replay.
 
 The operation leaves the outcome unknown and preserves receiving BID
 reservations, stored mail and all outbound attempts. Review any retained

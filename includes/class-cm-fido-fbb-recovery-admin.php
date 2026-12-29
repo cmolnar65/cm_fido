@@ -245,10 +245,6 @@ final class CM_FIDO_FBB_Recovery_Admin
                 ? '<div class="notice notice-success"><p>' . esc_html__('The reviewed record was resolved.', 'anything-goes-bbs') . '</p></div>'
                 : '<div class="notice notice-error"><p>' . esc_html__('The record changed, is active, or could not be resolved. Refresh the review and inspect it again.', 'anything-goes-bbs') . '</p></div>';
         }
-        CM_FIDO_FBB_Bulk_Recovery_Admin::controls();
-        echo '<details><summary>' . esc_html__('Port 1 worker health and controls', 'anything-goes-bbs') . '</summary>';
-        self::health();
-        echo '</details>';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $page = max(1,min(100000,absint($_GET['paged'] ?? 1)));
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
@@ -256,12 +252,19 @@ final class CM_FIDO_FBB_Recovery_Admin
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $bid = strtoupper(sanitize_text_field(wp_unslash($_GET['bid'] ?? '')));
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
-        $pending = !empty($_GET['pending']);
-        echo '<form method="get"><input type="hidden" name="page" value="cm-fido-fbb-recovery"><label>Peer <input name="peer" value="' . esc_attr($peer) . '"></label> '
-            . '<label>BID <input name="bid" value="' . esc_attr($bid) . '"></label> <label><input type="checkbox" name="pending" value="1" '
-            . checked($pending,true,false) . '>Pending only</label> <button class="button">Filter</button></form>';
+        $history = !empty($_GET['history']) && empty($_GET['pending']);
+        echo '<form method="get"><input type="hidden" name="page" value="cm-fido-fbb-recovery"><input type="hidden" name="bbs_section" value="maintenance">'
+            . '<label>' . esc_html__('Peer', 'anything-goes-bbs') . ' <input name="peer" value="' . esc_attr($peer) . '"></label> '
+            . '<label>' . esc_html__('BID', 'anything-goes-bbs') . ' <input name="bid" value="' . esc_attr($bid) . '"></label> '
+            . '<label><input type="checkbox" name="history" value="1" ' . checked($history, true, false) . '> '
+            . esc_html__('Include recovery history', 'anything-goes-bbs') . '</label> <button class="button">' . esc_html__('Filter', 'anything-goes-bbs') . '</button></form>';
+        CM_FIDO_FBB_Bulk_Recovery_Admin::controls(['peer'=>$peer, 'bid'=>$bid, 'history'=>(int) $history]);
+        CM_FIDO_Queue_Schedule::controls('fbb');
+        echo '<details><summary>' . esc_html__('Port 1 worker health and controls', 'anything-goes-bbs') . '</summary>';
+        self::health();
+        echo '</details>';
         try {
-            $rows = CM_FIDO_FBB_Recovery_DB::listRecent(51,50*($page-1),$peer,$bid,$pending);
+            $rows = CM_FIDO_FBB_Recovery_DB::listRecent(51,50*($page-1),$peer,$bid,!$history);
             $bids = CM_FIDO_FBB_Recovery_DB::listReceivingBids(51,50*($page-1),$peer,$bid);
             if ($page > 1) echo '<a href="' . esc_url(add_query_arg('paged',$page-1)) . '">Previous</a> ';
             if (max(count($rows),count($bids)) > 50) echo '<a href="' . esc_url(add_query_arg('paged',$page+1)) . '">Next</a>';
@@ -273,9 +276,8 @@ final class CM_FIDO_FBB_Recovery_Admin
             echo '<p>' . esc_html__('FBB recovery records are unavailable. Check the database schema and worker log.', 'anything-goes-bbs') . '</p></div>';
             return;
         }
-        echo '<p>' . esc_html__('Unresolved claims and send intents block automatic replay or cleanup. Review receiving BIDs first, then send outcomes and frame claims, and discard a checkpoint only after its related BIDs and claims are resolved. Resolutions are recorded with your account and note. The active receiver lock must be free.', 'anything-goes-bbs') . '</p>';
-        echo '<h2>' . esc_html__('Retained claims, checkpoints and send intents', 'anything-goes-bbs') . '</h2>';
-        if ($rows === []) echo '<p>' . esc_html__('No retained recovery records.', 'anything-goes-bbs') . '</p>';
+        echo '<h2>' . esc_html($history ? __('Recovery records and history', 'anything-goes-bbs') : __('Open recovery records', 'anything-goes-bbs')) . '</h2>';
+        if ($rows === []) echo '<p>' . esc_html__('No matching recovery records.', 'anything-goes-bbs') . '</p>';
         else echo '<table class="widefat striped"><thead><tr><th class="column-cb"><input type="checkbox" data-fbb-bulk-all aria-label="'
             . esc_attr__('Select all eligible recovery records on this page', 'anything-goes-bbs') . '"></th><th>'
             . esc_html__('Peer / record', 'anything-goes-bbs') . '</th><th>' . esc_html__('State', 'anything-goes-bbs') . '</th><th>' . esc_html__('Updated', 'anything-goes-bbs') . '</th><th>' . esc_html__('Review and resolution', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
@@ -303,7 +305,7 @@ final class CM_FIDO_FBB_Recovery_Admin
         }
         if ($rows !== []) {
             echo '</tbody></table><p><button form="cm-fido-fbb-bulk" name="step" value="preview" class="button">'
-                . esc_html__('Preview selected records', 'anything-goes-bbs') . '</button></p>';
+                . esc_html__('Preview bulk action', 'anything-goes-bbs') . '</button></p>';
         }
         echo '<h2>' . esc_html__('BIDs awaiting completion', 'anything-goes-bbs') . '</h2>';
         echo '<p>' . esc_html__('A receiving BID is retained until its inbound storage is committed. Resolution checks the storage tables again while holding the peer ownership lock. Retry authorization is refused if a stored record exists.', 'anything-goes-bbs') . '</p>';

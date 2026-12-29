@@ -13,6 +13,14 @@ mkdir($root,0700);
 $peer=fbb_test_peer(15);
 $bid='T'.strtoupper(bin2hex(random_bytes(5)));
 $old=get_option('cm_fido_packet_mail_config',null);
+$scheduleOption=CM_FIDO_Queue_Schedule::HOOK . '_spool';
+$oldSchedule=get_option($scheduleOption,null);
+$oldEvent=wp_get_scheduled_event(CM_FIDO_Queue_Schedule::HOOK, ['spool']);
+$setSchedule=static function (string $operation, int $minutes=17) use ($scheduleOption,$peer): string {
+    $id=bin2hex(random_bytes(16));
+    update_option($scheduleOption,['id'=>$id,'actor'=>1,'operation'=>$operation,'minutes'=>$minutes,'age'=>1,'peer'=>$peer],false);
+    return $id;
+};
 $local='K0ABC-7';
 // Restoration history is keyed by frame ID, even across different peers.
 $run=bin2hex(random_bytes(6));
@@ -76,9 +84,10 @@ try {
     maintenance_check($scan()['decision']==='protected','trailing bytes protected');
     $write(902,$wire,1);
     maintenance_check($scan()['decision']==='recover','validated B1 session recoverable');
-    $q->start(1,'recover',['session'=>$session]);
+    $scheduleId=$setSchedule('recover');
+    $q->start(1,'recover',['session'=>$session],'idle','',$scheduleId);
     $j=$q->tick();
-    $q->command(1,$j['id'],'approve');
+    maintenance_check($j['state']==='approved' && $j['done']===0,'scheduled reprocess approves a verified manifest before touching messages');
     $owner=CM_FIDO_AXIP_Inventory::lock($root);
     maintenance_check($q->tick($owner)['done']===0 && $q->tick()['state']==='waiting','mail import requires stopped worker');
     fclose($owner);
@@ -144,11 +153,42 @@ try {
         && $usage === $beforeUsage && is_file("$root/$banner.json")
         && CM_FIDO_AXIP_Inventory::auditedDeletion($root, $remove, $digest, $delete['id']),
         'delete removes only unchanged archived bytes and retains the authorization audit');
+
+    $scheduleId=$setSchedule('archive');
+    CM_FIDO_Queue_Schedule::ensureEvents();
+    $event=wp_get_scheduled_event(CM_FIDO_Queue_Schedule::HOOK,['spool']);
+    maintenance_check($event && $event->interval===17*60,'the configured WordPress cron interval schedules a recurring event');
+    $new=$write(2400,"Welcome to TEST\r");
+    $q->start(1,'archive',['peer'=>$peer,'min'=>'1'],'idle','',$scheduleId);
+    $plan=$q->tick();
+    $applied=$q->tick();
+    maintenance_check($plan['state']==='approved' && $applied['done']===$plan['total'] && is_file("$root/.quarantine/$new.json"),
+        'scheduled archive applies to eligible frames without a manual confirmation');
+
+    $scheduleId=$setSchedule('delete',25);
+    CM_FIDO_Queue_Schedule::ensureEvents();
+    $event=wp_get_scheduled_event(CM_FIDO_Queue_Schedule::HOOK,['spool']);
+    maintenance_check($event && $event->interval===25*60,'editing the interval replaces the old cron event');
+    $q->start(1,'delete',['peer'=>$peer,'min'=>'1'],'idle','',$scheduleId);
+    maintenance_check($q->tick()['state']==='approved','scheduled deletion has a digest-checked manifest');
+    update_option($scheduleOption,[],false);
+    maintenance_check($q->tick()['state']==='cancelled' && is_file("$root/.quarantine/$new.json"),
+        'disabling the schedule before apply cancels a pending deletion');
+    $scheduleId=$setSchedule('delete');
+    $q->start(1,'delete',['peer'=>$peer,'min'=>'1'],'idle','',$scheduleId);
+    $plan=$q->tick();
+    $result=$q->tick();
+    maintenance_check($result['state']==='complete' && $result['done']===$plan['total'] && !is_file("$root/.quarantine/$new.json")
+        && is_file("$root/$bad.json"), 'scheduled deletion empties the eligible archive and leaves protected pending files intact');
 } finally {
     foreach ([CM_FIDO_Packet_Bulletins::deferred_table(),CM_FIDO_Packet_Bulletins::events_table(),CM_FIDO_Packet_Bulletins::bids_table()] as $table)
         $wpdb->delete($table,['bid_key'=>$bid]);
     if ($old===null) delete_option('cm_fido_packet_mail_config');
     else update_option('cm_fido_packet_mail_config',$old);
+    wp_clear_scheduled_hook(CM_FIDO_Queue_Schedule::HOOK,['spool']);
+    if ($oldSchedule===null) delete_option($scheduleOption);
+    else update_option($scheduleOption,$oldSchedule,false);
+    if ($oldEvent) wp_schedule_event($oldEvent->timestamp,$oldEvent->schedule,$oldEvent->hook,$oldEvent->args);
     fbb_test_cleanup($peer);
     foreach (['/.maintenance','/.quarantine',''] as $sub) {
         foreach (glob($root.$sub.'/*') ?: [] as $file) unlink($file);

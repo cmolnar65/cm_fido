@@ -71,7 +71,7 @@ final class CM_FIDO_AXIP_Maintenance
         return array_slice($history,0,20);
     }
 
-    public function start(int $actor,string $operation,array $filters=[],string $mode='idle',string $rollback=''): array
+    public function start(int $actor,string $operation,array $filters=[],string $mode='idle',string $rollback='',string $scheduleId=''): array
     {
         $lock=$this->lock();
         $current=$this->status();
@@ -94,9 +94,14 @@ final class CM_FIDO_AXIP_Maintenance
             $filters[$key]=trim($value);
         }
         if ($operation==='recover') $mode='offline';
-        return $this->save(['id'=>bin2hex(random_bytes(16)),'actor'=>$actor,'operation'=>$operation,'mode'=>$mode,
+        $job = ['id'=>bin2hex(random_bytes(16)),'actor'=>$actor,'operation'=>$operation,'mode'=>$mode,
             'filters'=>$filters,'rollback'=>$rollback,'state'=>'queued','created'=>time(),'expires'=>time()+1800,
-            'counts'=>[],'scanned'=>0,'total'=>0,'done'=>0,'skipped'=>0]);
+            'counts'=>[],'scanned'=>0,'total'=>0,'done'=>0,'skipped'=>0];
+        if ($scheduleId !== '') {
+            $job['schedule_id'] = $scheduleId;
+            if ($rollback !== '' || !CM_FIDO_Queue_Schedule::spoolAuthorized($job)) throw new RuntimeException('Schedule has changed.');
+        }
+        return $this->save($job);
     }
 
     public function command(int $actor,string $id,string $command,bool $confirmDelete=false): array
@@ -170,6 +175,14 @@ final class CM_FIDO_AXIP_Maintenance
         $job['total']=count($plan);
         $job['state']='preview';
         $job['expires']=time()+1800;
+        if (isset($job['schedule_id'])) {
+            if (!CM_FIDO_Queue_Schedule::spoolAuthorized($job)) {
+                $job['state']='cancelled';
+            } else {
+                $job['state']=$plan ? 'approved' : 'complete';
+                $job['expires']=time()+3600;
+            }
+        }
         return $this->save($job);
     }
 
@@ -212,6 +225,9 @@ final class CM_FIDO_AXIP_Maintenance
         try {
             clean_user_cache($job['actor']);
             if (!user_can($job['actor'],'manage_options')) return $this->save(['state'=>'cancelled']+$job);
+            if (isset($job['schedule_id']) && !CM_FIDO_Queue_Schedule::spoolAuthorized($job)) {
+                return $this->save(['state'=>'cancelled']+$job);
+            }
             if ($scan) return $this->preview($job);
             try { $spoolLock=$parentLock ?? CM_FIDO_AXIP_Inventory::lock($this->root); }
             catch (RuntimeException $e) { return $this->save(['state'=>'waiting']+$job); }

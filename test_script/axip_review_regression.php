@@ -86,10 +86,76 @@ try {
     ob_start();
     CM_FIDO_FBB_Recovery_Admin::render();
     $page=ob_get_clean();
-    review_check(str_contains($page,'retain evidence') && str_contains($page,'archive_frame')
-        && !str_contains($page,hash('sha256','corrupt')),'admin can review filtered history without raw evidence');
+    review_check(str_contains($page,'All open records matching the filter, across all pages') && !str_contains($page,'retain evidence'),
+        'the default view focuses on open records and offers an all-pages action');
+    $_GET['history']='1';
+    ob_start();
+    CM_FIDO_FBB_Recovery_Admin::render();
+    $history=ob_get_clean();
+    review_check(str_contains($history,'retain evidence') && str_contains($history,'archive_frame')
+        && !str_contains($history,hash('sha256','corrupt')),'admin can review filtered history without raw evidence');
+
+    $standalone = fbb_test_peer(8);
+    $session = bin2hex(random_bytes(16));
+    $frames = [];
+    for ($i = 0; $i < 51; ++$i) {
+        $frame = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
+        if (!CM_FIDO_FBB_Recovery_DB::claim($standalone, $session, $frame)) throw new RuntimeException('Cannot retain fixture frame.');
+        $frames[] = $frame;
+    }
+    $evidence = json_encode(['peer_callsign'=>$standalone, 'frame_base64'=>base64_encode('off-air evidence')]);
+    file_put_contents("$dir/{$frames[0]}.json", $evidence);
+    $cutoff = gmdate('Y-m-d H:i:s', time() - HOUR_IN_SECONDS);
+    $older = gmdate('Y-m-d H:i:s', time() - 2 * HOUR_IN_SECONDS);
+    $wpdb->update(CM_FIDO_FBB_Recovery_DB::table(), ['updated_at'=>$older], ['frame_id'=>$frames[0]]);
+    $scheduled = CM_FIDO_FBB_Bulk_Recovery_Admin::previewQueue('archive', 1, $dir, $standalone, '', $cutoff);
+    review_check($scheduled['jobs'] === [] && str_contains(implode(' ', $scheduled['excluded']), 'too recent'),
+        'scheduled archive cannot retire a recent claim grouped with an older one');
+    $batch = CM_FIDO_FBB_Bulk_Recovery_Admin::previewQueue('archive', 1, $dir, $standalone);
+    review_check(count($batch['jobs']) === 1 && str_contains(implode(' ', $batch['messages']), '51 recovery records')
+        && str_contains(implode(' ', $batch['messages']), $frames[50] . ' is absent'), 'all pages preview a standalone hold and disclose missing bytes');
+    file_put_contents("$dir/{$frames[0]}.json", $evidence . "\n");
+    CM_FIDO_FBB_Bulk_Recovery_Admin::apply($batch['jobs'], 'Off-air stale preview', 1, $dir, $completed);
+    review_check($completed === 0, 'changed frame evidence invalidates the whole-session preview');
+    $batch = CM_FIDO_FBB_Bulk_Recovery_Admin::previewQueue('archive', 1, $dir, $standalone);
+    CM_FIDO_FBB_Bulk_Recovery_Admin::apply($batch['jobs'], 'Off-air whole-queue archive', 1, $dir, $completed);
+    $retired = array_filter(CM_FIDO_FBB_Recovery_DB::listPeer($standalone), static fn(array $row): bool =>
+        $row['record_type'] === 'claim' && $row['resolution'] === 'retired_no_replay');
+    review_check($completed === 1 && count($retired) === 51 && file_get_contents("$dir/{$frames[0]}.json") === $evidence . "\n",
+        'one confirmation retires the entire standalone hold and leaves the spool evidence intact');
+
+    $retryBid = 'T' . strtoupper(bin2hex(random_bytes(5)));
+    $bidTable = CM_FIDO_Packet_Bulletins::bids_table();
+    $utc = gmdate('Y-m-d H:i:s', time() - 2 * HOUR_IN_SECONDS);
+    review_check($wpdb->insert($bidTable, ['bid_key'=>$retryBid,'message_type'=>'B','storage_type'=>'incoming','state'=>'receiving',
+        'source_map_peer'=>$standalone,'source_bbs'=>'TEST','received_at'=>$utc,'updated_at'=>$utc]) === 1, 'seed one empty receiving BID');
+    $batch = CM_FIDO_FBB_Bulk_Recovery_Admin::previewQueue('reprocess', 1, $dir, $standalone, $retryBid, gmdate('Y-m-d H:i:s', time() - HOUR_IN_SECONDS));
+    review_check(count($batch['jobs']) === 1, 'scheduled reprocess includes a stale empty receiving reservation');
+    $wpdb->update($bidTable, ['updated_at'=>gmdate('Y-m-d H:i:s')], ['bid_key'=>$retryBid]);
+    CM_FIDO_FBB_Bulk_Recovery_Admin::apply($batch['jobs'], 'Off-air BID retry preview', 1, $dir, $completed);
+    review_check($completed === 0 && CM_FIDO_FBB_Recovery_DB::listReceivingBids(1, 0, $standalone, $retryBid) !== [],
+        'changed receiving reservation is preserved even if there is still no stored message');
+    $wpdb->update($bidTable, ['updated_at'=>$utc], ['bid_key'=>$retryBid]);
+    $scheduleKey = CM_FIDO_Queue_Schedule::HOOK . '_fbb';
+    $oldSchedule = get_option($scheduleKey, null);
+    $oldResult = get_option($scheduleKey . '_last', null);
+    update_option($scheduleKey, ['id'=>bin2hex(random_bytes(16)), 'actor'=>1, 'operation'=>'reprocess',
+        'age'=>1, 'minutes'=>15, 'peer'=>$standalone], false);
+    do_action(CM_FIDO_Queue_Schedule::HOOK, 'fbb');
+    $run = get_option($scheduleKey . '_last', []);
+    review_check(str_contains($run['message'] ?? '', '1 of 1') && CM_FIDO_FBB_Recovery_DB::listReceivingBids(1, 0, $standalone, $retryBid) === [],
+        'the WordPress cron callback releases the verified empty BID and records its outcome');
 } finally {
     fbb_test_cleanup($peer);
+    if (isset($standalone)) fbb_test_cleanup($standalone);
+    if (isset($retryBid)) $wpdb->delete($bidTable, ['bid_key'=>$retryBid]);
+    if (isset($scheduleKey)) {
+        foreach ([$scheduleKey=>$oldSchedule, $scheduleKey . '_last'=>$oldResult] as $name=>$value) {
+            if ($value === null) delete_option($name);
+            else update_option($name, $value, false);
+        }
+    }
+    if (!empty($frames)) @unlink("$dir/{$frames[0]}.json");
     @unlink($file);
     @unlink("$dir/.quarantine/$id.json");
     @rmdir("$dir/.quarantine");

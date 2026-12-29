@@ -34,7 +34,7 @@ final class CM_FIDO_FBB_Retire_Receiver
             throw new InvalidArgumentException('Supply a frame ID or UTC frame timestamp followed by a hyphen. Apply requires the preview token and an operator note.');
         }
         $root = realpath($spool);
-        if ($root === false || $root === '/' || !is_dir($root) || !is_readable($root)) {
+        if ($root === false || $root === '/' || !is_dir($root) || !is_readable($root) || !is_executable($root)) {
             throw new RuntimeException('The AX/IP spool is unavailable. Specify the worker spool with --spool.');
         }
         if (!CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer)) {
@@ -48,9 +48,11 @@ final class CM_FIDO_FBB_Retire_Receiver
                 throw new RuntimeException('Cannot start the recovery transaction.');
             }
             $transaction = true;
-            [$session, $rows, $frames] = self::review($peer, $frame, $root);
+            [$session, $rows, $frames, $missing] = self::review($peer, $frame, $root);
             $receiving = CM_FIDO_FBB_Recovery_DB::listReceivingBids(0, 0, $peer);
-            $archive = wp_json_encode(['spool' => $root, 'records' => $rows, 'frames' => $frames], JSON_THROW_ON_ERROR);
+            $retainedBids = array_column($receiving, 'bid_key');
+            $archive = wp_json_encode(['spool' => $root, 'records' => $rows, 'frames' => $frames,
+                'missing_frames' => $missing, 'receiving_bids_retained' => $retainedBids], JSON_THROW_ON_ERROR);
             if (!is_string($archive) || strlen($archive) > 8388608) {
                 throw new RuntimeException('The retained session is too large to archive in one transaction.');
             }
@@ -75,7 +77,8 @@ final class CM_FIDO_FBB_Retire_Receiver
                 'reviewed_records' => array_map(static fn(array $row): array => array_intersect_key($row,
                     array_flip(['record_id', 'record_type', 'frame_id', 'sequence_no', 'state', 'version', 'updated_at'])), $rows),
                 'preserved_frames' => array_keys($frames),
-                'receiving_bids_retained' => array_column($receiving, 'bid_key'),
+                'missing_frames' => $missing,
+                'receiving_bids_retained' => $retainedBids,
                 'archive_id' => $archiveId,
                 'preview_token' => $token,
             ];
@@ -104,17 +107,47 @@ final class CM_FIDO_FBB_Retire_Receiver
         $claims = array_values(array_filter($rows, static fn(array $row): bool => $row['record_type'] === 'claim'));
         $matches = array_values(array_filter($claims, static fn(array $row): bool => str_starts_with($row['frame_id'], $anchor)));
         $intents = array_values(array_filter($rows, static fn(array $row): bool => $row['record_type'] === 'intent'));
-        if (count($matches) !== 1 || count($intents) !== 1) {
-            throw new RuntimeException('The frame must identify one open claim and the peer must have one unresolved receiver send intent.');
+        if (count($matches) !== 1) {
+            throw new RuntimeException(__('Select one open frame claim to identify the receiver session.', 'anything-goes-bbs'));
         }
         $session = $matches[0]['owner_session'];
-        $intent = $intents[0];
+        $ids = array_column($claims, 'frame_id');
+        if (!preg_match('/\A[a-f0-9]{32}\z/D', $session) || count($intents) > 1) {
+            throw new RuntimeException(__('The receiver records need separate review before they can be archived together.', 'anything-goes-bbs'));
+        }
+        $intent = $intents[0] ?? null;
+        if ($intent !== null) {
+            self::checkIntent($intent, $peer, $session, $ids);
+        }
+        $frames = [];
+        $missing = [];
+        foreach ($claims as $claim) {
+            $id = $claim['frame_id'];
+            if ($claim['owner_session'] !== $session || $claim['resolution'] !== ''
+                || !preg_match('/\A[0-9]{14}-[a-f0-9]{16}\z/D', $id) || $claim['record_id'] !== hash('sha256', 'claim:' . $id)) {
+                throw new RuntimeException('Another session or a certified cleanup claim needs separate review.');
+            }
+            $bytes = self::readFrame($spool, $peer, $id, $intent === null);
+            if ($bytes === null) {
+                $missing[] = $id;
+            } else {
+                $frames[$id] = $bytes;
+            }
+        }
+        foreach ($rows as $row) {
+            if ($row['record_type'] === 'checkpoint') {
+                self::checkCheckpoint($row, $peer, $ids, $intent['created_at'] ?? null);
+            }
+        }
+        return [$session, $rows, $frames, $missing];
+    }
+
+    private static function checkIntent(array $intent, string $peer, string $session, array $ids): void
+    {
         $expectedId = hash('sha256', "intent:$peer:$session:" . $intent['sequence_no']);
-        if (!preg_match('/\A[a-f0-9]{32}\z/D', $session) || $intent['owner_session'] !== $session
-            || $intent['record_id'] !== $expectedId) {
+        if ($intent['owner_session'] !== $session || $intent['record_id'] !== $expectedId) {
             throw new RuntimeException('The send intent and selected claim do not belong to the same receiver session.');
         }
-        $ids = array_column($claims, 'frame_id');
         $intentFrames = json_decode($intent['payload']);
         if (!is_array($intentFrames) || array_values($intentFrames) !== $intentFrames
             || array_filter($intentFrames, 'is_string') !== $intentFrames) {
@@ -125,40 +158,39 @@ final class CM_FIDO_FBB_Retire_Receiver
         if ($intentFrames !== $ids) {
             throw new RuntimeException('The send intent must identify the exact set of unresolved frame claims.');
         }
-        $frames = [];
-        foreach ($claims as $claim) {
-            $id = $claim['frame_id'];
-            if ($claim['owner_session'] !== $session || $claim['resolution'] !== ''
-                || !preg_match('/\A[0-9]{14}-[a-f0-9]{16}\z/D', $id) || $claim['record_id'] !== hash('sha256', 'claim:' . $id)) {
-                throw new RuntimeException('Another session or a certified cleanup claim needs separate review.');
-            }
-            $frames[$id] = self::readFrame($spool, $peer, $id);
-        }
-        foreach ($rows as $row) {
-            if ($row['record_type'] === 'checkpoint') {
-                self::checkCheckpoint($row, $peer, $ids, $intent['created_at']);
-            }
-        }
-        return [$session, $rows, $frames];
     }
 
-    private static function checkCheckpoint(array $row, string $peer, array $ids, string $intentCreated): void
+    private static function checkCheckpoint(array $row, string $peer, array $ids, ?string $intentCreated): void
     {
         $state = json_decode($row['payload'], true);
-        if ($row['record_id'] !== hash('sha256', 'checkpoint:' . $peer) || $row['updated_at'] > $intentCreated
+        if ($row['record_id'] !== hash('sha256', 'checkpoint:' . $peer) || ($intentCreated !== null && $row['updated_at'] > $intentCreated)
             || ($state['peer'] ?? null) !== $peer || !is_string($state['phase'] ?? null)
             || !is_array($state['pending_queue_ids'] ?? null) || !is_array($state['safe_queue_ids'] ?? [])) {
             throw new RuntimeException('The current checkpoint cannot be associated with the selected receiver session.');
         }
         $references = array_merge($state['pending_queue_ids'], $state['safe_queue_ids'] ?? []);
+        if ($intentCreated === null && $references === [] && empty($state['receiving']) && empty($state['proposals'])
+            && empty($state['line_buffer']) && empty($state['binary_payload_base64'])) {
+            return;
+        }
         if (!$references || array_filter($references, 'is_string') !== $references || array_diff($references, $ids)) {
             throw new RuntimeException('The current checkpoint references unreviewed receiver data.');
         }
     }
 
-    private static function readFrame(string $spool, string $peer, string $id): string
+    private static function readFrame(string $spool, string $peer, string $id, bool $allowMissing): ?string
     {
         $path = "$spool/$id.json";
+        if ($allowMissing && !is_link($path) && !file_exists($path)) {
+            $archive = "$spool/.quarantine";
+            if (is_link($archive) || (file_exists($archive) && (!is_dir($archive) || !is_executable($archive)))) {
+                throw new RuntimeException(__('WordPress cannot safely check the AX/IP archive for the staged frame.', 'anything-goes-bbs'));
+            }
+            $path = "$archive/$id.json";
+            if (!is_link($path) && !file_exists($path)) {
+                return null;
+            }
+        }
         if (is_link($path) || !is_file($path)) {
             throw new RuntimeException('The original staged frame is missing or unsafe: ' . $id);
         }

@@ -5,7 +5,7 @@ require_once __DIR__.'/class-cm-fido-axip-maintenance.php';
 
 final class CM_FIDO_AXIP_Maintenance_Admin
 {
-    private static function schedule(int $delay): void
+    public static function wake(int $delay): void
     {
         $hook=CM_FIDO_AXIP_Maintenance::HOOK;
         if (!wp_next_scheduled($hook)) wp_schedule_single_event(time()+$delay,$hook);
@@ -15,7 +15,7 @@ final class CM_FIDO_AXIP_Maintenance_Admin
     {
         $queue=new CM_FIDO_AXIP_Maintenance(CM_FIDO_AXIP_Inventory::ROOT);
         // Leave a watchdog before analysis so a terminated cron request can be resumed.
-        self::schedule(60);
+        self::wake(60);
         $job=$queue->tick();
         if (!in_array($job['state'],['busy','approved','waiting','scanning','queued','preview'],true)) {
             wp_clear_scheduled_hook(CM_FIDO_AXIP_Maintenance::HOOK);
@@ -37,7 +37,7 @@ final class CM_FIDO_AXIP_Maintenance_Admin
                 'status','report'=>$queue->status(),
                 default=>throw new RuntimeException('Invalid action.')
             };
-            if (in_array($action,['start','approve'],true)) self::schedule(1);
+            if (in_array($action,['start','approve'],true)) self::wake(1);
             $result=['job'=>$job];
             if ($action==='report') $result['rows']=$queue->report($data['id'],(int)$data['page']);
             if ($action==='status') $result['history']=$queue->history();
@@ -77,5 +77,6 @@ final class CM_FIDO_AXIP_Maintenance_Admin
             <p>Reprocess waits for the AX/IP worker to be stopped. Other actions can run when it is idle. Protected records stay in place.</p>
         </section>
         <?php
+        CM_FIDO_Queue_Schedule::controls('spool');
     }
 }

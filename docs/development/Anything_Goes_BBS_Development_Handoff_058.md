@@ -36,6 +36,14 @@ The off-air regression receives a B1 bulletin, rejects its repeat offer, then ha
 
 The duplicate-only case reproduced the stall on `cf60756184d0`. With the changes in `6447b7f2492e`, PHP lint passed for 403 files and all 128 regression scripts passed, including fresh installation and upgrade from 0.5.8. The RF/FBB and terminal sysop probes passed 34 and 56 checks respectively. These runs used disposable WordPress/MariaDB and simulated links.
 
+### Bulk recovery and scheduled queue maintenance
+
+The **FBB Recovery** preview covers all open records in the current filter across all pages. A standalone receiver claim can be archived without a send intent. Check that the preview shows available frame evidence and identifies any frames absent from the spool. After confirmation, verify that retired claims cannot replay and that stored mail and resolved outbound BIDs are preserved. The **AX/IP inbound spool** supports permanent deletion of eligible archived files through the existing digest and ownership checks.
+
+Both pages have [scheduled queue maintenance](../AXIP-Persistence-and-Isolation.md#schedule-queue-maintenance). Verify the schedules are off on a fresh installation. On a disposable station, set a short interval and an appropriate age, then verify the next and last UTC runs, changing or disabling the schedule, and the result for a busy peer. On an isolated spool, test all three scheduled actions and verify that the reprocessing job waits for exclusive offline ownership. Do not run destructive acceptance checks against production spool files. Include the JNOS NET/ROM reverse-poll regression whenever recovery behavior changes.
+
+For the uncommitted queue changes based on `12e4088dbce7`, PHP lint passed for 405 files and all 128 regression scripts passed on the disposable site. The off-air RF/FBB and terminal sysop probes passed 34 and 56 checks. The regressions cover all three scheduled spool actions, cancellation before pending deletion, a 51-claim all-pages retirement, an empty receiving BID retry through the cron callback, and the JNOS NET/ROM exchange.
+
 ### 0.6.0 Plugin Check remediation
 
 The original `9c79a0b106d1` development package had 127 errors and 143 warnings. The remediation package `anything-goes-bbs-82124c352102.zip` returned zero findings in the 31 default static checks, five runtime checks and four focused package checks with Plugin Check 2.2.0, WordPress 6.8.12, PHP 8.4.27 and WP-CLI 3.0.1. The work adds output escaping, input validation and translator comments, with individual exceptions for prepared live queries, transaction and lock ownership, and native file and stream semantics. See [the Plugin Check runbook](Plugin_Check.md).

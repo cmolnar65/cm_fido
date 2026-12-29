@@ -555,10 +555,10 @@ final class CM_FIDO_FBB_Recovery_DB
      * Retain an audit row. A retry decision removes only the empty reservation,
      * and only after all known inbound storage tables were checked successfully.
      */
-    public static function resolveReceivingBid(string $peer, string $bid, string $decision, string $note, int $userId): bool
+    public static function resolveReceivingBid(string $peer, string $bid, string $decision, string $note, int $userId, ?array $expected = null): bool
     {
         if ($userId < 1) return false;
-        return self::reconcileBid($peer,$bid,$decision,$note,$userId);
+        return self::reconcileBid($peer,$bid,$decision,$note,$userId,$expected);
     }
 
     private static function repairStoredBid(string $peer, string $bid): bool
@@ -566,7 +566,7 @@ final class CM_FIDO_FBB_Recovery_DB
         return self::reconcileBid($peer,$bid,'confirm_existing_storage','Worker verified existing storage on startup',0);
     }
 
-    private static function reconcileBid(string $peer, string $bid, string $decision, string $note, int $userId): bool
+    private static function reconcileBid(string $peer, string $bid, string $decision, string $note, int $userId, ?array $expected = null): bool
     {
         self::ready();
         $peer = self::normalizePeer($peer);
@@ -584,8 +584,13 @@ final class CM_FIDO_FBB_Recovery_DB
             if ($wpdb->query('START TRANSACTION') === false) return false;
             $started = true;
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lock the BID row during operator reconciliation.
-            $row = $wpdb->get_row($wpdb->prepare("SELECT bid_key,message_type,storage_type,storage_id,state,source_map_peer,source_bbs,received_at FROM %i WHERE bid_key=%s FOR UPDATE", $bidTable, $bid), ARRAY_A);
+            $row = $wpdb->get_row($wpdb->prepare("SELECT bid_key,message_type,storage_type,storage_id,state,source_map_peer,source_bbs,received_at,updated_at FROM %i WHERE bid_key=%s FOR UPDATE", $bidTable, $bid), ARRAY_A);
             if ($wpdb->last_error !== '' || !is_array($row) || $row['state'] !== 'receiving' || strtoupper((string) $row['source_map_peer']) !== $peer || $row['storage_id'] !== null) return false;
+            if ($expected !== null) {
+                foreach ($expected as $field => $value) {
+                    if (!array_key_exists($field, $row) || $row[$field] !== $value) return false;
+                }
+            }
 
             $tables = [
                 ['type'=>'incoming','table'=>CM_FIDO_Packet_Bulletins::incoming_table(),'column'=>'bid_key'],
