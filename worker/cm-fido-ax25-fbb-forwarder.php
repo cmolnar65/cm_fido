@@ -607,6 +607,20 @@ final class CM_FIDO_AX25_FBB_Forwarder
             'age'=>empty($this->netrom[$peer]['pending']) ? 0 : time()-($this->netrom[$peer]['since'] ?? time())];
     }
 
+    public function queueDirectAxipText(string $peer, string $bytes, CM_FIDO_AX25_Link_Engine $links): bool
+    {
+        $session = $this->sessions[$peer] ?? [];
+        // BPQ B2 waits for another turn after a fully duplicate block. Admit FS
+        // and FF as one write so backpressure cannot split the reply.
+        if ($this->transport === 'ax25' && $this->transportPort === 1
+            && ($session['phase'] ?? '') === 'reverse_receive' && ($session['mode'] ?? '') === 'FC'
+            && strncasecmp($session['remote_sid'] ?? '', 'BPQ-', 4) === 0
+            && preg_match('/\AFS -{1,5}\r\z/', $bytes)) {
+            $bytes .= "FF\r";
+        }
+        return $links->sendApplication($peer, $bytes);
+    }
+
     public function queueNetromText(string $peer, string $bytes): bool
     {
         if (!isset($this->netrom[$peer]) || $this->netrom[$peer]['circuit']->closed) {

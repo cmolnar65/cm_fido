@@ -15,9 +15,10 @@ function check_b2_retry(bool $ok, string $label): void
 $node = 'KO4YAW-7';
 $peer = 'KC2NJV-8';
 $bid = '21305_KC2NJV';
+$duplicates = ['32682_LU9DCE', '19459_VA2OPS', '32684_LU9DCE', '29383_N4SD'];
 $table = CM_FIDO_Packet_Bulletins::bids_table();
-$reservation = static fn() => $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE bid_key=%s', $table, $bid), ARRAY_A);
-if (CM_FIDO_FBB_Recovery_DB::listPeer($peer) || $reservation() !== null) {
+$reservation = static fn(?string $key = null) => $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE bid_key=%s', $table, $key ?? $bid), ARRAY_A);
+if (CM_FIDO_FBB_Recovery_DB::listPeer($peer) || array_filter(array_map($reservation, [$bid, ...$duplicates]))) {
     throw new RuntimeException('The disposable site already has data for this exact fixture.');
 }
 $spool = sys_get_temp_dir() . '/axip-b2-retry-' . bin2hex(random_bytes(8));
@@ -41,7 +42,9 @@ $receive = static function (string $frame) use ($peer, $node, $links, $sendFrame
     $links->handle(['source'=>$peer, 'destination'=>$node, 'address_count'=>2, 'frame'=>$frame],
         $peer, $sendFrame, $log);
 };
-$sendText = static fn(string $destination, string $bytes): bool => $links->sendApplication($destination, $bytes);
+$sendText = static function (string $destination, string $bytes) use ($links, &$forwarder): bool {
+    return $forwarder->queueDirectAxipText($destination, $bytes, $links);
+};
 $finish = static function (string $id) use ($spool, &$usage): bool {
     return cm_fido_axip_finish_spool($spool, $usage, $id, false);
 };
@@ -129,6 +132,7 @@ $block = "FC EM 21305_KC2NJV 726 491 0\rF> C3\r";
 $partialBid = 'B2' . strtoupper(bin2hex(random_bytes(4)));
 $outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
 $outId = null;
+$storedDuplicates = [];
 try {
     $outBid = strtoupper(bin2hex(random_bytes(5)));
     $utc = gmdate('Y-m-d H:i:s');
@@ -197,15 +201,41 @@ try {
     $committed = $reservation();
     check_b2_retry($committed['received_at'] === $row['received_at'] && $committed['storage_id'] !== null,
         'the same BID reservation becomes durable message storage');
-    $offer($block, "FS -\r");
+
+    // Model LinBPQ 6.0.26.1: after an all-rejected FS, it waits for FF before offering more or sending FQ.
+    $duplicateLines = '';
+    foreach ($duplicates as $duplicate) {
+        if ($wpdb->insert($table, ['bid_key'=>$duplicate, 'message_type'=>'B', 'state'=>'stored',
+            'storage_type'=>'bulletin', 'source_map_peer'=>$peer, 'received_at'=>$utc, 'updated_at'=>$utc]) !== 1) {
+            throw new RuntimeException('Cannot seed an already received bulletin BID.');
+        }
+        $storedDuplicates[$duplicate] = $reservation($duplicate);
+        $duplicateLines .= "FC EM $duplicate 726 491 0\r";
+    }
+    $before = count($wire);
+    $ingest($duplicateLines . sprintf("F> %02X\r", -array_sum(unpack('C*', $duplicateLines)) & 0xff));
+    $wait(static function () use (&$wire, $before): bool { return count($wire) > $before; }, 'four-duplicate proposal reply');
+    if ($wire[$before] === "FS ----\r") {
+        $wait(static fn(): bool => $entries->getValue($service)[$peer]['current'] === null, 'duplicate reply reaches the idle receiver');
+        $aged = $entries->getValue($service);
+        $aged[$peer]['last'] -= 181;
+        $entries->setValue($service, $aged);
+        $wait(static fn(): bool => !$service->hasActiveConversation($peer), 'duplicate-only receiver shuts down');
+        check_b2_retry(!in_array('receiver_idle_timeout', array_column($events, 'diagnostic'), true),
+            'duplicate-only B2 reply must advance the turn before receiver_idle_timeout');
+    }
+    check_b2_retry($wire[$before] === "FS ----\rFF\r", 'all four duplicate marks and the next turn go out in a single AX.25 write');
     $ingest("FQ\r");
     $wait(static fn(): bool => !$service->hasActiveConversation($peer), 'B2 receiver finishes after peer quit');
     check_b2_retry(in_array('packet_fbb_reverse_completed', array_column($events, 'event'), true)
-        && $reservation() === $committed, 'the reverse poll completes and the stored duplicate stays unchanged');
+        && $reservation() === $committed, 'the reverse poll completes and the committed personal BID stays unchanged');
+    foreach ($storedDuplicates as $duplicate => $stored) {
+        check_b2_retry($reservation($duplicate) === $stored, "duplicate $duplicate stays unchanged");
+    }
 
     $open();
-    $partialOffer = "FC EM $partialBid 726 491 0\r";
-    $partial = $offer($partialOffer . sprintf("F> %02X\r", -array_sum(unpack('C*', $partialOffer)) & 0xff), "FS +\r");
+    $partialOffer = "FC EM $bid 726 491 0\rFC EM $partialBid 726 491 0\r";
+    $partial = $offer($partialOffer . sprintf("F> %02X\r", -array_sum(unpack('C*', $partialOffer)) & 0xff), "FS -+\r");
     $ingest("\x01" . chr(strlen($binaryHeader)) . $binaryHeader . "\x02\x08abc");
     $wait(static fn(): bool => !empty(CM_FIDO_FBB_Recovery_DB::loadCheckpoint($peer)['record_buffer_base64']), 'partial binary data checkpoint');
     $stop();
@@ -220,6 +250,10 @@ try {
     $wpdb->delete(CM_FIDO_Packet_Bulletins::events_table(), ['bid_key'=>$bid]);
     $wpdb->delete($table, ['bid_key'=>$bid]);
     $wpdb->delete($table, ['bid_key'=>$partialBid]);
+    foreach (array_keys($storedDuplicates) as $duplicate) {
+        $wpdb->delete(CM_FIDO_Packet_Bulletins::events_table(), ['bid_key'=>$duplicate]);
+        $wpdb->delete($table, ['bid_key'=>$duplicate]);
+    }
     if ($outId !== null) $wpdb->delete($outbox, ['id'=>$outId]);
     fbb_test_cleanup($peer);
     foreach (glob("$spool/*.json") as $file) unlink($file);

@@ -1254,7 +1254,10 @@ function cm_fido_axip_run(array $options): int
         if ($fbb_forwarder !== null && $fbb_forwarder->usesNetrom($peer_call)) {
             return $fbb_forwarder->queueNetromText($peer_call, $text);
         }
-        if (!$link_engine->sendApplication($peer_call, $text)) {
+        $queued = $fbb_forwarder !== null
+            ? $fbb_forwarder->queueDirectAxipText($peer_call, $text, $link_engine)
+            : $link_engine->sendApplication($peer_call, $text);
+        if (!$queued) {
             $log_link_event(['event' => 'packet_fbb_response_queued_failed', 'peer' => $peer_call]);
             return false;
         }
