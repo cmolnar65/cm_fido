@@ -746,7 +746,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return false;
         }
         if ($this->sessions[$peer]['phase'] === 'waiting_reverse_receiver') {
-            $this->sessions[$peer]['reverse_peer_started'] = true;
+            if (self::hasReverseInput($bytes)) {
+                $this->sessions[$peer]['reverse_peer_started'] = true;
+            }
             return false; // The supervised child holds early input until ready.
         }
         if ($this->applicationActive($peer)) {
@@ -1275,24 +1277,34 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     if (is_array($result['last_transfer'] ?? null)) {
                         $this->rememberTransfer($peer, $result['last_transfer']);
                     }
-                    $incoming = $result['waiting'] ?? [];
+                    $waiting = $result['waiting'] ?? [];
                     if (($result['remaining'] ?? '') !== '') {
-                        array_unshift($incoming,[['data'=>$result['remaining']],$result['frame']]);
+                        array_unshift($waiting, [['data'=>$result['remaining']], $result['frame']]);
+                    }
+                    $incoming = [];
+                    $hasReverseInput = false;
+                    foreach ($waiting as [$request, $id]) {
+                        $bytes = base64_decode($request['data'], true);
+                        if ($id === '' || $bytes === false || $bytes === '') {
+                            throw new RuntimeException('Invalid reverse handoff.');
+                        }
+                        $incoming[] = [$bytes, $id];
+                        $hasReverseInput = $hasReverseInput || self::hasReverseInput($bytes);
                     }
                     // A configured reverse partner may start its own turn before
                     // our next scheduled reverse poll. Pickup sessions remain send-only.
-                    if ($incoming && in_array($this->transport,['ax25','kiss'],true) && (!empty($state['partner']['request_reverse'])
+                    if ($hasReverseInput && in_array($this->transport,['ax25','kiss'],true) && (!empty($state['partner']['request_reverse'])
                         || str_contains((string)($state['script']['types'] ?? ''),'R'))) {
                         $state['reverse_due']=true;
                     }
-                    if ($incoming && (!$dispatch || empty($state['reverse_due']))) {
+                    if ($hasReverseInput && (!$dispatch || empty($state['reverse_due']))) {
                         throw new RuntimeException('No receiver for remaining input.');
                     }
                     if ($result['frame'] !== '' && empty($result['remaining'])) {
                         $state['reply_ids'][] = $result['frame'];
                         if (count($state['reply_ids'])>256) throw new RuntimeException('Too many reply fragments.');
                     }
-                    if (empty($result['partial']) || $incoming) {
+                    if (empty($result['partial']) || $result['phase'] === 'turn') {
                         foreach ($state['reply_ids'] ?? [] as $id) ($this->retireFrame)($id);
                         unset($state['reply_ids']);
                     }
@@ -1300,11 +1312,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
                         $app->close();
                         unset($state['application']);
                         if ($result['phase']==='turn') {
-                            $this->finishSending($peer,$state,(bool)$incoming);
+                            if (!$hasReverseInput) {
+                                foreach ($incoming as [, $id]) ($this->retireFrame)($id);
+                                $incoming = [];
+                            }
+                            $this->finishSending($peer, $state, $hasReverseInput);
                             if (!isset($this->sessions[$peer])) continue;
-                            foreach ($incoming as [$request,$id]) {
-                                $bytes = base64_decode($request['data'],true);
-                                if (!$this->reverseMode($peer) || $id==='' || $bytes===false || $bytes==='') {
+                            foreach ($incoming as [$bytes, $id]) {
+                                if (!$this->reverseMode($peer)) {
                                     throw new RuntimeException('Invalid reverse handoff.');
                                 }
                                 $dispatch($peer,$bytes,$id,$this->usesNetrom($peer));
@@ -1349,6 +1364,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
 
     public function runtimeSnapshot(): array { return $this->lastAttempt; }
 
+    private static function hasReverseInput(string $bytes): bool
+    {
+        // Only FBB line padding is ignorable. Keep other bytes and partial commands intact.
+        return trim($bytes, " \t\r\n") !== '';
+    }
+
     private function finishSending(string $peer, array &$state, bool $alreadySending = false): void
     {
         unset($state['message']);
@@ -1362,7 +1383,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         if (!empty($state['reverse_due'])) {
             $state['phase'] = 'waiting_reverse_receiver';
             $state['started_at'] = microtime(true);
-            $state['reverse_peer_started'] = $alreadySending || !empty($state['buffer']);
+            $state['reverse_peer_started'] = $alreadySending || self::hasReverseInput((string) ($state['buffer'] ?? ''));
             if ($this->startReverseReceiver !== null) {
                 try {
                     ($this->startReverseReceiver)($peer, $this->usesNetrom($peer),

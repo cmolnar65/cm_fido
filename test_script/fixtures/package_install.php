@@ -17,6 +17,8 @@ global $wpdb;
 $plugin = 'anything-goes-bbs/anything-goes-bbs.php';
 $table = $wpdb->prefix . 'cm_fido_netmail';
 $expected_revision = $argv[3] ?? '';
+$recovery_peer = 'N0FBB-7';
+$recovery_spool = ABSPATH . 'fixture-fbb-spool';
 $check = static function (bool $condition, string $message): void {
     if (!$condition) {
         throw new RuntimeException($message);
@@ -55,6 +57,17 @@ if ($stage === 'fresh' || $stage === 'upgrade_before') {
             'packet_sha256'=>hash('sha256', 'package-fixture-packet'),
             'packet_source'=>'N0CALL', 'received_at'=>gmdate('Y-m-d H:i:s'),
         ]) !== false, 'Could not create upgrade sample');
+        $old_session = str_repeat('a', 32);
+        $check(mkdir($recovery_spool, 0700) && CM_FIDO_FBB_Recovery_DB::acquireOwner($recovery_peer),
+            'Could not create an old AX/IP receiver fixture');
+        $check(CM_FIDO_FBB_Recovery_DB::saveCheckpoint($recovery_peer, [
+            'peer'=>$recovery_peer, 'phase'=>'fbb', 'pending_queue_ids'=>['old unmatchable input'],
+        ], true) && CM_FIDO_FBB_Recovery_DB::beginIntent($recovery_peer, $old_session, 1, []),
+            'Could not seed the old AX/IP recovery barriers');
+        CM_FIDO_FBB_Recovery_DB::releaseOwner($recovery_peer);
+        $intent = hash('sha256', "intent:$recovery_peer:$old_session:1");
+        $check(CM_FIDO_FBB_Recovery_DB::resolve($intent, 1, 'do_not_retry', 'Keep the old reply for review.', get_current_user_id()),
+            'Could not seed the old do-not-retry flag');
     }
 } elseif ($stage === 'upgrade_after') {
     $check(is_plugin_active($plugin), 'Upgrade lost plugin activation');
@@ -65,6 +78,27 @@ if ($stage === 'fresh' || $stage === 'upgrade_before') {
     CM_FIDO_Messages::maybe_install();
     $check(get_option('cm_fido_messages_db_version') !== false, 'Schema verification did not repair marker');
     $check((int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE dedupe_key=%s', $table, hash('sha256', 'package-fixture'))) === 1, 'Schema check changed message');
+    require_once WP_PLUGIN_DIR . '/anything-goes-bbs/worker/cm-fido-axip-worker.php';
+    require_once WP_PLUGIN_DIR . '/anything-goes-bbs/worker/class-cm-fido-fbb-retire-receiver.php';
+    $events = [];
+    CM_FIDO_FBB_Retire_Receiver::recoverConfiguredReceivers([$recovery_peer], $recovery_spool,
+        static function (string $id): bool { throw new RuntimeException('Unexpected spool deletion'); },
+        static function (array $event) use (&$events): void { $events[] = $event; });
+    $check(array_column($events, 'event') === ['packet_fbb_recovery_held_for_review'],
+        'The upgraded AX/IP startup did not isolate the old receive hold');
+    $check(CM_FIDO_FBB_Recovery_DB::acquireOwner($recovery_peer), 'A fresh AX/IP receiver cannot claim the peer');
+    try {
+        CM_FIDO_FBB_Recovery_DB::requireCleanStart($recovery_peer);
+        $new_session = str_repeat('b', 32);
+        $check(CM_FIDO_FBB_Recovery_DB::beginIntent($recovery_peer, $new_session, 1, [])
+            && CM_FIDO_FBB_Recovery_DB::finishIntent($recovery_peer, $new_session, 1, true),
+            'The old hold still blocks replies from a fresh AX/IP receiver');
+        $held = array_filter(CM_FIDO_FBB_Recovery_DB::listPeer($recovery_peer), static fn(array $row): bool =>
+            $row['record_type'] === 'intent' && $row['state'] === 'held' && $row['resolution'] === 'do_not_retry');
+        $check(count($held) === 1, 'Upgrade lost the old reply and sysop decision');
+    } finally {
+        CM_FIDO_FBB_Recovery_DB::releaseOwner($recovery_peer);
+    }
 } elseif ($stage === 'reload') {
     $check(is_plugin_active($plugin), 'Plugin not active after reload');
     $check($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table, 'Schema missing after reload');

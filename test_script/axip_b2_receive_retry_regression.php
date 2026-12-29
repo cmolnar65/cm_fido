@@ -92,10 +92,10 @@ $ingest = static function (string $text) use ($peer, $node, $header, $spool, &$u
     });
     return $id;
 };
-$open = static function (?object $message = null) use ($receive, $header, $session, $peer, $forwarder, $ingest, $wait, &$wire): void {
+$open = static function (?object $message = null, bool $reverseDue = true) use ($receive, $header, $session, $peer, $forwarder, $ingest, $wait, &$wire): void {
     $receive($header . "\x3f");
-    $session->setValue($forwarder, [$peer=>['phase'=>'waiting_prompt', 'reverse_due'=>true, 'message'=>$message,
-        'partner'=>['callsign'=>'KC2NJV', 'allow_binary'=>true, 'use_b2'=>true, 'reverse_timeout'=>180], 'script'=>['commands'=>[]],
+    $session->setValue($forwarder, [$peer=>['phase'=>'waiting_prompt', 'reverse_due'=>$reverseDue, 'message'=>$message,
+        'partner'=>['callsign'=>'KC2NJV', 'request_reverse'=>true, 'allow_binary'=>true, 'use_b2'=>true, 'reverse_timeout'=>180], 'script'=>['commands'=>[]],
         'remote_sid'=>'', 'buffer'=>'', 'started_at'=>microtime(true)]]);
     $before = count($wire);
     $ingest("[BPQ-6.0.26.1-B2FWIHJM$]\rde KC2NJV>\r");
@@ -124,23 +124,28 @@ $block = "FC EM 21305_KC2NJV 726 491 0\rF> C3\r";
 $partialBid = 'B2' . strtoupper(bin2hex(random_bytes(4)));
 $secondBid = 'B2' . strtoupper(bin2hex(random_bytes(4)));
 $outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
-$outId = null;
+$outIds = [];
 $storedDuplicates = [];
 $quarantine = CM_FIDO_Packet_Bulletins::quarantine_table();
-try {
+$utc = gmdate('Y-m-d H:i:s');
+$seedOutbound = static function () use ($wpdb, $outbox, $utc, &$outIds): object {
     $outBid = strtoupper(bin2hex(random_bytes(5)));
-    $utc = gmdate('Y-m-d H:i:s');
     $queued = ['bid_key'=>$outBid, 'message_type'=>'P', 'from_user_id'=>0, 'route_lines'=>'', 'raw_headers'=>'',
         'raw_message'=>"MID: $outBid\r\nTO: TEST\r\nBODY: 4\r\n\r\ntest", 'route_peer'=>'KC2NJV', 'route_target'=>'TEST',
         'from_callsign'=>'KO4YAW', 'to_callsign'=>'TEST', 'subject'=>'Off-air duplicate fixture', 'state'=>'ready_route',
         'last_error'=>'', 'created_at'=>$utc, 'updated_at'=>$utc];
     check_b2_retry($wpdb->insert($outbox, $queued) === 1, 'seed the disposable outbound duplicate');
-    $queued['id'] = $outId = (int) $wpdb->insert_id;
-    $open((object) $queued);
+    $queued['id'] = (int) $wpdb->insert_id;
+    $outIds[] = $queued['id'];
+    return (object) $queued;
+};
+try {
+    $originalOffer = $seedOutbound();
+    $open($originalOffer);
     $original = $offer("FS -\r" . $block, "FS +\r");
     $turn = array_values(array_filter($events, static fn(array $event): bool => $event['event'] === 'packet_fbb_reverse_requested'));
     check_b2_retry(($turn[0]['request_sent'] ?? null) === false && $wpdb->get_var($wpdb->prepare(
-        'SELECT state_detail FROM %i WHERE id=%d', $outbox, $outId)) === 'remote_duplicate',
+        'SELECT state_detail FROM %i WHERE id=%d', $outbox, $originalOffer->id)) === 'remote_duplicate',
         'the combined captured reply skips the local duplicate and accepts the peer-initiated B2 turn without FF');
     $row = $reservation();
     check_b2_retry(($row['state'] ?? '') === 'receiving' && is_file("$spool/$original.json"),
@@ -228,6 +233,35 @@ try {
         check_b2_retry($reservation($duplicate) === $stored, "duplicate $duplicate stays unchanged");
     }
 
+    foreach ([true, false] as $reverseDue) {
+        $open($seedOutbound(), $reverseDue);
+        $before = count($wire);
+        $replyId = $ingest("FS -\r\r");
+        $paddingId = $ingest("\n\t ");
+        $wait(static function () use (&$wire, $before): bool { return count($wire) > $before; }, 'turn after a padded duplicate refusal');
+        check_b2_retry(!is_file("$spool/$replyId.json") && !is_file("$spool/$paddingId.json"),
+            'retire the consumed duplicate reply and its blank padding');
+        check_b2_retry($wire[$before] === ($reverseDue ? "FF\r" : "FQ\r"),
+            $reverseDue ? 'padding does not suppress a due reverse turn' : 'padding does not start an unscheduled reverse turn');
+        if ($reverseDue) {
+            $ingest("FQ\r");
+            $wait(static fn(): bool => !$service->hasActiveConversation($peer), 'padded reply followed by peer quit');
+        }
+        $stop();
+    }
+
+    $open($seedOutbound(), false);
+    $before = count($wire);
+    $ingest("FS -\rFC");
+    $ingest(" ");
+    $ingest(substr($block, 3));
+    $wait(static function () use (&$wire, $before): bool { return count($wire) > $before; }, 'fragmented peer-initiated offer');
+    check_b2_retry($wire[$before] === "FS -\rFF\r" && $reservation() === $committed,
+        'fragmented FC with a separate space reaches the reverse receiver intact');
+    $ingest("FQ\r");
+    $wait(static fn(): bool => !$service->hasActiveConversation($peer), 'fragmented offer followed by peer quit');
+    $stop();
+
     $open();
     $partialOffer = "FC EM $bid 726 491 0\rFC EM $partialBid 726 491 0\rFC EM $secondBid 726 491 0\r";
     $partialBlock = $partialOffer . sprintf("F> %02X\r", -array_sum(unpack('C*', $partialOffer)) & 0xff);
@@ -280,7 +314,7 @@ try {
         $wpdb->delete(CM_FIDO_Packet_Bulletins::events_table(), ['bid_key'=>$duplicate]);
         $wpdb->delete($table, ['bid_key'=>$duplicate]);
     }
-    if ($outId !== null) $wpdb->delete($outbox, ['id'=>$outId]);
+    foreach ($outIds as $outId) $wpdb->delete($outbox, ['id'=>$outId]);
     fbb_test_cleanup($peer);
     foreach (glob("$spool/*.json") as $file) unlink($file);
     if (is_dir("$spool/.fbb-sessions")) rmdir("$spool/.fbb-sessions");

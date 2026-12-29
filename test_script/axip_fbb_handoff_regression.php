@@ -192,4 +192,25 @@ $linkTick();
 check_handoff(end($wire)[1] === "FF\r", 'the recovered link requests the reverse turn');
 $receive(0x72, "FQ\r", true);
 check_handoff($signonSender->activePeers() === [], 'the recovered reverse poll completes');
+
+foreach (['FA', 'FC'] as $mode) {
+    $turnWrites = [];
+    $turnForwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW',
+        static function (string $call, string $bytes) use (&$turnWrites): bool {
+            $turnWrites[] = $bytes;
+            return true;
+        }, $log);
+    $waiting = ['phase'=>'waiting_reverse_receiver', 'mode'=>$mode, 'reverse_peer_started'=>false];
+    $sessions->setValue($turnForwarder, [$peer=>$waiting]);
+    $turnForwarder->handleInformation($peer, "\r\n\t ");
+    $turnForwarder->reverseReceiverReady($peer);
+    check_handoff($turnWrites === ["FF\r"], "$mode padding during receiver startup allows FF");
+
+    $turnWrites = [];
+    $sessions->setValue($turnForwarder, [$peer=>$waiting]);
+    $turnForwarder->handleInformation($peer, 'F');
+    $turnForwarder->handleInformation($peer, ' ');
+    $turnForwarder->reverseReceiverReady($peer);
+    check_handoff($turnWrites === [], "$mode fragment during receiver startup suppresses a redundant FF");
+}
 echo "PASS: AX/IP FBB handoff reservation checks\n";
