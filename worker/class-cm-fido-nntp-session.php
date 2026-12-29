@@ -31,7 +31,7 @@ final class CM_FIDO_NNTP_Session
 
     private function supportsPosting(): bool
     {
-        return method_exists($this->source, 'postingAvailable') && $this->source->postingAvailable();
+        return method_exists($this->source, 'postingAvailable') && $this->source->postingAvailable($this->userId);
     }
 
     public function __construct(private object $source, private Closure $authenticate)
@@ -229,7 +229,7 @@ final class CM_FIDO_NNTP_Session
             return;
         }
         yield "215 List follows\r\n";
-        foreach ($this->source->groups() as $name => $group) {
+        foreach ($this->source->groups($this->userId) as $name => $group) {
             if ($pattern !== '' && !self::matches($name, $pattern)) {
                 continue;
             }
@@ -259,7 +259,7 @@ final class CM_FIDO_NNTP_Session
             return;
         }
         yield "231 New groups follow\r\n";
-        foreach ($this->source->groups() as $name => $group) {
+        foreach ($this->source->groups($this->userId) as $name => $group) {
             if (!empty($group['created_at']) && $group['created_at'] > $time->format('Y-m-d H:i:s')) {
                 $mode = !isset($group['read_only']) || $group['read_only'] ? 'n' : 'y';
                 yield "{$name} {$group['last']} {$group['first']} {$mode}\r\n";
@@ -290,7 +290,7 @@ final class CM_FIDO_NNTP_Session
             return;
         }
         $name = $name === '' ? $this->group : strtolower($name);
-        $group = $this->source->groups()[$name] ?? null;
+        $group = $this->source->groups($this->userId)[$name] ?? null;
         if (!$group) {
             yield $name === null ? "412 No group selected\r\n" : "411 No such group\r\n";
             return;
@@ -304,7 +304,7 @@ final class CM_FIDO_NNTP_Session
         $this->current = $group['count'] ? $group['first'] : null;
         yield "211 {$group['count']} {$group['first']} {$group['last']} {$name}\r\n";
         if ($command === 'LISTGROUP') {
-            foreach ($this->source->range($group['id'], $bounds[0], $bounds[1], false, $group['network'] ?? 'packet') as $row) {
+            foreach ($this->source->range($group['id'], $bounds[0], $bounds[1], false, $group['network'] ?? 'packet', $this->userId) as $row) {
                 yield $row->message_number . "\r\n";
             }
             yield ".\r\n";
@@ -319,7 +319,7 @@ final class CM_FIDO_NNTP_Session
             return;
         }
         $byId = str_starts_with($selector, '<');
-        $group = $byId ? null : ($this->source->groups()[$this->group] ?? null);
+        $group = $byId ? null : ($this->source->groups($this->userId)[$this->group] ?? null);
         if (!$byId && !$group) {
             yield "412 No group selected\r\n";
             return;
@@ -329,7 +329,7 @@ final class CM_FIDO_NNTP_Session
             return;
         }
         $row = $this->source->article($group['id'] ?? null, $selector === '' ? (string) $this->current : $selector,
-            $command === 'NEXT' ? '>' : ($command === 'LAST' ? '<' : '='), $group['network'] ?? 'packet');
+            $command === 'NEXT' ? '>' : ($command === 'LAST' ? '<' : '='), $group['network'] ?? 'packet', $this->userId);
         if (!$row) {
             yield $byId ? "430 No such article\r\n" : match ($command) {
                 'NEXT' => "421 No next article\r\n",
@@ -363,7 +363,7 @@ final class CM_FIDO_NNTP_Session
     private function overview(string $argument): iterable
     {
         if (str_starts_with($argument, '<')) {
-            $row = $this->source->article(null, $argument);
+            $row = $this->source->article(null, $argument, '=', 'packet', $this->userId);
             if (!$row) {
                 yield "430 No such article\r\n";
                 return;
@@ -371,7 +371,7 @@ final class CM_FIDO_NNTP_Session
             yield "224 Overview follows\r\n" . $this->overviewLine($row, 0) . ".\r\n";
             return;
         }
-        $group = $this->source->groups()[$this->group] ?? null;
+        $group = $this->source->groups($this->userId)[$this->group] ?? null;
         if (!$group) {
             yield "412 No group selected\r\n";
             return;
@@ -386,7 +386,7 @@ final class CM_FIDO_NNTP_Session
             return;
         }
         $started = false;
-        foreach ($this->source->range($group['id'], $bounds[0], $bounds[1], true, $group['network'] ?? 'packet') as $row) {
+        foreach ($this->source->range($group['id'], $bounds[0], $bounds[1], true, $group['network'] ?? 'packet', $this->userId) as $row) {
             if (!$started) {
                 yield "224 Overview follows\r\n";
                 $started = true;

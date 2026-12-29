@@ -36,7 +36,7 @@ class CM_FIDO_NNTP_Packet
         return '<packet.' . $id . '@' . $this->domain . '>';
     }
 
-    public function groups(): array
+    public function groups(int $user = 0): array
     {
         global $wpdb;
         if ((!$this->areas && !$this->exclude) || !$this->enabled()) {
@@ -45,6 +45,7 @@ class CM_FIDO_NNTP_Packet
         $areas = $this->areaTable();
         $messages = $this->messageTable();
         $allowed = $this->areaCondition();
+        $areaVisibility = $this->areaVisibility($user);
         $visible = $this->visible();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results(
@@ -52,7 +53,7 @@ class CM_FIDO_NNTP_Packet
             $wpdb->prepare("SELECT a.id,a.area_tag,a.display_name,a.created_at,a.next_message_number,COUNT(b.id) AS total,
                 MIN(b.message_number) AS first_number,MAX(b.message_number) AS last_number
              FROM %i a LEFT JOIN %i b ON b.area_id=a.id AND {$visible}
-             WHERE {$allowed} AND a.enabled=1
+             WHERE {$allowed} AND {$areaVisibility}
              GROUP BY a.id,a.area_tag,a.display_name,a.created_at,a.next_message_number ORDER BY a.area_tag", $areas, $messages)
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         );
@@ -69,7 +70,7 @@ class CM_FIDO_NNTP_Packet
         return $groups;
     }
 
-    public function article(?int $area, string $selector, string $direction = '='): ?object
+    public function article(?int $area, string $selector, string $direction = '=', int $user = 0): ?object
     {
         global $wpdb;
         $messages = $this->messageTable();
@@ -78,6 +79,7 @@ class CM_FIDO_NNTP_Packet
             return null;
         }
         $allowed = $this->areaCondition();
+        $areaVisibility = $this->areaVisibility($user);
         $visible = $this->visible();
         if ($selector !== '' && $selector[0] === '<') {
             $match = $this->findMessageId($selector);
@@ -95,14 +97,14 @@ class CM_FIDO_NNTP_Packet
         // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only fixed SQL clauses, prepared predicates or bounded numeric lists are composed here.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $row = $wpdb->get_row($wpdb->prepare("SELECT b.*,a.area_tag FROM %i b INNER JOIN %i a ON a.id=b.area_id
-            WHERE {$visible} AND a.enabled=1 AND {$allowed} AND {$match}
+            WHERE {$visible} AND {$areaVisibility} AND {$allowed} AND {$match}
             ORDER BY b.message_number {$order} LIMIT 1", $messages, $areas));
         // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         return $row ? $this->decorate($row) : null;
     }
 
     /** Page through sparse article numbers while keeping query and response buffers bounded. */
-    public function range(int $area, int $start, int $end, bool $withBody): iterable
+    public function range(int $area, int $start, int $end, bool $withBody, int $user = 0): iterable
     {
         global $wpdb;
         if (in_array($area, $this->areas, true) === $this->exclude || !$this->enabled()) {
@@ -112,13 +114,14 @@ class CM_FIDO_NNTP_Packet
         $areas = $this->areaTable();
         $fields = $withBody ? $this->overviewFields() : 'b.message_number';
         $visible = $this->visible();
+        $areaVisibility = $this->areaVisibility($user);
         $pageSize = $withBody ? 32 : 500;
         while ($start <= $end) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $rows = (array) $wpdb->get_results($wpdb->prepare(
                 // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Compose only fixed SQL clauses, prepared predicates and bounded numeric port lists.
                 "SELECT {$fields} FROM %i b INNER JOIN %i a ON a.id=b.area_id
-                 WHERE b.area_id=%d AND a.enabled=1 AND {$visible} AND b.message_number BETWEEN %d AND %d
+                 WHERE b.area_id=%d AND {$areaVisibility} AND {$visible} AND b.message_number BETWEEN %d AND %d
                  ORDER BY b.message_number LIMIT %d", $messages, $areas, $area, $start, $end, $pageSize
                 // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             ));
@@ -143,6 +146,11 @@ class CM_FIDO_NNTP_Packet
     protected function areaTable(): string
     {
         return CM_FIDO_Packet_Bulletins::areas_table();
+    }
+
+    protected function areaVisibility(int $user): string
+    {
+        return 'a.enabled=1';
     }
 
     protected function messageTable(): string

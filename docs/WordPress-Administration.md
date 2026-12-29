@@ -62,6 +62,7 @@ When Packet Mail is off, its six dependent pages stay unavailable. Their task li
 - **Maintenance & Recovery → AX/IP inbound spool** offers bulk archive, reprocessing and archived file deletion. **FBB recovery** can archive receiver holds or authorize retries across all pages in one preview. Both screens have **Scheduled queue maintenance** with configurable timing, a minimum age and an optional peer filter. See [queue maintenance](AXIP-Persistence-and-Isolation.md#schedule-queue-maintenance).
 - **Users & Security → Caller directory** links WordPress profiles to their mailbox and permission scope. Check the scope before saving. **Emergency operations** shows the authorized user IDs, ports and duration. A banner appears during an active window. See [Personal Mail](Unified-Mail.md).
 - Retention is grouped under **Maintenance & Recovery**. Follow the relevant link to change the original policy. Radio archive retention is per port. Personal trash retention governs restoration. Permanent removal and protocol recovery remain separate.
+- In **Mail & Forwarding → Echomail areas**, expand a row and select **Save area** to update that area. To update a setting across all configured areas, choose **Select all** or **Unselect all** in its column and use **Save bulk changes**. **Downloadable** controls inclusion in caller QWK packets. **Sysop Only** restricts local Web, terminal, QWK, and NNTP access to sysops. Both access settings preserve upstream mail routing.
 
 ## Previous menu names
 

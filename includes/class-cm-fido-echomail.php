@@ -18,7 +18,8 @@ require_once __DIR__ . '/class-cm-fido-packed-message.php';
 
 final class CM_FIDO_EchoMail
 {
-    private const DB_VERSION = '5';
+    private const DB_VERSION = '6';
+    private const BULK_AREA_FIELDS = ['enabled', 'moderated', 'downloadable', 'sysop_only'];
     private const DB_VERSION_OPTION = 'cm_fido_echomail_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_echomail_route_version';
     private const MAX_PACKET_BYTES = 10485760;
@@ -44,6 +45,7 @@ final class CM_FIDO_EchoMail
         add_action(self::OUTBOUND_CRON_HOOK, [self::class, 'process_outbound_queue']);
         add_action('admin_menu', [self::class, 'add_admin_menu']);
         add_action('admin_post_cm_fido_echo_save_area', [self::class, 'save_area']);
+        add_action('admin_post_cm_fido_echo_save_bulk', [self::class, 'save_bulk_area_settings']);
         add_action('admin_post_cm_fido_echo_refresh_backbone', [self::class, 'refresh_backbone_action']);
         add_action('admin_post_cm_fido_echo_save_backbone_schedule', [self::class, 'save_backbone_schedule']);
         add_action('admin_post_cm_fido_echo_areafix_request', [self::class, 'areafix_request']);
@@ -282,6 +284,8 @@ final class CM_FIDO_EchoMail
             display_name varchar(160) NOT NULL DEFAULT '',
             description text NOT NULL,
             enabled tinyint(1) unsigned NOT NULL DEFAULT 1,
+            downloadable tinyint(1) unsigned NOT NULL DEFAULT 1,
+            sysop_only tinyint(1) unsigned NOT NULL DEFAULT 0,
             uplink_address varchar(128) NOT NULL DEFAULT '',
             moderated tinyint(1) unsigned NOT NULL DEFAULT 0,
             moderator_user_id bigint(20) unsigned NULL,
@@ -416,7 +420,7 @@ final class CM_FIDO_EchoMail
         ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
             return;
         }
-        if ((string) get_option(self::DB_VERSION_OPTION, '') !== '4'
+        if ((int) get_option(self::DB_VERSION_OPTION, 0) < 4
             && CM_FIDO_Schema::needsMigration(self::DB_VERSION_OPTION, self::DB_VERSION)) {
             // Backfill stable thread roots for messages stored before thread views existed.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
@@ -1095,8 +1099,7 @@ final class CM_FIDO_EchoMail
         if (!is_user_logged_in()) {
             auth_redirect();
         }
-        $tag = self::normalize_area_tag(sanitize_text_field((string) get_query_var('cm_fido_echo_area')));
-        $area = $tag !== null ? self::find_area_by_tag($tag, true) : null;
+        $area = self::terminal_area((string) get_query_var('cm_fido_echo_area'), ['user_id' => get_current_user_id()]);
         $message = null;
         $thread = [];
         $thread_read = 0;
@@ -1155,8 +1158,9 @@ final class CM_FIDO_EchoMail
             'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, (SELECT COUNT(*) FROM %i total_messages WHERE total_messages.area_id=a.id AND total_messages.status=\'published\') AS message_count,
              (SELECT COUNT(*) FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(ts.last_read_message_number,0)) AS unread_count
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
-             WHERE a.enabled=1 ORDER BY a.area_tag ASC',
-            self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id));
+             WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) ORDER BY a.area_tag ASC',
+            self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id,
+            (int) self::has_sysop_access($user_id)));
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html__('BBS home', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Echomail groups', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to post, or select Download to include unread messages in QWK.', 'anything-goes-bbs') . '</p></header>';
         if (!$areas) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'anything-goes-bbs') . '</div>';
@@ -1457,7 +1461,17 @@ final class CM_FIDO_EchoMail
         $verified = $reader_id < 0
             ? CM_FIDO_Terminal_Callers::verified(0, -$reader_id)
             : CM_FIDO_Terminal_Callers::verified($reader_id);
-        return $verified && !empty($area->enabled) && self::is_subscribed((int) $area->id, $reader_id);
+        return $verified && self::caller_can_read($area, $reader_id) && self::is_subscribed((int) $area->id, $reader_id);
+    }
+
+    public static function has_sysop_access(int $user_id): bool
+    {
+        return $user_id > 0 && user_can($user_id, 'manage_options');
+    }
+
+    private static function caller_can_read(?object $area, int $user_id): bool
+    {
+        return !empty($area->enabled) && (empty($area->sysop_only) || self::has_sysop_access($user_id));
     }
 
     private static function can_moderate($area): bool
@@ -1547,7 +1561,7 @@ final class CM_FIDO_EchoMail
         $area_id = absint($_POST['area_id'] ?? 0);
         check_admin_referer('cm_fido_echo_mark_all_read_' . $area_id);
         $area = self::get_area_by_id($area_id);
-        if (!$area || !$area->enabled) {
+        if (!self::caller_can_read($area, get_current_user_id())) {
             wp_die(esc_html__('That echomail group is not available.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
 
@@ -1609,7 +1623,7 @@ final class CM_FIDO_EchoMail
         $area_id = absint($_POST['area_id'] ?? 0);
         check_admin_referer('cm_fido_echo_view_mode_' . $area_id);
         $area = self::get_area_by_id($area_id);
-        if (!$area || !$area->enabled) {
+        if (!self::caller_can_read($area, get_current_user_id())) {
             wp_die(esc_html__('That echomail group is not available.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
         global $wpdb;
@@ -1802,6 +1816,7 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $state = self::user_state_table();
         $areas = self::areas_table();
+        $sysop = (int) self::has_sysop_access((int) ($owner['user_id'] ?? 0));
         if ($counts) {
             $messages = self::messages_table();
             $reads = self::thread_state_table();
@@ -1813,26 +1828,28 @@ final class CM_FIDO_EchoMail
                   AND r.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status='published'
                   AND m.message_number>COALESCE(r.last_read_message_number,0)) AS unread
                  FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
-                 WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
-                $messages, $messages, $reads, self::reader_id($owner), $areas, $state, self::reader_id($owner), $after, max(1, min(21, $limit)))) ?: [];
+                 WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
+                $messages, $messages, $reads, self::reader_id($owner), $areas, $state, self::reader_id($owner), $sysop, $after, max(1, min(21, $limit)))) ?: [];
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT a.area_tag,a.display_name,COALESCE(s.subscribed,0) AS subscribed
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
-             WHERE a.enabled=1 AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
-            $areas, $state, self::reader_id($owner), $after, max(1, min(21, $limit)))) ?: [];
+             WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
+            $areas, $state, self::reader_id($owner), $sysop, $after, max(1, min(21, $limit)))) ?: [];
     }
 
-    public static function terminal_area(string $tag): ?object
+    public static function terminal_area(string $tag, array $owner = []): ?object
     {
         $tag = self::normalize_area_tag($tag);
-        return $tag === null ? null : self::find_area_by_tag($tag, true);
+        $area = $tag === null ? null : self::find_area_by_tag($tag, true);
+        return self::caller_can_read($area, (int) ($owner['user_id'] ?? 0)) ? $area : null;
     }
 
     public static function terminal_subscribe(array $owner, object $area, bool $subscribe): bool
     {
-        return self::set_subscription(self::reader_id($owner), (int) $area->id, $subscribe);
+        $reader_id = self::reader_id($owner);
+        return self::caller_can_read($area, $reader_id) && self::set_subscription($reader_id, (int) $area->id, $subscribe);
     }
 
     public static function terminal_can_post(array $owner, object $area): bool
@@ -1842,6 +1859,9 @@ final class CM_FIDO_EchoMail
 
     public static function terminal_messages(array $owner, object $area, int $before): array
     {
+        if (!self::caller_can_read($area, self::reader_id($owner))) {
+            return [];
+        }
         global $wpdb;
         $messages = self::messages_table();
         $state = self::thread_state_table();
@@ -1855,6 +1875,9 @@ final class CM_FIDO_EchoMail
 
     public static function terminal_reader_rows(array $owner, object $area, int $before, bool $unread): array
     {
+        if (!self::caller_can_read($area, self::reader_id($owner))) {
+            return [];
+        }
         global $wpdb;
         $messages = self::messages_table();
         $state = self::thread_state_table();
@@ -1872,6 +1895,9 @@ final class CM_FIDO_EchoMail
 
     public static function terminal_message(array $owner, object $area, int $number, bool $mark_read): ?object
     {
+        if (!self::caller_can_read($area, self::reader_id($owner))) {
+            return null;
+        }
         $message = self::get_published_message((int) $area->id, $number);
         if ($message && $mark_read) {
             self::mark_read((int) $area->id, (int) $message->thread_root_number, $number, self::reader_id($owner));
@@ -1887,7 +1913,7 @@ final class CM_FIDO_EchoMail
         $area = $wpdb->get_row($wpdb->prepare(
             'SELECT * FROM %i WHERE id=%d AND enabled=1', self::areas_table(), $areaId));
         $owner = user_can($user, 'read') ? CM_FIDO_Messages::mailbox_owner($user, 0) : null;
-        if (!$area || !$owner) {
+        if (!$owner || !self::caller_can_read($area, $user)) {
             return new WP_Error('echo_nntp_unavailable', __('Echomail posting is unavailable.', 'anything-goes-bbs'));
         }
         return self::submit_local_post($owner, $area, $subject, $body, $parentId);
@@ -1896,7 +1922,7 @@ final class CM_FIDO_EchoMail
     /** Shared public posting entry for terminal drafts and offline replies. */
     public static function submit_area_post(array $owner, string $tag, string $subject, string $body, int $parent_id, int $expected_area_id = 0)
     {
-        $area = self::terminal_area($tag);
+        $area = self::terminal_area($tag, $owner);
         if (!$area || ($expected_area_id && (int) $area->id !== $expected_area_id) || !self::terminal_can_post($owner, $area)) {
             return new WP_Error('echo_subscription', __('Verify your BBS account and subscribe to an enabled echomail group before posting.', 'anything-goes-bbs'));
         }
@@ -2244,7 +2270,7 @@ final class CM_FIDO_EchoMail
 
     public static function add_admin_menu(): void
     {
-        add_submenu_page(
+        $areas_hook = add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
             __('Fido Echomail Areas', 'anything-goes-bbs'),
             __('Echomail Areas', 'anything-goes-bbs'),
@@ -2253,6 +2279,11 @@ final class CM_FIDO_EchoMail
             [self::class, 'render_admin_page'],
             1
         );
+        if ($areas_hook !== false) {
+            add_action('load-' . $areas_hook, static function (): void {
+                wp_enqueue_style('cm-fido-echo-areas-admin', CM_FIDO_URL . 'assets/cm-fido-echo-areas-admin.css', [], CM_FIDO_VERSION);
+            });
+        }
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
             __('FidoNet Report', 'anything-goes-bbs'),
@@ -2505,7 +2536,9 @@ final class CM_FIDO_EchoMail
         $quarantined = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY id DESC LIMIT 100', self::quarantine_table()));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $unknown_area_groups = $wpdb->get_results($wpdb->prepare('SELECT area_tag,COUNT(*) AS message_count FROM %i WHERE reason=\'unknown_area\' AND network_zone=0 GROUP BY area_tag ORDER BY area_tag ASC', self::quarantine_table()));
-        $users = get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]);
+        $users = array_column(get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]), null, 'ID');
+        $uplink_nodes = self::configured_uplink_nodes();
+        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'anything-goes-bbs') . '</p>';
         $areafix_notice_key = 'cm_fido_echomail_areafix_notice_' . (int) get_current_user_id();
         $areafix_notice = get_transient($areafix_notice_key);
@@ -2521,25 +2554,15 @@ final class CM_FIDO_EchoMail
             echo '<div class="notice ' . esc_attr($notice_class) . ' inline"><p>' . esc_html((string) $backbone_notice['message']) . '</p></div>';
             delete_transient($backbone_notice_key);
         }
-        self::render_areafix_panel();
-        echo '<h2>' . esc_html__('Add an area', 'anything-goes-bbs') . '</h2>';
-        self::area_editor_form(null, $users);
         echo '<h2>' . esc_html__('Configured areas', 'anything-goes-bbs') . '</h2>';
         if ($areas) {
-            foreach ($areas as $area) {
-                echo '<div class="card" style="max-width:900px"><h3>' . esc_html($area->area_tag) . '</h3>';
-                self::area_editor_form($area, $users);
-                ?>
-                <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
-                    <input type="hidden" name="action" value="cm_fido_echo_area_action" /><input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
-                    <?php wp_nonce_field('cm_fido_echo_area_' . (int) $area->id); ?>
-                    <button class="button" name="operation" value="<?php echo !empty($area->enabled) ? 'disable' : 'enable'; ?>" type="submit"><?php echo esc_html(!empty($area->enabled) ? __('Disable area', 'anything-goes-bbs') : __('Enable area', 'anything-goes-bbs')); ?></button>
-                </form></div>
-                <?php
-            }
+            self::render_area_rows($areas, $users, $uplink_nodes);
         } else {
             echo '<p>' . esc_html__('No areas have been configured.', 'anything-goes-bbs') . '</p>';
         }
+        echo '<h2>' . esc_html__('Add an area', 'anything-goes-bbs') . '</h2>';
+        self::area_editor_form(null, $users, $uplink_nodes, $zones);
+        self::render_areafix_panel();
         echo '<h2>' . esc_html__('Inbound messages needing review', 'anything-goes-bbs') . '</h2>';
         if (!$quarantined) {
             echo '<p>' . esc_html__('No echomail messages are quarantined.', 'anything-goes-bbs') . '</p>';
@@ -2698,16 +2721,107 @@ final class CM_FIDO_EchoMail
         exit;
     }
 
-    private static function area_editor_form($area, array $users): void
+    private static function render_area_rows(array $areas, array $users, array $uplink_nodes): void
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only selection of an expanded row.
+        $open_area = absint($_GET['echo_area'] ?? 0);
+        $headings = [
+            'display_name' => __('Area Name', 'anything-goes-bbs'),
+            'area_tag' => __('Area Tag', 'anything-goes-bbs'),
+            'enabled' => __('Reading / Inbound Import', 'anything-goes-bbs'),
+            'moderated' => __('Moderated', 'anything-goes-bbs'),
+            'downloadable' => __('Downloadable', 'anything-goes-bbs'),
+            'sysop_only' => __('Sysop Only', 'anything-goes-bbs'),
+            'uplink_address' => __('Main Uplink', 'anything-goes-bbs'),
+        ];
+        $yes = __('Yes', 'anything-goes-bbs');
+        $no = __('No', 'anything-goes-bbs');
+        echo '<div class="cm-fido-echo-admin-areas">';
+        ?>
+        <form class="cm-fido-echo-admin-columns cm-fido-echo-admin-headings" method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+            <input type="hidden" name="action" value="cm_fido_echo_save_bulk" />
+            <?php wp_nonce_field('cm_fido_echo_save_bulk'); ?>
+            <?php foreach ($headings as $field => $heading) : ?>
+                <?php if (in_array($field, self::BULK_AREA_FIELDS, true)) : ?>
+                    <label class="cm-fido-echo-admin-bulk-choice">
+                        <span><?php echo esc_html($heading); ?></span>
+                        <select name="<?php echo esc_attr($field); ?>">
+                            <option value=""><?php esc_html_e('No change', 'anything-goes-bbs'); ?></option>
+                            <option value="1"><?php esc_html_e('Select all', 'anything-goes-bbs'); ?></option>
+                            <option value="0"><?php esc_html_e('Unselect all', 'anything-goes-bbs'); ?></option>
+                        </select>
+                    </label>
+                <?php else : ?>
+                    <span class="cm-fido-echo-admin-heading"><?php echo esc_html($heading); ?></span>
+                <?php endif; ?>
+            <?php endforeach; ?>
+            <div class="cm-fido-echo-admin-bulk-save">
+                <button class="button" type="submit"><?php esc_html_e('Save bulk changes', 'anything-goes-bbs'); ?></button>
+                <?php // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query flag displays a fixed notice. ?>
+                <?php if (($_GET['echo_bulk'] ?? '') === 'saved') : ?>
+                    <span role="status"><?php esc_html_e('Bulk area settings saved.', 'anything-goes-bbs'); ?></span>
+                <?php endif; ?>
+            </div>
+        </form>
+        <?php
+        foreach ($areas as $area) {
+            $id = (int) $area->id;
+            $enabled = !empty($area->enabled);
+            $values = [
+                'display_name' => $area->display_name ?: $area->area_tag,
+                'area_tag' => $area->area_tag,
+                'enabled' => $enabled ? __('Enabled', 'anything-goes-bbs') : __('Disabled', 'anything-goes-bbs'),
+                'moderated' => !empty($area->moderated) ? $yes : $no,
+                'downloadable' => !empty($area->downloadable) ? $yes : $no,
+                'sysop_only' => !empty($area->sysop_only) ? $yes : $no,
+                'uplink_address' => $area->uplink_address ?: __('None', 'anything-goes-bbs'),
+            ];
+            ?>
+            <details class="cm-fido-echo-admin-area" id="cm-fido-echo-area-<?php echo esc_attr((string) $id); ?>" <?php if ($id === $open_area) : ?>open<?php endif; ?>>
+                <summary class="cm-fido-echo-admin-columns cm-fido-echo-admin-summary">
+                    <?php foreach ($values as $column => $value) : ?>
+                        <span class="cm-fido-echo-admin-cell">
+                            <span class="cm-fido-echo-admin-label"><?php echo esc_html($headings[$column]); ?></span>
+                            <span><?php echo esc_html($value); ?></span>
+                        </span>
+                    <?php endforeach; ?>
+                </summary>
+                <div class="cm-fido-echo-admin-editor">
+                    <?php self::area_editor_form($area, $users, $uplink_nodes, []); ?>
+                    <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>">
+                        <input type="hidden" name="action" value="cm_fido_echo_area_action" />
+                        <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $id); ?>" />
+                        <?php wp_nonce_field('cm_fido_echo_area_' . $id); ?>
+                        <button class="button" name="operation" value="<?php echo $enabled ? 'disable' : 'enable'; ?>" type="submit"><?php echo esc_html($enabled ? __('Disable area', 'anything-goes-bbs') : __('Enable area', 'anything-goes-bbs')); ?></button>
+                    </form>
+                </div>
+            </details>
+            <?php
+        }
+        echo '</div>';
+    }
+
+    private static function area_admin_url(int $id): string
+    {
+        $url = admin_url('admin.php?page=cm-fido-echomail&bbs_section=mail');
+        return $id > 0 ? add_query_arg('echo_area', $id, $url) . '#cm-fido-echo-area-' . $id : $url;
+    }
+
+    private static function area_editor_form($area, array $users, array $uplink_nodes, array $zones): void
     {
         $editing = is_object($area);
         $uplink_address = $editing ? (string) ($area->uplink_address ?? '') : '';
-        $uplink_nodes = self::configured_uplink_nodes();
-        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $moderator = $editing ? (int) $area->moderator_user_id : 0;
+        if ($moderator && !isset($users[$moderator])) {
+            $users[$moderator] = get_userdata($moderator) ?: (object) [
+                'ID' => $moderator, 'display_name' => __('Unavailable configured moderator', 'anything-goes-bbs'), 'user_login' => (string) $moderator,
+            ];
+        }
         ?>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="max-width:900px">
             <input type="hidden" name="action" value="cm_fido_echo_save_area" />
             <input type="hidden" name="area_id" value="<?php echo esc_attr($editing ? (string) $area->id : '0'); ?>" />
+            <input type="hidden" name="area_access_settings" value="1" />
             <?php wp_nonce_field('cm_fido_echo_save_area_' . ($editing ? (int) $area->id : 0)); ?>
             <p><label><?php esc_html_e('Area tag', 'anything-goes-bbs'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php disabled($editing); ?> /></label>
             <label><?php esc_html_e('Display name', 'anything-goes-bbs'); ?> <input class="regular-text" name="display_name" maxlength="160" value="<?php echo esc_attr($editing ? (string) $area->display_name : ''); ?>" /></label></p>
@@ -2732,9 +2846,11 @@ final class CM_FIDO_EchoMail
             </select></label><br /><span class="description"><?php esc_html_e('New local posts go to this peer. Isolated areas also receive only from this peer. Selecting an uplink does not send earlier posts.', 'anything-goes-bbs'); ?></span></p>
             <p><label><input type="checkbox" name="moderated" value="1" <?php checked($editing && !empty($area->moderated)); ?> /> <?php esc_html_e('Require approval for local posts in this area', 'anything-goes-bbs'); ?></label>
             <label><?php esc_html_e('Area moderator', 'anything-goes-bbs'); ?> <select name="moderator_user_id"><option value="0"><?php esc_html_e('Administrators', 'anything-goes-bbs'); ?></option>
-                <?php foreach ($users as $user) : ?><option value="<?php echo esc_attr((string) $user->ID); ?>" <?php selected($editing ? (int) $area->moderator_user_id : 0, (int) $user->ID); ?>><?php echo esc_html($user->display_name . ' (' . $user->user_login . ')'); ?></option><?php endforeach; ?>
+                <?php foreach ($users as $user) : ?><option value="<?php echo esc_attr((string) $user->ID); ?>" <?php selected($moderator, (int) $user->ID); ?>><?php echo esc_html($user->display_name . ' (' . $user->user_login . ')'); ?></option><?php endforeach; ?>
             </select></label></p>
             <p><label><input type="checkbox" name="enabled" value="1" <?php checked(!$editing || !empty($area->enabled)); ?> /> <?php esc_html_e('Enabled for reading and inbound import', 'anything-goes-bbs'); ?></label></p>
+            <p><label><input type="checkbox" name="downloadable" value="1" <?php checked(!$editing || !empty($area->downloadable)); ?> /> <?php esc_html_e('Allow caller QWK downloads', 'anything-goes-bbs'); ?></label><br />
+            <label><input type="checkbox" name="sysop_only" value="1" <?php checked($editing && !empty($area->sysop_only)); ?> /> <?php esc_html_e('Restrict local access to sysops', 'anything-goes-bbs'); ?></label></p>
             <p><button class="button button-primary" type="submit"><?php echo esc_html($editing ? __('Save area', 'anything-goes-bbs') : __('Add area', 'anything-goes-bbs')); ?></button></p>
         </form>
         <?php
@@ -2785,6 +2901,10 @@ final class CM_FIDO_EchoMail
             'enabled' => !empty($_POST['enabled']) ? 1 : 0,
             'updated_at' => current_time('mysql', true),
         ];
+        if (($_POST['area_access_settings'] ?? '') === '1') {
+            $data['downloadable'] = !empty($_POST['downloadable']) ? 1 : 0;
+            $data['sysop_only'] = !empty($_POST['sysop_only']) ? 1 : 0;
+        }
         if ($id > 0) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $updated = $wpdb->update(self::areas_table(), $data, ['id' => $id]);
@@ -2816,11 +2936,12 @@ final class CM_FIDO_EchoMail
             if ($inserted === false) {
                 wp_die(esc_html__('Area could not be added. The area tag may already be in use.', 'anything-goes-bbs'), '', ['response' => 400]);
             }
+            $id = (int) $wpdb->insert_id;
             if (class_exists('CM_FIDO_QWK_State')) {
-                CM_FIDO_QWK_State::register_area('echo', (int) $wpdb->insert_id);
+                CM_FIDO_QWK_State::register_area('echo', $id);
             }
         }
-        wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
+        wp_safe_redirect(self::area_admin_url($id));
         exit;
     }
 
@@ -2861,6 +2982,40 @@ final class CM_FIDO_EchoMail
             . '@' . strtolower(isset($matches[5]) && $matches[5] !== '' ? $matches[5] : 'fidonet');
     }
 
+    public static function save_bulk_area_settings(): void
+    {
+        if (!current_user_can('manage_options')) {
+            wp_die(esc_html__('You do not have permission to manage echomail areas.', 'anything-goes-bbs'), '', ['response' => 403]);
+        }
+        check_admin_referer('cm_fido_echo_save_bulk');
+        global $wpdb;
+        $assignments = $differences = $values = [];
+        foreach (self::BULK_AREA_FIELDS as $field) {
+            $value = $_POST[$field] ?? '';
+            if (!in_array($value, ['0', '1'], true)) {
+                continue;
+            }
+            $assignments[] = '%i=%d';
+            $differences[] = '%i<>%d';
+            array_push($values, $field, (int) $value);
+        }
+        if ($values !== []) {
+            $assignments = implode(', ', $assignments);
+            $differences = implode(' OR ', $differences);
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only fixed, allowlisted identifier and numeric placeholders are composed.
+            $result = $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Update the chosen settings in one statement.
+                "UPDATE %i SET {$assignments}, updated_at=%s WHERE {$differences}",
+                array_merge([self::areas_table()], $values, [current_time('mysql', true)], $values)
+            ));
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+            if ($result === false) {
+                wp_die(esc_html__('Bulk area settings could not be saved.', 'anything-goes-bbs'), '', ['response' => 500]);
+            }
+        }
+        wp_safe_redirect(add_query_arg('echo_bulk', 'saved', self::area_admin_url(0)));
+        exit;
+    }
+
     public static function area_action(): void
     {
         if (!current_user_can('manage_options')) {
@@ -2879,7 +3034,7 @@ final class CM_FIDO_EchoMail
                 self::schedule_outbound_queue();
             }
         }
-        wp_safe_redirect(admin_url('admin.php?page=cm-fido-echomail'));
+        wp_safe_redirect(self::area_admin_url($id));
         exit;
     }
 
@@ -2892,7 +3047,7 @@ final class CM_FIDO_EchoMail
         $area_id = absint($_POST['area_id'] ?? 0);
         check_admin_referer('cm_fido_echo_message_' . $id);
         $area = self::get_area_by_id($area_id);
-        if (!$area || !self::can_moderate($area)) {
+        if (!$area || (!empty($area->sysop_only) && !self::has_sysop_access(get_current_user_id())) || !self::can_moderate($area)) {
             wp_die(esc_html__('You cannot moderate this area.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         global $wpdb;

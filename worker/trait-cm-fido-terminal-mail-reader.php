@@ -28,7 +28,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                 return false;
             }
             $area = $this->fidoArea;
-            if ($area !== '' && !CM_FIDO_EchoMail::terminal_area($area)) {
+            if ($area !== '' && !CM_FIDO_EchoMail::terminal_area($area, $owner)) {
                 return false;
             }
             $kind = $area === '' ? 'netmail' : 'echo';
@@ -76,7 +76,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             }
         } elseif ($state['kind'] === 'echo') {
             $owner = $this->fidoOwner();
-            $area = CM_FIDO_EchoMail::terminal_area($state['area']);
+            $area = $owner ? CM_FIDO_EchoMail::terminal_area($state['area'], $owner) : null;
             $rows = $owner && $area ? CM_FIDO_EchoMail::terminal_reader_rows($owner, $area, $before, $unread) : [];
         } elseif ($state['kind'] === 'bulletin') {
             $rows = CM_FIDO_Packet_Bulletins::terminal_reader_rows(CM_FIDO_Packet_Bulletins::reader_id($this->userId, $this->packetId), $state['area'], $before, $unread);
@@ -112,7 +112,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             }
         } elseif ($state['kind'] === 'echo') {
             $owner = $this->fidoOwner();
-            $area = CM_FIDO_EchoMail::terminal_area($state['area']);
+            $area = $owner ? CM_FIDO_EchoMail::terminal_area($state['area'], $owner) : null;
             $row = $owner && $area ? CM_FIDO_EchoMail::terminal_message($owner, $area, $id, !$this->pendingCaller) : null;
             if ($row) {
                 $controls = json_decode((string) ($row->control_data ?? ''), true);

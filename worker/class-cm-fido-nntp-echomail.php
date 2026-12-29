@@ -28,6 +28,11 @@ final class CM_FIDO_NNTP_Echomail extends CM_FIDO_NNTP_Packet
         return CM_FIDO_EchoMail::messages_table();
     }
 
+    protected function areaVisibility(int $user): string
+    {
+        return CM_FIDO_EchoMail::has_sysop_access($user) ? 'a.enabled=1' : 'a.enabled=1 AND a.sysop_only=0';
+    }
+
     protected function visible(): string
     {
         return "b.status='published' AND b.message_number IS NOT NULL";

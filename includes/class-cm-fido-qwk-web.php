@@ -273,7 +273,7 @@ final class CM_FIDO_QWK_Web
         foreach ($scan['available'] as $number => $area) {
             if ($area->network === $network) {
                 $areas[(int) $area->area_id] = [$number, isset($scan['subscriptions'][$number]),
-                    isset($scan['conferences'][$number]), $canSubscribe];
+                    isset($scan['conferences'][$number]), $canSubscribe, !empty($area->downloadable)];
             }
         }
         return $areas;
@@ -281,7 +281,7 @@ final class CM_FIDO_QWK_Web
 
     public static function area_preference_checkboxes(?array $choice, string $area): void
     {
-        [$number, $subscribed, $download, $canSubscribe] = $choice ?? [0, false, false, false];
+        [$number, $subscribed, $download, $canSubscribe, $canDownload] = $choice ?? [0, false, false, false, false];
         /* translators: %s: Message area name. */
         $subscribeLabel = sprintf(__('Subscribe to %s', 'anything-goes-bbs'), $area);
         /* translators: %s: Message area name. */
@@ -292,7 +292,7 @@ final class CM_FIDO_QWK_Web
             . '<span>' . esc_html__('Subscribe', 'anything-goes-bbs') . '</span></label>';
         echo '<label class="cm-fido-area-choice"><input type="checkbox" name="downloads[]" value="' . esc_attr((string) $number)
             . '" aria-label="' . esc_attr($downloadLabel) . '"'
-            . checked($download, true, false) . disabled($number === 0, true, false) . '>'
+            . checked($download, true, false) . disabled(!$canDownload, true, false) . '>'
             . '<span>' . esc_html__('Download', 'anything-goes-bbs') . '</span></label>';
     }
 

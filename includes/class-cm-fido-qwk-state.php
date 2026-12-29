@@ -224,11 +224,12 @@ final class CM_FIDO_QWK_State
     }
 
     /** Current readable public conferences, keyed by their on-wire number. */
-    private static function conferences(): ?array
+    private static function conferences(array $caller): ?array
     {
         global $wpdb;
         $result = [];
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, []);
+        $sysop = CM_FIDO_EchoMail::has_sysop_access($caller['user_id']);
         foreach (['packet', 'echo'] as $network) {
             if ($network === 'packet' && empty($settings['enable_packet_mail'])) {
                 continue;
@@ -236,22 +237,31 @@ final class CM_FIDO_QWK_State
             if (!self::register_area($network)) {
                 return null;
             }
+            $flags = $network === 'echo' ? 'a.downloadable,a.sysop_only' : '1 AS downloadable,0 AS sysop_only';
             $rows = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
-                'SELECT c.conference_no,c.network,a.id AS area_id,a.area_tag,a.display_name
+                // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The selected columns are fixed SQL for the area type.
+                "SELECT c.conference_no,c.network,a.id AS area_id,a.area_tag,a.display_name,{$flags}
                  FROM %i c JOIN %i a ON a.id=c.area_id
                  WHERE c.network=%s AND a.enabled=1 AND c.conference_no BETWEEN 1 AND %d
-                 ORDER BY c.conference_no',
+                 ORDER BY c.conference_no",
                 self::table('conferences'), self::area_table($network), $network, self::MAX_CONFERENCE
             ));
             if ($wpdb->last_error !== '') {
                 return null;
             }
             foreach ((array) $rows as $row) {
-                $result[(int) $row->conference_no] = $row;
+                if (empty($row->sysop_only) || $sysop) {
+                    $result[(int) $row->conference_no] = $row;
+                }
             }
         }
         ksort($result);
         return $result;
+    }
+
+    private static function downloadable_conferences(array $areas): array
+    {
+        return array_filter($areas, static fn(object $area): bool => !empty($area->downloadable));
     }
 
     public static function scan(int $userId, int $packetId = 0): ?array
@@ -271,7 +281,7 @@ final class CM_FIDO_QWK_State
         $selected = (array) json_decode($row->selected ?? '[]', true);
         $packetSelection = isset($row->packet_subscriptions)
             ? array_fill_keys((array) json_decode($row->packet_subscriptions, true), true) : null;
-        $available = self::conferences();
+        $available = self::conferences($caller);
         $echoIds = CM_FIDO_EchoMail::subscribed_area_ids($caller['user_id'] ?: -$caller['packet_id']);
         if ($available === null || $echoIds === null) {
             return null;
@@ -296,6 +306,7 @@ final class CM_FIDO_QWK_State
                 $subscriptions[$number] = $area;
             }
         }
+        $conferences = self::downloadable_conferences($conferences);
         if (self::private_enabled($caller)) {
             $conferences[0] = self::private_conference();
         }
@@ -320,6 +331,9 @@ final class CM_FIDO_QWK_State
                 return false;
             }
         }
+        if (array_diff_key(array_fill_keys($selected, true), self::downloadable_conferences($scan['available']))) {
+            return false;
+        }
         if ($network !== null) {
             $outside = static fn(object $area): bool => $area->network !== $network && $area->network !== 'personal';
             $selected = array_merge($selected, array_keys(array_filter($scan['conferences'], $outside)));
@@ -343,6 +357,7 @@ final class CM_FIDO_QWK_State
             }
         }
         $downloads = $mode === 'all' ? $scan['available'] : array_intersect_key($scan['available'], array_fill_keys($selected, true));
+        $downloads = self::downloadable_conferences($downloads);
         if (self::private_enabled($caller)) {
             $downloads[0] = self::private_conference();
             ksort($downloads);
@@ -460,7 +475,10 @@ final class CM_FIDO_QWK_State
             'SELECT token,manifest,archive,acknowledged FROM %i WHERE caller_key=%s', self::table('packets'), $caller['key']
         ));
         $manifest = $row ? json_decode($row->manifest, true) : null;
-        $available = $row ? self::conferences() : null;
+        $available = $row ? self::conferences($caller) : null;
+        if ($available !== null) {
+            $available = self::downloadable_conferences($available);
+        }
         if ($available !== null && $caller['user_id'] > 0 && !$row->acknowledged) {
             $scan = self::scan($userId, $packetId);
             $available = $scan['conferences'] ?? null;
@@ -498,7 +516,10 @@ final class CM_FIDO_QWK_State
         }
         global $wpdb;
         $packets = self::table('packets');
-        $available = self::conferences();
+        $available = self::conferences($caller);
+        if ($available !== null) {
+            $available = self::downloadable_conferences($available);
+        }
         if ($available !== null && self::private_enabled($caller)) {
             $available[0] = self::private_conference();
         }

@@ -1310,7 +1310,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $area = $areas[(int) $match[1]] ?? null;
             $echo = $area && $area->network === 'echo';
             $owner = $echo ? $this->fidoOwner() : null;
-            $echoArea = $owner ? CM_FIDO_EchoMail::terminal_area($area->area_tag) : null;
+            $echoArea = $owner ? CM_FIDO_EchoMail::terminal_area($area->area_tag, $owner) : null;
             if (!$area || ($echo && !$echoArea)) {
                 $this->printLine('That conference has no unread messages or is unavailable.');
                 return false;
@@ -1461,7 +1461,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $after = (int) $value;
                 $shown = 0;
                 foreach ($scan['available'] as $number => $area) {
-                    if ($number <= $after) {
+                    if ($number <= $after || empty($area->downloadable)) {
                         continue;
                     }
                     if ($shown === 15) {
@@ -2825,7 +2825,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 return;
             case 'AREA':
-                $area = CM_FIDO_EchoMail::terminal_area($argument);
+                $area = CM_FIDO_EchoMail::terminal_area($argument, $owner);
                 if (!$area) {
                     $this->printLine('Echomail area unavailable. Use AREAS to list enabled areas.');
                     return;
@@ -2837,7 +2837,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case 'SUBSCRIBE':
             case 'UNSUBSCRIBE':
-                $area = CM_FIDO_EchoMail::terminal_area($this->fidoArea);
+                $area = CM_FIDO_EchoMail::terminal_area($this->fidoArea, $owner);
                 if (!$area) {
                     $this->printLine('Select an enabled echomail area first.');
                 } else {
@@ -3004,7 +3004,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatchFidoEcho(array $owner, string $command, string $argument): void
     {
-        $area = CM_FIDO_EchoMail::terminal_area($this->fidoArea);
+        $area = CM_FIDO_EchoMail::terminal_area($this->fidoArea, $owner);
         if (!$area) {
             $this->printLine('Echomail area unavailable. Select another area or enter NETMAIL.');
             return;

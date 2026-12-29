@@ -15,34 +15,34 @@ final class CM_FIDO_NNTP_Catalog
     {
     }
 
-    public function groups(): array
+    public function groups(int $user = 0): array
     {
         $groups = [];
         foreach ($this->sources as $network => $source) {
-            foreach ($source->groups() as $name => $group) {
+            foreach ($source->groups($user) as $name => $group) {
                 $groups[$name] = $group + ['network' => $network];
             }
         }
         return $groups;
     }
 
-    public function article(?int $area, string $selector, string $direction = '=', string $network = 'packet'): ?object
+    public function article(?int $area, string $selector, string $direction = '=', string $network = 'packet', int $user = 0): ?object
     {
         if (preg_match('/^<(packet|fidonet)\./D', $selector, $match)) {
             $network = $match[1];
             $area = null;
         }
-        return isset($this->sources[$network]) ? $this->sources[$network]->article($area, $selector, $direction) : null;
+        return isset($this->sources[$network]) ? $this->sources[$network]->article($area, $selector, $direction, $user) : null;
     }
 
-    public function range(int $area, int $start, int $end, bool $withBody, string $network = 'packet'): iterable
+    public function range(int $area, int $start, int $end, bool $withBody, string $network = 'packet', int $user = 0): iterable
     {
-        return isset($this->sources[$network]) ? $this->sources[$network]->range($area, $start, $end, $withBody) : [];
+        return isset($this->sources[$network]) ? $this->sources[$network]->range($area, $start, $end, $withBody, $user) : [];
     }
 
-    public function postingAvailable(): bool
+    public function postingAvailable(int $user = 0): bool
     {
-        foreach ($this->groups() as $group) {
+        foreach ($this->groups($user) as $group) {
             if (($group['read_only'] ?? true) === false) {
                 return true;
             }
@@ -52,7 +52,7 @@ final class CM_FIDO_NNTP_Catalog
 
     public function post(int $user, string $groupName, string $subject, string $body, array $references): bool
     {
-        $group = $this->groups()[$groupName] ?? null;
+        $group = $this->groups($user)[$groupName] ?? null;
         if (!$group || ($group['read_only'] ?? true) !== false || $user < 1 || !user_can($user, 'read')) {
             return false;
         }
@@ -64,7 +64,7 @@ final class CM_FIDO_NNTP_Catalog
             if (!str_starts_with($reference, '<fidonet.')) {
                 continue;
             }
-            $parent = $this->sources['fidonet']->article(null, $reference);
+            $parent = $this->sources['fidonet']->article(null, $reference, '=', $user);
             if ($parent && (int) $parent->area_id === (int) $group['id']) {
                 $parentId = (int) $parent->id;
                 break;

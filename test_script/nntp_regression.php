@@ -97,11 +97,13 @@ final class CM_FIDO_EchoMail
 {
     public static function areas_table(): string { return 'echo_areas'; }
     public static function messages_table(): string { return 'echo_messages'; }
+    public static function has_sysop_access(int $user): bool { return $user === 17; }
 }
 
 final class EchoFixtureDatabase
 {
     public array $queries = [];
+    public bool $sysopOnly = false;
 
     public function prepare(string $sql, ...$args): string
     {
@@ -115,6 +117,9 @@ final class EchoFixtureDatabase
     public function get_results(string $sql): array
     {
         $this->queries[] = $sql;
+        if ($this->sysopOnly && str_contains($sql, 'a.sysop_only=0')) {
+            return [];
+        }
         if (str_contains($sql, 'COUNT(')) {
             return [(object) ['id' => 7, 'area_tag' => 'FIDOTEST', 'display_name' => 'Fixture', 'created_at' => '2026-12-08 00:00:00',
                 'total' => 3, 'first_number' => 4, 'last_number' => 9, 'next_message_number' => 10]];
@@ -125,6 +130,9 @@ final class EchoFixtureDatabase
     public function get_row(string $sql): ?object
     {
         $this->queries[] = $sql;
+        if ($this->sysopOnly && str_contains($sql, 'a.sysop_only=0')) {
+            return null;
+        }
         if (str_contains($sql, 'dead') || str_contains($sql, 'b.message_number = 5')) {
             return null;
         }
@@ -177,6 +185,20 @@ expect(str_starts_with($run('HEAD ' . $child), "221 0 {$child}")
 expect(str_contains(implode("\n", $wpdb->queries), "b.status='published' AND b.message_number IS NOT NULL")
     && str_contains(implode("\n", $wpdb->queries), 'a.id IN (7)'),
     'FidoNet queries enforce the enrollment and published-message filters');
+$wpdb->sysopOnly = true;
+expect(!str_contains($run('LIST ACTIVE'), 'fidonet.fidotest')
+    && $run('ARTICLE 9') === "412 No group selected\r\n"
+    && $run('HEAD ' . $child) === "430 No such article\r\n"
+    && $run('OVER ' . $child) === "430 No such article\r\n",
+    'A newly restricted echo is hidden from an existing non-sysop session and direct Message-ID lookups');
+$sysopSession = new CM_FIDO_NNTP_Session($catalog, static fn(): int => 17);
+$sysopRun = static fn(string $line): string => implode('', iterator_to_array($sysopSession->command($line), false));
+$sysopRun('AUTHINFO USER sysop');
+$sysopRun('AUTHINFO PASS fixture');
+expect(str_starts_with($sysopRun('GROUP fidonet.fidotest'), '211 ')
+    && str_starts_with($sysopRun('HEAD ' . $child), "221 0 {$child}"),
+    'Sysops can select and read a restricted echo');
+$wpdb->sysopOnly = false;
 $packetOnly = new CM_FIDO_NNTP_Catalog(['packet' => $source]);
 expect($packetOnly->article(null, $child) === null, 'disabled FidoNet source cannot be bypassed by direct Message-ID');
 
