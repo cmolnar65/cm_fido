@@ -166,6 +166,13 @@ sudo systemctl status cm-fido-binkp --no-pager
 sudo journalctl -u cm-fido-binkp -n 50 --no-pager
 ```
 
+#### Separate FTN zones
+
+1. In **Station Setup → Station identity**, keep your **Primary FTN address (AKA)**. Add the new network's assigned address to **Additional local AKAs** and enter that same address in **Local AKAs for isolated FTN zones**. Use one local AKA per isolated numeric zone. The primary AKA's zone keeps the existing FidoNet policy. Include the agreed `@domain` if the peer advertises one. BinkP advertises the primary and additional AKAs in the same order.
+2. In **Mail & Forwarding → Remote nodes**, add the new network's hub with its IPv4 BinkP endpoint and the agreed BinkP and packet credentials. Give it an address in the isolated zone. In **Netmail routes**, add a **Zone** match for that zone and select its hub. Leave **Message routing AKA** blank for ordinary routing. Netmail uses the isolated AKA as its FTN sender and waits if there is no usable route within the network. Crash / Direct in an isolated zone requires an enabled remote node with an explicitly configured endpoint for that exact recipient. Review any messages queued for that zone before isolating it. Earlier messages with a different sender identity require a new submission to use the new AKA.
+3. In **Mail & Forwarding → Echomail areas**, create a new area, select the isolated AKA under **FTN network**, and select its hub as **Outbound uplink**. Choose a distinct local **Area tag** if the upstream tag is already in use. Enter the hub's exact tag in **Separate wire area tag** if it differs from the local tag. Inbound echomail must arrive from that uplink to the isolated AKA. If the hub has automatic echomail area creation enabled, newly mapped tags receive a zone prefix in their local tag. Review unmapped messages by peer in **Inbound messages needing review**.
+4. Restart the BinkP listener after saving identity and peer settings. Compare the installed and running revisions in **Worker Status**. With each configured hub, verify a test netmail and a local echomail post in both directions. Check the outbound packet source, netmail INTL sender, echomail Origin line, and independent local areas for matching wire tags.
+
 ### Optional caller file areas and BinkP file echoes
 
 1. Create a private directory outside the document root and WordPress content directories. Give the WordPress PHP account access. Add read/write access for Port 2 Telnet if you plan to offer direct uploads and downloads, and for the BinkP listener and the PHP account that runs scheduled polls if you plan to exchange file echoes.

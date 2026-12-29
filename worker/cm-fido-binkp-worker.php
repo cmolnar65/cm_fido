@@ -16,6 +16,7 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/cm-fido-binkp-packet-lifecycle.php';
 require_once __DIR__ . '/class-cm-fido-file-retention.php';
 require_once dirname(__DIR__) . '/includes/class-cm-fido-packed-message.php';
+require_once dirname(__DIR__) . '/includes/class-cm-fido-ftn-networks.php';
 
 const CM_FIDO_BINKP_NUL = 0;
 const CM_FIDO_BINKP_ADR = 1;
@@ -309,6 +310,7 @@ function cm_fido_binkp_load_system(array $options): array
         'sysop_name' => cm_fido_binkp_clean_text((string) ($settings['sysop_name'] ?? ''), 200) ?: 'Sysop',
         'location' => $location_parts ? implode(', ', $location_parts) : 'Unknown',
         'akas' => $akas,
+        'isolated_ftn_zones' => CM_FIDO_FTN_Networks::configured($settings),
         'peers' => $peers,
         'receive_directory' => $receive_directory,
         'accept_unauthenticated_netmail' => !empty($settings['accept_unauthenticated_netmail']),
@@ -559,6 +561,25 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
             }
         }
         $destination_is_local = in_array($destination, $local_addresses, true);
+        $zones = $system['isolated_ftn_zones'] ?? [];
+        $peer_address = cm_fido_binkp_canonical_address((string) ($peer['address'] ?? '')) ?? '';
+        $zone = CM_FIDO_FTN_Networks::scope($peer_address, $zones);
+        $source_zone = CM_FIDO_FTN_Networks::scope($source, $zones);
+        $destination_zone = CM_FIDO_FTN_Networks::scope($destination, $zones);
+        $isolated = $zone !== 0 || $source_zone !== 0 || $destination_zone !== 0;
+        if ($isolated) {
+            // Type-2+ headers carry numeric addresses. Resolve their domains from this authenticated link.
+            $local = $zones[$zone] ?? '';
+            $source_matches_peer = $authenticated && !empty($peer['enabled']) && $zone === $source_zone
+                && in_array($peer_address, $remote_addresses, true)
+                && CM_FIDO_FTN_Networks::numeric($source) === CM_FIDO_FTN_Networks::numeric($peer_address);
+            $destination_is_local = $local !== '' && $zone === $destination_zone && in_array($local, $local_addresses, true)
+                && CM_FIDO_FTN_Networks::numeric($destination) === CM_FIDO_FTN_Networks::numeric($local);
+            if ($source_matches_peer && $destination_is_local) {
+                $source = $peer_address;
+                $destination = $local;
+            }
+        }
 
         $position = 58;
         $message_count = 0;
@@ -602,7 +623,7 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
         } elseif (!$source_matches_peer) {
             $status = 'quarantined_source_mismatch';
             $reason = 'Packet source does not match an AKA announced by the connected peer.';
-        } elseif (!$packet_password_matches && !($accept_unauthenticated_netmail && $packet_password_missing)) {
+        } elseif (!$packet_password_matches && !(!$isolated && $accept_unauthenticated_netmail && $packet_password_missing)) {
             $status = 'quarantined_packet_password';
             $reason = 'Packet password does not match the configured remote-node packet password.';
         } elseif (!$authenticated || !$packet_password_matches) {
@@ -622,6 +643,7 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
             'reason' => $reason,
             'packet_source' => $source,
             'packet_destination' => $destination,
+            'network_zone' => $zone,
             'source_matches_peer' => $source_matches_peer,
             'destination_is_local' => $destination_is_local,
             'packet_password_matches' => $packet_password_matches,
@@ -1037,6 +1059,9 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         return [];
     }
     $groups = [];
+    $zones = $system['isolated_ftn_zones'] ?? [];
+    $peer_address = cm_fido_binkp_canonical_address((string) ($peer['address'] ?? '')) ?? '';
+    $session_zone = CM_FIDO_FTN_Networks::scope($peer_address, $zones);
     foreach ($rows as $row) {
         $recipient = cm_fido_binkp_canonical_address((string) ($row->recipient_address ?? ''));
         $next_hop = cm_fido_binkp_canonical_address((string) (($row->next_hop_address ?? '') ?: ($row->remote_address ?? '')));
@@ -1047,6 +1072,13 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
             ? $next_hop
             : (!$authenticated && $recipient !== null && isset($canonical_akas[$recipient]) ? $recipient : null);
         if ($transport === null || ((string) ($row->route_id ?? '') === 'filefix-direct' && (!$authenticated || $recipient !== $transport || CM_FIDO_Files::feed_key($peer['address'] ?? '') !== CM_FIDO_Files::feed_key($transport)))) {
+            continue;
+        }
+        if (CM_FIDO_FTN_Networks::scope($transport, $zones) !== $session_zone
+            || ($session_zone !== 0 && (!$authenticated || $transport !== $peer_address
+                || !isset($canonical_akas[$peer_address])))
+            || !CM_FIDO_FTN_Networks::allows_delivery($recipient ?? $transport, $transport,
+                (string) ($row->message_address ?? ''), (string) ($row->origin_aka ?? ''), $zones)) {
             continue;
         }
         $groups[$transport][] = $row;
@@ -1063,6 +1095,14 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         'sysop_name' => (string) ($system['sysop_name'] ?? 'Sysop'),
         'timezone' => (string) ($system['timezone'] ?? 'UTC'),
     ];
+    if ($session_zone !== 0) {
+        $packet_origin = $zones[$session_zone];
+        $announced = array_map('cm_fido_binkp_canonical_address', $system['akas']);
+        if (!in_array($packet_origin, $announced, true)) {
+            return [];
+        }
+        $packet_system['packet_origin_aka'] = $packet_origin;
+    }
     foreach ($groups as $transport => $group_rows) {
         if (count($packets) >= $system['session_files']) {
             break;

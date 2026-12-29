@@ -4,6 +4,7 @@ defined('ABSPATH') || exit;
 
 require_once __DIR__.'/class-cm-fido-config-checks.php';
 require_once __DIR__.'/class-cm-fido-config-backup-fields.php';
+require_once __DIR__.'/class-cm-fido-ftn-networks.php';
 
 /** Explicit-field configuration backup with preview, concurrency guard and audit. */
 final class CM_FIDO_Config_Backup
@@ -39,7 +40,7 @@ final class CM_FIDO_Config_Backup
             $appearance['terminal_colors']=CM_FIDO_Terminal_Colors::normalize((array)$appearance['terminal_colors']);
         }
         $sections = [
-            'station_identity'=>self::pick($station,['bbs_name','sysop_name','primary_aka','additional_akas','location_city','location_state','location_country']),
+            'station_identity'=>self::pick($station,['bbs_name','sysop_name','primary_aka','additional_akas','isolated_ftn_akas','location_city','location_state','location_country']),
             'packet_identity'=>self::pick($packet,['nodecall','nodealias','mapcomment','ctext','idmsg','infomsg','sysop_call']),
             'terminal_appearance'=>$appearance,
             'operational_alerts'=>self::pick($alerts,['enabled','queue_depth','failed_deliveries','repeat_minutes','failure_window_minutes']),
@@ -72,7 +73,7 @@ final class CM_FIDO_Config_Backup
             throw new RuntimeException('Invalid backup timestamp.');
         }
         $allowed = [
-            'station_identity'=>['bbs_name','sysop_name','primary_aka','additional_akas','location_city','location_state','location_country'],
+            'station_identity'=>['bbs_name','sysop_name','primary_aka','additional_akas','isolated_ftn_akas','location_city','location_state','location_country'],
             'packet_identity'=>['nodecall','nodealias','mapcomment','ctext','idmsg','infomsg','sysop_call'],
             'terminal_appearance'=>['tcpport','fbbport','sshprt','terminal_colors'],
             'operational_alerts'=>['enabled','queue_depth','failed_deliveries','repeat_minutes','failure_window_minutes'],
@@ -105,14 +106,14 @@ final class CM_FIDO_Config_Backup
                     }
                     $limit = ['nodecall'=>9,'nodealias'=>10,'mapcomment'=>250,'ctext'=>511,
                         'idmsg'=>511,'infomsg'=>2047,'sysop_call'=>32][$key] ?? 4096;
-                    $clean = in_array($key,['ctext','idmsg','infomsg','additional_akas'],true)
+                    $clean = in_array($key,['ctext','idmsg','infomsg','additional_akas','isolated_ftn_akas'],true)
                         ? sanitize_textarea_field($value) : sanitize_text_field($value);
                     if ($clean!==$value || strlen($value)>$limit) throw new RuntimeException('Unsafe or oversized text setting.');
                     if ($key==='primary_aka' && $value!=='' && !preg_match('/^[0-9]+:[0-9]+\/[0-9]+(?:\.[0-9]+)?(?:@[A-Za-z0-9.-]+)?$/D',$value)) {
                         throw new RuntimeException('Invalid primary FTN address.');
                     }
                     if ($key==='sysop_call' && $value!==strtoupper($value)) throw new RuntimeException('Invalid sysop callsign.');
-                    if ($key==='additional_akas') {
+                    if (in_array($key,['additional_akas','isolated_ftn_akas'],true)) {
                         foreach (explode("\n",$value) as $aka) {
                             if ($aka!=='' && !preg_match('/^[0-9]+:[0-9]+\/[0-9]+(?:\.[0-9]+)?(?:@[A-Za-z0-9.-]+)?$/D',$aka)) {
                                 throw new RuntimeException('Invalid additional FTN address.');
@@ -227,6 +228,10 @@ final class CM_FIDO_Config_Backup
 
     private static function validateCombined(array $previous,array &$options): void
     {
+        $identity = $options[CM_FIDO_Settings::OPTION_NAME] ?? null;
+        if ($identity !== null && CM_FIDO_FTN_Networks::validate($identity) === null) {
+            throw new RuntimeException('The restored FTN identities must include one additional local AKA per isolated zone.');
+        }
         $packetOption = CM_FIDO_Packet_Mail_Settings::OPTION_NAME;
         if (isset($options[$packetOption])) {
             $packet = &$options[$packetOption];

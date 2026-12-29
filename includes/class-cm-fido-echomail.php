@@ -8,6 +8,7 @@
  */
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-ftn-networks.php';
 
 require_once __DIR__ . '/class-cm-fido-external-service-defaults.php';
 
@@ -17,7 +18,7 @@ require_once __DIR__ . '/class-cm-fido-packed-message.php';
 
 final class CM_FIDO_EchoMail
 {
-    private const DB_VERSION = '4';
+    private const DB_VERSION = '5';
     private const DB_VERSION_OPTION = 'cm_fido_echomail_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_echomail_route_version';
     private const MAX_PACKET_BYTES = 10485760;
@@ -276,6 +277,8 @@ final class CM_FIDO_EchoMail
         if (!CM_FIDO_Schema::apply("CREATE TABLE {$areas} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             area_tag varchar(64) NOT NULL,
+            network_zone smallint unsigned NOT NULL DEFAULT 0,
+            wire_area_tag varchar(64) DEFAULT NULL,
             display_name varchar(160) NOT NULL DEFAULT '',
             description text NOT NULL,
             enabled tinyint(1) unsigned NOT NULL DEFAULT 1,
@@ -287,6 +290,7 @@ final class CM_FIDO_EchoMail
             updated_at datetime NOT NULL,
             PRIMARY KEY  (id),
             UNIQUE KEY area_tag (area_tag),
+            UNIQUE KEY network_area (network_zone,wire_area_tag),
             KEY enabled_tag (enabled,area_tag)
         ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
             return;
@@ -353,6 +357,7 @@ final class CM_FIDO_EchoMail
         if (!CM_FIDO_Schema::apply("CREATE TABLE {$quarantine} (
             id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
             area_tag varchar(64) NOT NULL DEFAULT '',
+            network_zone smallint unsigned NOT NULL DEFAULT 0,
             reason varchar(64) NOT NULL,
             detail text NOT NULL,
             message_data longtext NOT NULL,
@@ -411,7 +416,8 @@ final class CM_FIDO_EchoMail
         ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
             return;
         }
-        if (CM_FIDO_Schema::needsMigration(self::DB_VERSION_OPTION, self::DB_VERSION)) {
+        if ((string) get_option(self::DB_VERSION_OPTION, '') !== '4'
+            && CM_FIDO_Schema::needsMigration(self::DB_VERSION_OPTION, self::DB_VERSION)) {
             // Backfill stable thread roots for messages stored before thread views existed.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             if ($wpdb->query($wpdb->prepare('UPDATE %i SET thread_root_number=message_number WHERE parent_id IS NULL AND thread_root_number=0 AND message_number IS NOT NULL', $messages)) === false) {
@@ -508,6 +514,11 @@ final class CM_FIDO_EchoMail
         $packet_hash = hash('sha256', $bytes);
         $packet_source = (string) ($inspection['packet_source'] ?? '');
         $packet_destination = (string) ($inspection['packet_destination'] ?? '');
+        $zone = (int) ($inspection['network_zone'] ?? 0);
+        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        if (!self::matches_inbound_network($zone, $packet_source, $packet_destination, $zones)) {
+            return ['status' => 'error', 'reason' => 'The validated packet no longer matches its FTN network.'];
+        }
         try {
             $records = self::parse_packet($bytes);
         } catch (Throwable $error) {
@@ -529,7 +540,7 @@ final class CM_FIDO_EchoMail
             }
             $result['area_counts'][$area_tag]['received']++;
             if ($record['reason'] !== '') {
-                if (self::quarantine_message($record, $record['reason'], $packet_hash, $packet_source, $packet_destination)) {
+                if (self::quarantine_message($record, $record['reason'], $packet_hash, $packet_source, $packet_destination, $zone)) {
                     $result['quarantined']++;
                     $result['area_counts'][$area_tag]['quarantined']++;
                 } else {
@@ -538,18 +549,21 @@ final class CM_FIDO_EchoMail
                 }
                 continue;
             }
-            $area = self::find_area_by_tag($record['area_tag'], true);
+            $area = self::find_inbound_area($area_tag, $zone, $packet_source);
             if (!$area && $auto_add_uplink !== '') {
-                [$area, $created] = self::auto_add_area($area_tag, $auto_add_uplink);
+                [$area, $created] = $zone === 0 ? self::auto_add_area($area_tag, $auto_add_uplink)
+                    : self::auto_add_isolated_area($area_tag, $zone, $packet_source, $auto_add_uplink);
                 if ($created) {
                     $result['auto_added_areas'][] = $area_tag;
                 }
             }
             if (!$area) {
-                if (self::quarantine_message($record, 'unknown_area', $packet_hash, $packet_source, $packet_destination)) {
+                if (self::quarantine_message($record, 'unknown_area', $packet_hash, $packet_source, $packet_destination, $zone)) {
                     $result['quarantined']++;
                     $result['area_counts'][$area_tag]['quarantined']++;
-                    $unknown_area_tags[strtoupper((string) $record['area_tag'])] = (string) $record['area_tag'];
+                    if ($zone === 0) {
+                        $unknown_area_tags[strtoupper((string) $record['area_tag'])] = (string) $record['area_tag'];
+                    }
                 } else {
                     $result['errors']++;
                     $result['area_counts'][$area_tag]['errors']++;
@@ -567,7 +581,7 @@ final class CM_FIDO_EchoMail
                 $result['duplicates']++;
                 $result['area_counts'][$area_tag]['duplicates']++;
             } elseif ($saved === 'error') {
-                if (self::quarantine_message($record, 'storage_error', $packet_hash, $packet_source, $packet_destination)) {
+                if (self::quarantine_message($record, 'storage_error', $packet_hash, $packet_source, $packet_destination, $zone)) {
                     $result['quarantined']++;
                     $result['area_counts'][$area_tag]['quarantined']++;
                 } else {
@@ -599,7 +613,7 @@ final class CM_FIDO_EchoMail
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $count = (int) $wpdb->get_var($wpdb->prepare(
-            'SELECT COUNT(*) FROM %i WHERE area_tag=%s AND reason=\'unknown_area\'',
+            'SELECT COUNT(*) FROM %i WHERE area_tag=%s AND reason=\'unknown_area\' AND network_zone=0',
             self::quarantine_table(), $area_tag));
         $url = admin_url('admin.php?page=cm-fido-echomail');
         if ($count > 0) {
@@ -833,7 +847,7 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         if (self::normalize_area_tag($tag) !== $tag || self::find_area_by_tag($tag)) {
-            return [self::find_area_by_tag($tag, true), false];
+            return [self::find_inbound_area($tag, 0, ''), false];
         }
 
         $table = self::areas_table();
@@ -846,7 +860,50 @@ final class CM_FIDO_EchoMail
         if ($inserted === false) {
             return [null, false];
         }
-        $area = self::find_area_by_tag($tag, true);
+        $area = self::find_inbound_area($tag, 0, '');
+        if ($inserted === 1 && $area && class_exists('CM_FIDO_QWK_State')) {
+            CM_FIDO_QWK_State::register_area('echo', (int) $area->id);
+        }
+        return [$area, $inserted === 1];
+    }
+
+    private static function matches_inbound_network(int $zone, string $source, string $destination, array $zones): bool
+    {
+        return CM_FIDO_FTN_Networks::scope($source, $zones) === $zone
+            && CM_FIDO_FTN_Networks::scope($destination, $zones) === $zone
+            && ($zone === 0 || self::normalize_peer_address($destination) === ($zones[$zone] ?? ''));
+    }
+
+    private static function find_inbound_area(string $tag, int $zone, string $source): ?object
+    {
+        if ($zone === 0) {
+            $area = self::find_area_by_tag($tag, true);
+            return $area && empty($area->network_zone) ? $area : null;
+        }
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Match the current network, wire tag and configured uplink.
+        return $wpdb->get_row($wpdb->prepare(
+            'SELECT * FROM %i WHERE network_zone=%d AND wire_area_tag=%s AND uplink_address=%s AND enabled=1 LIMIT 1',
+            self::areas_table(), $zone, $tag, $source));
+    }
+
+    private static function auto_add_isolated_area(string $tag, int $zone, string $source, string $uplink): array
+    {
+        if ($source !== $uplink || self::normalize_area_tag($tag) !== $tag) {
+            return [null, false];
+        }
+        global $wpdb;
+        $local_tag = $zone . '.' . $tag;
+        if (strlen($local_tag) > 64) {
+            $local_tag = substr($local_tag, 0, 47) . '.' . substr(hash('sha256', $tag), 0, 16);
+        }
+        $now = current_time('mysql', true);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Uniqueness protects concurrent auto-creation and existing local tags.
+        $inserted = $wpdb->query($wpdb->prepare(
+            "INSERT INTO %i (area_tag,network_zone,wire_area_tag,display_name,description,enabled,uplink_address,created_at,updated_at)
+             VALUES (%s,%d,%s,%s,'',1,%s,%s,%s) ON DUPLICATE KEY UPDATE id=id",
+            self::areas_table(), $local_tag, $zone, $tag, $tag, $source, $now, $now));
+        $area = $inserted === false ? null : self::find_inbound_area($tag, $zone, $source);
         if ($inserted === 1 && $area && class_exists('CM_FIDO_QWK_State')) {
             CM_FIDO_QWK_State::register_area('echo', (int) $area->id);
         }
@@ -861,11 +918,12 @@ final class CM_FIDO_EchoMail
         return $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE area_tag=%s' . $where . ' LIMIT 1', self::areas_table(), $tag));
     }
 
-    private static function dedupe_key(array $record): string
+    private static function dedupe_key(array $record, int $zone = 0): string
     {
+        $scope = $zone === 0 ? '' : 'zone:' . $zone . ':';
         $msgid = trim((string) ($record['msgid'] ?? ''));
         if ($msgid !== '' && preg_match('/^\S+\s+\S+$/', $msgid)) {
-            return hash('sha256', 'msgid:' . strtoupper((string) ($record['area_tag'] ?? '')) . ':' . strtolower($msgid));
+            return hash('sha256', $scope . 'msgid:' . strtoupper((string) ($record['area_tag'] ?? '')) . ':' . strtolower($msgid));
         }
         $parts = [
             strtoupper((string) ($record['area_tag'] ?? '')),
@@ -875,14 +933,14 @@ final class CM_FIDO_EchoMail
             trim((string) ($record['origin_address'] ?? '')),
             preg_replace('/\s+/', ' ', trim((string) ($record['body'] ?? ''))),
         ];
-        return hash('sha256', 'fingerprint:' . implode("\0", $parts));
+        return hash('sha256', $scope . 'fingerprint:' . implode("\0", $parts));
     }
 
     /** QWKnet is an independent public conference source, not an FTN delivery. */
     public static function import_qwknet(string $tag, string $hub, array $message): string
     {
         $area = self::find_area_by_tag($tag, true);
-        if (!$area || (string) $area->uplink_address !== '') {
+        if (!$area || !empty($area->network_zone) || (string) $area->uplink_address !== '') {
             return 'error';
         }
         $reply = (string) ($message['reply'] ?? '');
@@ -903,7 +961,7 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
         $wpdb->query('START TRANSACTION');
         try {
-            $dedupe = self::dedupe_key($record);
+            $dedupe = self::dedupe_key($record, (int) ($area->network_zone ?? 0));
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $exists = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE dedupe_key=%s LIMIT 1', self::messages_table(), $dedupe));
             if ($exists) {
@@ -996,10 +1054,10 @@ final class CM_FIDO_EchoMail
         return $updated === false ? 0 : $number;
     }
 
-    private static function quarantine_message(array $record, string $reason, string $packet_hash, string $source, string $destination): bool
+    private static function quarantine_message(array $record, string $reason, string $packet_hash, string $source, string $destination, int $zone = 0): bool
     {
         global $wpdb;
-        $message_key = self::dedupe_key($record);
+        $message_key = self::dedupe_key($record, $zone);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $existing = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE message_key=%s LIMIT 1', self::quarantine_table(), $message_key));
         if ($existing) {
@@ -1016,6 +1074,7 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         return $wpdb->insert(self::quarantine_table(), [
             'area_tag' => (string) ($record['area_tag'] ?? ''),
+            'network_zone' => $zone,
             'reason' => $reason,
             'detail' => $reason === 'unknown_area' ? 'Area tag is not configured.' : ($reason === 'storage_error' ? 'Database insert failed.' : 'Echomail control data is malformed.'),
             'message_data' => (string) $payload,
@@ -1650,7 +1709,9 @@ final class CM_FIDO_EchoMail
             return new WP_Error('echo_name', __('A sender name is required.', 'anything-goes-bbs'));
         }
         $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
-        $origin = trim((string) ($settings['primary_aka'] ?? ''));
+        $zone = (int) ($area->network_zone ?? 0);
+        $origin = $zone === 0 ? trim((string) ($settings['primary_aka'] ?? ''))
+            : (CM_FIDO_FTN_Networks::configured($settings)[$zone] ?? '');
         $bbs_name = self::clean_text((string) ($settings['bbs_name'] ?? ''), 160);
         $msgid = CM_FIDO_BinkP_Client::allocate_msgid($origin);
         if ($msgid === null) {
@@ -1660,7 +1721,7 @@ final class CM_FIDO_EchoMail
         $display_body = trim($body . "\n\n--- Anything Goes BBS\n" . $origin_line);
         $reply_msgid = $parent ? (string) $parent->msgid : '';
         $record = [
-            'area_tag' => (string) $area->area_tag,
+            'area_tag' => (string) ($area->wire_area_tag ?? $area->area_tag),
             'author_name' => $author,
             'subject' => $subject,
             'body' => $display_body,
@@ -1681,7 +1742,7 @@ final class CM_FIDO_EchoMail
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $message_id = (int) $wpdb->get_var($wpdb->prepare(
                 'SELECT id FROM %i WHERE dedupe_key=%s LIMIT 1',
-                self::messages_table(), self::dedupe_key($record)));
+                self::messages_table(), self::dedupe_key($record, $zone)));
             if ($message_id > 0) {
                 self::queue_local_delivery($message_id);
             }
@@ -1944,15 +2005,33 @@ final class CM_FIDO_EchoMail
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT d.id AS delivery_id,d.message_id,d.area_id,d.peer_address,d.attempts,a.area_tag,m.author_name,m.subject,m.body,m.msgid,m.reply_msgid,m.ftn_date FROM %i d INNER JOIN %i m ON m.id=d.message_id INNER JOIN %i a ON a.id=d.area_id WHERE d.peer_address=%s AND d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1 AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.id ASC LIMIT 100",
+            "SELECT d.id AS delivery_id,d.message_id,d.area_id,d.peer_address,d.attempts,COALESCE(a.wire_area_tag,a.area_tag) AS area_tag,
+             a.network_zone,m.origin_address,m.author_name,m.subject,m.body,m.msgid,m.reply_msgid,m.ftn_date
+             FROM %i d INNER JOIN %i m ON m.id=d.message_id INNER JOIN %i a ON a.id=d.area_id
+             WHERE d.peer_address=%s AND d.status='queued' AND d.next_attempt_at<=%s AND a.enabled=1
+             AND a.uplink_address=d.peer_address AND m.status='published' AND m.source_type='local' ORDER BY d.id ASC LIMIT 100",
             $deliveries, $messages_table, $areas, $peer_address, $now));
         if (!$rows) {
             self::schedule_next_outbound_attempt();
             return;
         }
 
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $zones = CM_FIDO_FTN_Networks::configured($settings);
+        $zone = CM_FIDO_FTN_Networks::scope($peer_address, $zones);
         $claimed = [];
         foreach ($rows as $row) {
+            if ((int) $row->network_zone !== $zone
+                || ($zone !== 0 && CM_FIDO_FTN_Networks::canonical_aka((string) $row->origin_address) !== $zones[$zone])) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Hold this delivery before claiming it for BinkP.
+                $wpdb->update($deliveries, [
+                    'status' => 'failed',
+                    'last_error' => __('The stored echomail origin or area does not match the uplink network.', 'anything-goes-bbs'),
+                    'updated_at' => $now,
+                ], ['id' => (int) $row->delivery_id, 'status' => 'queued']);
+                self::refresh_message_network_status((int) $row->message_id);
+                continue;
+            }
             if (!CM_FIDO_BinkP_Client::valid_msgid((string) $row->msgid)) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->update($deliveries, [
@@ -1978,7 +2057,9 @@ final class CM_FIDO_EchoMail
 
         $nodes = self::configured_uplink_nodes(false);
         $node = $nodes[$peer_address] ?? null;
-        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        if ($zone !== 0) {
+            $settings['packet_origin_aka'] = $zones[$zone];
+        }
         try {
             if (!is_array($node) || empty($node['enabled'])) {
                 throw new RuntimeException('The selected echomail uplink is missing or disabled in remote-node settings.');
@@ -2423,7 +2504,7 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $quarantined = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY id DESC LIMIT 100', self::quarantine_table()));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $unknown_area_groups = $wpdb->get_results($wpdb->prepare('SELECT area_tag,COUNT(*) AS message_count FROM %i WHERE reason=\'unknown_area\' GROUP BY area_tag ORDER BY area_tag ASC', self::quarantine_table()));
+        $unknown_area_groups = $wpdb->get_results($wpdb->prepare('SELECT area_tag,COUNT(*) AS message_count FROM %i WHERE reason=\'unknown_area\' AND network_zone=0 GROUP BY area_tag ORDER BY area_tag ASC', self::quarantine_table()));
         $users = get_users(['fields' => ['ID', 'display_name', 'user_login'], 'number' => 500]);
         echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'anything-goes-bbs') . '</p>';
         $areafix_notice_key = 'cm_fido_echomail_areafix_notice_' . (int) get_current_user_id();
@@ -2464,7 +2545,7 @@ final class CM_FIDO_EchoMail
             echo '<p>' . esc_html__('No echomail messages are quarantined.', 'anything-goes-bbs') . '</p>';
         } else {
             if ($unknown_area_groups) {
-                echo '<h3>' . esc_html__('Unknown-area bulk actions', 'anything-goes-bbs') . '</h3><p>' . esc_html__('Create and enable an area to retry its messages, or permanently delete all unknown-area quarantine records for that tag.', 'anything-goes-bbs') . '</p><ul>';
+                echo '<h3>' . esc_html__('FidoNet unknown-area bulk actions', 'anything-goes-bbs') . '</h3><p>' . esc_html__('Create and enable an area to retry its messages, or permanently delete all FidoNet unknown-area records for that tag. Review isolated-zone records individually.', 'anything-goes-bbs') . '</p><ul>';
                 foreach ($unknown_area_groups as $group) {
                     $tag = (string) $group->area_tag;
                     /* translators: Number of quarantined messages. */
@@ -2622,6 +2703,7 @@ final class CM_FIDO_EchoMail
         $editing = is_object($area);
         $uplink_address = $editing ? (string) ($area->uplink_address ?? '') : '';
         $uplink_nodes = self::configured_uplink_nodes();
+        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         ?>
         <form method="post" action="<?php echo esc_url(admin_url('admin-post.php')); ?>" style="max-width:900px">
             <input type="hidden" name="action" value="cm_fido_echo_save_area" />
@@ -2629,13 +2711,25 @@ final class CM_FIDO_EchoMail
             <?php wp_nonce_field('cm_fido_echo_save_area_' . ($editing ? (int) $area->id : 0)); ?>
             <p><label><?php esc_html_e('Area tag', 'anything-goes-bbs'); ?> <input class="regular-text" name="area_tag" maxlength="64" required value="<?php echo esc_attr($editing ? (string) $area->area_tag : ''); ?>" <?php disabled($editing); ?> /></label>
             <label><?php esc_html_e('Display name', 'anything-goes-bbs'); ?> <input class="regular-text" name="display_name" maxlength="160" value="<?php echo esc_attr($editing ? (string) $area->display_name : ''); ?>" /></label></p>
+            <?php if (!$editing && $zones !== []) : ?>
+                <p><label><?php esc_html_e('FTN network', 'anything-goes-bbs'); ?> <select name="network_zone">
+                    <option value="0"><?php esc_html_e('FidoNet', 'anything-goes-bbs'); ?></option>
+                    <?php foreach ($zones as $zone => $aka) : ?>
+                        <option value="<?php echo esc_attr((string) $zone); ?>"><?php echo esc_html($aka); ?></option>
+                    <?php endforeach; ?>
+                </select></label>
+                <label><?php esc_html_e('Separate wire area tag', 'anything-goes-bbs'); ?> <input class="regular-text" name="wire_area_tag" maxlength="64" /></label><br />
+                <span class="description"><?php esc_html_e('For an isolated zone, enter the upstream tag if it differs from the local area tag. Select an uplink in that zone. The network and tags are fixed after creating the area.', 'anything-goes-bbs'); ?></span></p>
+            <?php elseif ($editing && !empty($area->network_zone)) : ?>
+                <p><?php echo esc_html(sprintf(/* translators: 1: FTN network zone. 2: area tag sent to the upstream. */ __('Zone %1$d · Wire area tag %2$s', 'anything-goes-bbs'), (int) $area->network_zone, (string) $area->wire_area_tag)); ?></p>
+            <?php endif; ?>
             <p><label><?php esc_html_e('Description', 'anything-goes-bbs'); ?><br /><textarea name="description" rows="3" cols="80"><?php echo esc_textarea($editing ? (string) $area->description : ''); ?></textarea></label></p>
             <p><label><?php esc_html_e('Outbound uplink', 'anything-goes-bbs'); ?> <select name="uplink_address"><option value=""><?php esc_html_e('None — keep new posts local', 'anything-goes-bbs'); ?></option>
                 <?php foreach ($uplink_nodes as $address => $node) : ?>
                     <option value="<?php echo esc_attr($address); ?>" <?php selected($uplink_address, $address); ?>><?php echo esc_html((trim((string) ($node['areafix_name'] ?? '')) ?: __('Remote peer', 'anything-goes-bbs')) . ' — ' . $address); ?></option>
                 <?php endforeach; ?>
                 <?php if ($uplink_address !== '' && !isset($uplink_nodes[$uplink_address])) : ?><option value="<?php echo esc_attr($uplink_address); ?>" selected><?php echo esc_html(sprintf(/* translators: Configured uplink address. */ __('Unavailable configured peer — %s', 'anything-goes-bbs'), $uplink_address)); ?></option><?php endif; ?>
-            </select></label><br /><span class="description"><?php esc_html_e('New locally authored messages in this area are sent to this enabled peer. This does not limit inbound echomail. Existing local posts are not sent when an uplink is first selected.', 'anything-goes-bbs'); ?></span></p>
+            </select></label><br /><span class="description"><?php esc_html_e('New local posts go to this peer. Isolated areas also receive only from this peer. Selecting an uplink does not send earlier posts.', 'anything-goes-bbs'); ?></span></p>
             <p><label><input type="checkbox" name="moderated" value="1" <?php checked($editing && !empty($area->moderated)); ?> /> <?php esc_html_e('Require approval for local posts in this area', 'anything-goes-bbs'); ?></label>
             <label><?php esc_html_e('Area moderator', 'anything-goes-bbs'); ?> <select name="moderator_user_id"><option value="0"><?php esc_html_e('Administrators', 'anything-goes-bbs'); ?></option>
                 <?php foreach ($users as $user) : ?><option value="<?php echo esc_attr((string) $user->ID); ?>" <?php selected($editing ? (int) $area->moderator_user_id : 0, (int) $user->ID); ?>><?php echo esc_html($user->display_name . ' (' . $user->user_login . ')'); ?></option><?php endforeach; ?>
@@ -2659,7 +2753,7 @@ final class CM_FIDO_EchoMail
             wp_die(esc_html__('Enter a valid area tag. Tags cannot contain spaces or control characters or begin with + or -.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $current_area = $id > 0 ? $wpdb->get_row($wpdb->prepare('SELECT id,uplink_address FROM %i WHERE id=%d LIMIT 1', self::areas_table(), $id)) : null;
+        $current_area = $id > 0 ? $wpdb->get_row($wpdb->prepare('SELECT id,uplink_address,network_zone FROM %i WHERE id=%d LIMIT 1', self::areas_table(), $id)) : null;
         if ($id > 0 && !$current_area) {
             wp_die(esc_html__('The echomail area no longer exists.', 'anything-goes-bbs'), '', ['response' => 404]);
         }
@@ -2669,6 +2763,11 @@ final class CM_FIDO_EchoMail
             wp_die(esc_html__('Select a valid configured BinkP peer as the area uplink.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
         $uplink_address = (string) $uplink_address;
+        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $zone = $current_area ? (int) $current_area->network_zone : absint($_POST['network_zone'] ?? 0);
+        if (CM_FIDO_FTN_Networks::scope($uplink_address, $zones) !== $zone) {
+            wp_die(esc_html__('The area and its uplink must belong to the same FTN network. Select an uplink for an isolated area.', 'anything-goes-bbs'), '', ['response' => 400]);
+        }
         if ($uplink_address !== '') {
             $nodes = self::configured_uplink_nodes(false);
             $peer = $nodes[$uplink_address] ?? null;
@@ -2703,6 +2802,14 @@ final class CM_FIDO_EchoMail
             }
         } else {
             $data['area_tag'] = $tag;
+            $data['network_zone'] = $zone;
+            if ($zone !== 0) {
+                $wire_tag = trim(sanitize_text_field((string) wp_unslash($_POST['wire_area_tag'] ?? '')));
+                $data['wire_area_tag'] = self::normalize_area_tag($wire_tag !== '' ? $wire_tag : $tag);
+                if ($data['wire_area_tag'] === null) {
+                    wp_die(esc_html__('Enter a valid upstream wire area tag.', 'anything-goes-bbs'), '', ['response' => 400]);
+                }
+            }
             $data['created_at'] = current_time('mysql', true);
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
             $inserted = $wpdb->insert(self::areas_table(), $data);
@@ -2822,11 +2929,15 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $item = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE id=%d LIMIT 1', self::quarantine_table(), $id));
         $operation = sanitize_key((string) ($_POST['operation'] ?? ''));
-        $unknown_area_tag = $item && $item->reason === 'unknown_area' ? self::normalize_area_tag((string) $item->area_tag) : null;
+        $zone = (int) ($item->network_zone ?? 0);
+        $unknown_area_tag = $item && $item->reason === 'unknown_area' && $zone === 0 ? self::normalize_area_tag((string) $item->area_tag) : null;
         if ($item && $operation === 'retry' && $item->reason === 'unknown_area') {
             $payload = json_decode((string) $item->message_data, true);
             $tag = self::normalize_area_tag((string) ($payload['area_tag'] ?? ''));
-            $area = $tag !== null ? self::find_area_by_tag($tag, true) : null;
+            $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+            $source = (string) $item->packet_source;
+            $area = $tag !== null && self::matches_inbound_network($zone, $source, (string) $item->packet_destination, $zones)
+                ? self::find_inbound_area($tag, $zone, $source) : null;
             $header = base64_decode((string) ($payload['raw_header'] ?? ''), true);
             $body = base64_decode((string) ($payload['raw_body'] ?? ''), true);
             if ($area && is_string($header) && is_string($body)) {
@@ -2883,7 +2994,7 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
-        $deleted = $wpdb->delete(self::quarantine_table(), ['area_tag' => $area_tag, 'reason' => 'unknown_area'], ['%s', '%s']);
+        $deleted = $wpdb->delete(self::quarantine_table(), ['area_tag' => $area_tag, 'reason' => 'unknown_area', 'network_zone' => 0], ['%s', '%s', '%d']);
         return $deleted === false ? -1 : (int) $deleted;
     }
 }

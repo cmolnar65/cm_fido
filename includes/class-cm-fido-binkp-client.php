@@ -222,9 +222,22 @@ final class CM_FIDO_BinkP_Client
         }
         $session_password = (string) ($node['binkp_password'] ?? '');
         $requires_secure = $session_password !== '';
+        $packet_origin = self::normalize_address((string) ($system['packet_origin_aka'] ?? $local_address));
+        if ($packet_origin === null) {
+            throw new RuntimeException('The configured FTN packet origin is invalid.');
+        }
         $packet = $packet_override === null
-            ? self::make_packet($local_address, $address, (string) ($node['packet_password'] ?? ''), $messages)
+            ? self::make_packet($packet_origin, $address, (string) ($node['packet_password'] ?? ''), $messages)
             : $packet_override;
+        if ($packet_override !== null && isset($system['packet_origin_aka'])) {
+            $header = self::packet_header(self::address_parts($packet_origin), self::address_parts($address), '', 0);
+            if (substr($packet, 0, 4) !== substr($header, 0, 4)
+                || substr($packet, 20, 4) !== substr($header, 20, 4)
+                || substr($packet, 34, 6) !== substr($header, 34, 6)
+                || substr($packet, 46, 8) !== substr($header, 46, 8)) {
+                throw new RuntimeException('The prebuilt FTN packet does not match this link’s source and destination.');
+            }
+        }
         if (strlen($packet) < 60) {
             throw new RuntimeException('The outbound FTN packet is incomplete.');
         }
@@ -488,7 +501,7 @@ final class CM_FIDO_BinkP_Client
             throw new RuntimeException('The outbound message batch must contain between 1 and 100 messages.');
         }
         $address = self::normalize_address((string) ($node['address'] ?? ''));
-        $local_address = self::normalize_address((string) ($system['primary_aka'] ?? ''));
+        $local_address = self::normalize_address((string) ($system['packet_origin_aka'] ?? $system['primary_aka'] ?? ''));
         if ($address === null) {
             throw new RuntimeException('The selected remote node has an invalid FTN address.');
         }
@@ -509,7 +522,7 @@ final class CM_FIDO_BinkP_Client
             throw new RuntimeException('The outbound echomail batch must contain between 1 and 100 messages.');
         }
         $destination = self::normalize_address((string) ($node['address'] ?? ''));
-        $origin = self::normalize_address((string) ($system['primary_aka'] ?? ''));
+        $origin = self::normalize_address((string) ($system['packet_origin_aka'] ?? $system['primary_aka'] ?? ''));
         if ($destination === null || $origin === null) {
             throw new RuntimeException('A valid local AKA and remote uplink address are required for echomail.');
         }

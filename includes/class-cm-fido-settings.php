@@ -6,6 +6,7 @@
  */
 
 defined('ABSPATH') || exit;
+require_once __DIR__ . '/class-cm-fido-ftn-networks.php';
 
 /**
  * Registers and renders the system identity settings.
@@ -57,6 +58,7 @@ final class CM_FIDO_Settings
             'sysop_name' => '',
             'primary_aka' => '',
             'additional_akas' => '',
+            'isolated_ftn_akas' => '',
             'location_city' => '',
             'location_state' => '',
             'location_country' => '',
@@ -177,6 +179,7 @@ final class CM_FIDO_Settings
         self::add_field('sysop_name', __('Sysop name', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 80);
         self::add_field('primary_aka', __('Primary FTN address (AKA)', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 64);
         self::add_field('additional_akas', __('Additional local AKAs', 'anything-goes-bbs'), 'textarea', 'cm_fido_identity');
+        self::add_field('isolated_ftn_akas', __('Local AKAs for isolated FTN zones', 'anything-goes-bbs'), 'textarea', 'cm_fido_identity');
         self::add_field('location_city', __('City', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 80);
         self::add_field('location_state', __('State / province', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 80);
         self::add_field('location_country', __('Country', 'anything-goes-bbs'), 'text', 'cm_fido_identity', 80);
@@ -319,6 +322,7 @@ final class CM_FIDO_Settings
 
     private static function sanitize_identity(array $input, array $clean): array
     {
+        $previous_identity = array_intersect_key($clean, array_flip(['primary_aka', 'additional_akas', 'isolated_ftn_akas']));
         foreach (['bbs_name', 'sysop_name', 'location_city', 'location_state', 'location_country'] as $key) {
             $clean[$key] = sanitize_text_field((string) ($input[$key] ?? ''));
         }
@@ -371,6 +375,15 @@ final class CM_FIDO_Settings
             }
         }
         $clean['additional_akas'] = implode("\n", $additional);
+        $clean['isolated_ftn_akas'] = is_string($input['isolated_ftn_akas'] ?? null)
+            ? $input['isolated_ftn_akas'] : $clean['isolated_ftn_akas'];
+        $isolated_akas = CM_FIDO_FTN_Networks::validate($clean);
+        if ($isolated_akas === null) {
+            add_settings_error(self::OPTION_NAME, 'invalid_isolated_ftn_akas',
+                __('Select one additional local AKA per isolated zone, with a zone different from the primary AKA. The previous FTN addresses were kept.', 'anything-goes-bbs'));
+            return array_replace($clean, $previous_identity);
+        }
+        $clean['isolated_ftn_akas'] = $isolated_akas;
         return $clean;
     }
 
@@ -548,6 +561,9 @@ final class CM_FIDO_Settings
             $description = $key === 'ip_gateway_neighbors'
                 ? __('One remote IPv4 address and enabled raw AX/IP MAP callsign per line, separated by whitespace. Restart the AX/IP worker to apply changes.', 'anything-goes-bbs')
                 : __('One complete FTN address per line. Leave blank if this system has only one AKA.', 'anything-goes-bbs');
+            if ($key === 'isolated_ftn_akas') {
+                $description = __('Enter one of your additional local AKAs per separate zone. Peers in that zone use this address. Restart the BinkP listener after changing FTN identities.', 'anything-goes-bbs');
+            }
             echo '<p id="' . esc_attr($id) . '-description" class="description">' . esc_html($description) . '</p>';
             return;
         }
@@ -908,13 +924,13 @@ final class CM_FIDO_Settings
                 }
                 $raw_match = $match;
             } elseif ($type === 'net') {
-                if (!preg_match('/^(\d{1,5}):(\d{1,5})$/', $raw_match, $parts) || (int) $parts[1] > 32767 || (int) $parts[2] > 32767) {
+                if (!preg_match('/^(\d{1,5}):(\d{1,5})$/', $raw_match, $parts) || (int) $parts[1] > 65535 || (int) $parts[2] > 65535) {
                     $messages[] = __('A net route must use Zone:Net, such as 2:451.', 'anything-goes-bbs');
                     continue;
                 }
                 $raw_match = (int) $parts[1] . ':' . (int) $parts[2];
             } elseif ($type === 'zone') {
-                if (!preg_match('/^\d{1,5}$/', $raw_match) || (int) $raw_match > 32767) {
+                if (!preg_match('/^\d{1,5}$/', $raw_match) || (int) $raw_match > 65535) {
                     $messages[] = __('A zone route must use a numeric zone, such as 2.', 'anything-goes-bbs');
                     continue;
                 }

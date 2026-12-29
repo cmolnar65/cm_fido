@@ -242,7 +242,7 @@ try {
     $cm_fido_finish_bootstrap();
 }
 
-if (!class_exists('CM_FIDO_BinkP_Client') || !class_exists('CM_FIDO_Nodelist') || !class_exists('CM_FIDO_Settings')) {
+if (!class_exists('CM_FIDO_BinkP_Client') || !class_exists('CM_FIDO_Messages') || !class_exists('CM_FIDO_Settings')) {
     cm_fido_retry_fail('Anything Goes BBS is not loaded by this WordPress installation.');
 }
 
@@ -269,47 +269,24 @@ if ($recipient === null) {
     cm_fido_retry_fail('the outbox recipient address is invalid.');
 }
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-$entry = CM_FIDO_Nodelist::find_by_address($recipient);
-if (!is_array($entry)
-    || !in_array((string) ($entry['entry_type'] ?? ''), ['node', 'hub', 'host', 'zone', 'region'], true)
-    || strtolower((string) ($entry['status'] ?? '')) !== '') {
-    cm_fido_retry_fail('the exact recipient does not have an active nodelist entry.');
-}
-// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-$connection = CM_FIDO_Nodelist::connection_details($entry);
-if (empty($connection['binkp']) || trim((string) ($connection['host'] ?? '')) === '') {
-    cm_fido_retry_fail('the exact recipient nodelist entry has no complete IBN/INA BinkP endpoint.');
-}
-
-// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-$node = [
-    'address' => $recipient,
-    'enabled' => true,
-    'binkp_password' => '',
-    'packet_password' => '',
-    'endpoint_host' => (string) $connection['host'],
-    'endpoint_port' => (int) $connection['port'],
-];
-// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-$configured_nodes = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
-if (is_array($configured_nodes)) {
-    // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-    foreach ($configured_nodes as $configured_node) {
-        if (!is_array($configured_node)
-            || cm_fido_retry_canonical_aka((string) ($configured_node['address'] ?? '')) !== $recipient
-            || empty($configured_node['enabled'])) {
-            continue;
-        }
-        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-        $node['binkp_password'] = (string) ($configured_node['binkp_password'] ?? '');
-        // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-        $node['packet_password'] = (string) ($configured_node['packet_password'] ?? '');
-        break;
-    }
-}
-
-// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $system = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
+$origin = (string) ($row->origin_aka ?? '');
+if (!CM_FIDO_FTN_Networks::allows_delivery($recipient, $recipient, '', $origin, CM_FIDO_FTN_Networks::configured($system))) {
+    cm_fido_retry_fail('the queued FTN sender does not match the current network.');
+}
+if ($origin !== '') {
+    $system['packet_origin_aka'] = $origin;
+}
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
+$route = CM_FIDO_Messages::resolve_direct_peer($recipient);
+if ($route === null) {
+    cm_fido_retry_fail('the exact recipient has no usable direct BinkP endpoint.');
+}
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
+$node = $route['node'];
+// phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
+$connection = CM_FIDO_BinkP_Client::resolve_endpoint($node, $recipient);
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $message = [
     'recipient_address' => $recipient,
