@@ -1,0 +1,228 @@
+<?php
+declare(strict_types=1);
+
+// Disposable WordPress, real receiver children and AX.25 frames in memory only.
+require __DIR__ . '/fixtures/fbb_test_database.php';
+require_once dirname(__DIR__) . '/worker/cm-fido-axip-worker.php';
+require_once dirname(__DIR__) . '/worker/class-cm-fido-fbb-retire-receiver.php';
+
+function check_b2_retry(bool $ok, string $label): void
+{
+    if (!$ok) throw new RuntimeException("FAIL: $label");
+    echo "PASS: $label\n";
+}
+
+$node = 'KO4YAW-7';
+$peer = 'KC2NJV-8';
+$bid = '21305_KC2NJV';
+$table = CM_FIDO_Packet_Bulletins::bids_table();
+$reservation = static fn() => $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE bid_key=%s', $table, $bid), ARRAY_A);
+if (CM_FIDO_FBB_Recovery_DB::listPeer($peer) || $reservation() !== null) {
+    throw new RuntimeException('The disposable site already has data for this exact fixture.');
+}
+$spool = sys_get_temp_dir() . '/axip-b2-retry-' . bin2hex(random_bytes(8));
+if (!mkdir($spool, 0700)) throw new RuntimeException('Cannot create fixture spool.');
+$usage = cm_fido_axip_spool_usage($spool);
+$links = new CM_FIDO_AX25_Link_Engine($node, 1, '');
+$header = cm_fido_axip_encode_address($node, false) . cm_fido_axip_encode_address($peer, true);
+$wire = $events = [];
+$ack = null;
+$log = static function (array $event) use (&$events): void { $events[] = $event; };
+$sendFrame = static function (string $destination, string $frame) use ($peer, &$wire, &$ack): bool {
+    if ($destination !== $peer) throw new RuntimeException('Unexpected fixture peer.');
+    $control = ord($frame[14]);
+    if (($control & 1) === 0 && ($frame[15] ?? null) === "\xf0") {
+        $wire[] = substr($frame, 16, -2);
+        $ack = (((($control >> 1) & 7) + 1) & 7) << 5;
+    }
+    return true;
+};
+$receive = static function (string $frame) use ($peer, $node, $links, $sendFrame, $log): void {
+    $links->handle(['source'=>$peer, 'destination'=>$node, 'address_count'=>2, 'frame'=>$frame],
+        $peer, $sendFrame, $log);
+};
+$sendText = static fn(string $destination, string $bytes): bool => $links->sendApplication($destination, $bytes);
+$finish = static function (string $id) use ($spool, &$usage): bool {
+    return cm_fido_axip_finish_spool($spool, $usage, $id, false);
+};
+$service = new CM_FIDO_AXIP_FBB_Service($wpRoot, 'localhost', $spool, $node, $sendText, $finish, $log,
+    static function (string $call) use (&$forwarder): void { $forwarder->completeReverse($call); },
+    static function (string $call, string $reason) use (&$forwarder): void { $forwarder->failReverse($call, $reason); },
+    static function (string $call) use (&$forwarder): void { $forwarder->reverseReceiverReady($call); });
+$forwarder = new CM_FIDO_AX25_FBB_Forwarder('KO4YAW', $sendText, $log, abandonIncoming: [$service, 'stop'],
+    journal: true, environment: [$wpRoot, 'localhost'], retireFrame: $finish,
+    startReverseReceiver: Closure::fromCallable([$service, 'prepareReverse']));
+$session = new ReflectionProperty($forwarder, 'sessions');
+$entries = new ReflectionProperty($service, 'peers');
+if (PHP_VERSION_ID < 80100) {
+    $session->setAccessible(true);
+    $entries->setAccessible(true);
+}
+$wait = static function (callable $done, string $label) use ($forwarder, $service, $links, $peer, $header, $sendFrame, $receive, $log, &$ack): void {
+    $end = microtime(true) + 8;
+    do {
+        $forwarder->pumpApplications($links, static function (string $call, string $data, string $id, bool $netrom) use ($forwarder, $service): void {
+            $handled = [];
+            cm_fido_axip_dispatch_fbb($forwarder, $service, $call, $data, $id, $netrom, $handled);
+        });
+        $service->tick();
+        $links->tick($sendFrame, $log, [$peer]);
+        if ($ack !== null) {
+            $receive($header . chr($ack | 1));
+            $ack = null;
+        }
+        if ($done()) return;
+        usleep(5000);
+    } while (microtime(true) < $end);
+    throw new RuntimeException("Timeout: $label");
+};
+$ingest = static function (string $text) use ($peer, $node, $header, $spool, &$usage, $links, $sendFrame, $log, $forwarder, $service, $finish): string {
+    $link = $links->diagnostics($peer);
+    $control = ($link['vs'] << 5) | ($link['vr'] << 1);
+    $frame = ['destination'=>$node, 'source'=>$peer, 'control'=>$control, 'address_count'=>2,
+        'digipeaters'=>[], 'frame'=>$header . chr($control) . "\xf0" . $text];
+    $id = cm_fido_axip_spool($spool, $usage, $frame, ['callsign'=>$peer], ['127.0.0.1', 1], '1');
+    $links->handle($frame, $peer, $sendFrame, $log, static function (string $call, string $bytes) use ($id, $forwarder, $service, $finish): void {
+        $handled = [];
+        cm_fido_axip_dispatch_fbb($forwarder, $service, $call, $bytes, $id, false, $handled);
+        foreach (array_unique($handled) as $finished) $finish($finished);
+    });
+    return $id;
+};
+$open = static function (bool $ready = true, ?object $message = null) use ($receive, $header, $session, $peer, $forwarder, $ingest, $wait, &$wire, &$events): void {
+    $receive($header . "\x3f");
+    $session->setValue($forwarder, [$peer=>['phase'=>'waiting_prompt', 'reverse_due'=>true, 'message'=>$message,
+        'partner'=>['callsign'=>'KC2NJV', 'allow_binary'=>true, 'use_b2'=>true, 'reverse_timeout'=>180], 'script'=>['commands'=>[]],
+        'remote_sid'=>'', 'buffer'=>'', 'started_at'=>microtime(true)]]);
+    $before = count($wire);
+    $priorEvents = count($events);
+    $ingest("[BPQ-6.0.26.1-B2FWIHJM$]\rde KC2NJV>\r");
+    if (!$ready) {
+        $wait(static function () use (&$events, $priorEvents): bool {
+            return in_array('reconciliation_required', array_column(array_slice($events, $priorEvents), 'diagnostic'), true);
+        }, 'receiver refuses the partial B2 checkpoint');
+        check_b2_retry(!in_array("FF\r", array_slice($wire, $before), true), 'partial B2 payload blocks the next reverse request');
+        return;
+    }
+    $wait(static function () use (&$wire, $before): bool { return count($wire) >= $before + 2; }, 'B2 reverse sign-on');
+    if ($message === null) {
+        check_b2_retry(end($wire) === "FF\r", 'ready receiver requests a B2 reverse turn');
+    } else {
+        check_b2_retry(str_starts_with(end($wire), 'FC EM ' . $message->bid_key . ' '), 'local fixture offers one message before the combined reply');
+    }
+};
+$offer = static function (string $block, string $reply) use ($ingest, $wait, &$wire): string {
+    $before = count($wire);
+    $id = $ingest($block);
+    $wait(static function () use (&$wire, $before): bool { return count($wire) > $before; }, 'proposal reply on AX.25');
+    check_b2_retry($wire[$before] === $reply, 'AX.25 transmits ' . trim($reply));
+    return $id;
+};
+$stop = static function () use ($service, $peer, $wait, $forwarder): void {
+    $service->stop($peer);
+    $wait(static fn(): bool => !$service->hasActiveConversation($peer), 'old receiver exits and releases ownership');
+    $forwarder->onLinkDisconnected($peer, 'link_disconnected');
+};
+
+// The exact proposal bytes occur both alone and after "FS -" in the supplied spool capture.
+$block = "FC EM 21305_KC2NJV 726 491 0\rF> C3\r";
+$partialBid = 'B2' . strtoupper(bin2hex(random_bytes(4)));
+$outbox = CM_FIDO_Packet_Bulletins::outgoing_table();
+$outId = null;
+try {
+    $outBid = strtoupper(bin2hex(random_bytes(5)));
+    $utc = gmdate('Y-m-d H:i:s');
+    $queued = ['bid_key'=>$outBid, 'message_type'=>'P', 'from_user_id'=>0, 'route_lines'=>'', 'raw_headers'=>'',
+        'raw_message'=>"MID: $outBid\r\nTO: TEST\r\nBODY: 4\r\n\r\ntest", 'route_peer'=>'KC2NJV', 'route_target'=>'TEST',
+        'from_callsign'=>'KO4YAW', 'to_callsign'=>'TEST', 'subject'=>'Off-air duplicate fixture', 'state'=>'ready_route',
+        'last_error'=>'', 'created_at'=>$utc, 'updated_at'=>$utc];
+    check_b2_retry($wpdb->insert($outbox, $queued) === 1, 'seed the disposable outbound duplicate');
+    $queued['id'] = $outId = (int) $wpdb->insert_id;
+    $open(true, (object) $queued);
+    $original = $offer("FS -\r" . $block, "FS +\r");
+    $turn = array_values(array_filter($events, static fn(array $event): bool => $event['event'] === 'packet_fbb_reverse_requested'));
+    check_b2_retry(($turn[0]['request_sent'] ?? null) === false && $wpdb->get_var($wpdb->prepare(
+        'SELECT state_detail FROM %i WHERE id=%d', $outbox, $outId)) === 'remote_duplicate',
+        'the combined captured reply skips the local duplicate and accepts the peer-initiated B2 turn without FF');
+    $row = $reservation();
+    check_b2_retry(($row['state'] ?? '') === 'receiving' && is_file("$spool/$original.json"),
+        'the captured offer reserves the BID and retains its frame before payload');
+    $stop();
+
+    $admins = get_users(['role'=>'administrator', 'fields'=>'ID', 'number'=>1]);
+    $actor = (int) ($admins[0] ?? 0);
+    $preview = CM_FIDO_FBB_Retire_Receiver::run($peer, $original, $spool, null, '', $actor);
+    CM_FIDO_FBB_Retire_Receiver::run($peer, $original, $spool, $preview['preview_token'], 'Off-air pre-update archive.', $actor);
+    check_b2_retry($reservation() === $row, 'the operator archive leaves the exact reservation in place');
+
+    $open();
+    $different = "FC EM $bid 727 491 0\r";
+    $offer($different . sprintf("F> %02X\r", -array_sum(unpack('C*', $different)) & 0xff), "FS =\r");
+    $continued = $offer($block, "FS +\r");
+    check_b2_retry($reservation() === $row, 'the same peer reuses its original reservation');
+    $wait(static fn(): bool => $entries->getValue($service)[$peer]['current'] === null, 'proposal checkpoint and local reply receipt');
+    $aged = $entries->getValue($service);
+    $aged[$peer]['last'] -= 121;
+    $entries->setValue($service, $aged);
+    $service->tick();
+    check_b2_retry($service->hasActiveConversation($peer) && $reservation() === $row,
+        'the supervised receiver honors the configured reverse timeout beyond 120 seconds');
+    $aged[$peer]['last'] -= 60;
+    $entries->setValue($service, $aged);
+    $wait(static fn(): bool => !$service->hasActiveConversation($peer), 'idle receiver exits after the body fails to arrive');
+    check_b2_retry(in_array('receiver_idle_timeout', array_column($events, 'diagnostic'), true),
+        'an accepted proposal with no body reports the reverse receiver idle timeout');
+
+    $open();
+    $retired = array_filter(CM_FIDO_FBB_Recovery_DB::listPeer($peer), static fn(array $record): bool =>
+        $record['frame_id'] === $continued && $record['resolution'] === 'retired_no_replay');
+    check_b2_retry($retired !== []
+        && $reservation() === $row && is_file("$spool/$continued.json"), 'the next link archives the proposal-only interruption and preserves its BID and frame');
+    $offer($block, "FS +\r");
+
+    // The capture ends after the proposal. Generate a valid independent B2 message of the advertised sizes.
+    $entropy = '';
+    for ($i = 0; $i < 9; ++$i) $entropy .= base64_encode(hash('sha256', 'KC2NJV B2 fixture ' . $i, true));
+    $body = substr($entropy, 0, 393) . str_repeat(' ', 202) . "\r\n";
+    $message = "MID: $bid\r\nDate: 2026/12/29 02:15\r\nType: Bulletin\r\nFrom: KC2NJV\r\nTo: ?TEST@WW\r\nSubject: Off-air B2 fixture\r\nBody: 597\r\n\r\n" . $body;
+    $compressed = (new CM_FIDO_FBB_Encoder())->encode($message, true, true);
+    check_b2_retry(strlen($message) === 726 && strlen($compressed) === 491, 'synthetic payload matches both captured sizes');
+    $binaryHeader = "Off-air B2 fixture\0" . "000000\0";
+    $data = "\x01" . chr(strlen($binaryHeader)) . $binaryHeader;
+    foreach (str_split($compressed, 240) as $chunk) $data .= "\x02" . chr(strlen($chunk)) . $chunk;
+    $data .= "\x04" . chr(-array_sum(unpack('C*', $compressed)) & 0xff);
+    foreach (str_split($data, 171) as $part) $ingest($part);
+    $wait(static fn(): bool => ($reservation()['state'] ?? '') === 'quarantined', 'B2 message committed to the fixture quarantine');
+    $wait(static function () use (&$wire): bool { return end($wire) === "FF\r"; }, 'post-payload FF');
+    $committed = $reservation();
+    check_b2_retry($committed['received_at'] === $row['received_at'] && $committed['storage_id'] !== null,
+        'the same BID reservation becomes durable message storage');
+    $offer($block, "FS -\r");
+    $ingest("FQ\r");
+    $wait(static fn(): bool => !$service->hasActiveConversation($peer), 'B2 receiver finishes after peer quit');
+    check_b2_retry(in_array('packet_fbb_reverse_completed', array_column($events, 'event'), true)
+        && $reservation() === $committed, 'the reverse poll completes and the stored duplicate stays unchanged');
+
+    $open();
+    $partialOffer = "FC EM $partialBid 726 491 0\r";
+    $partial = $offer($partialOffer . sprintf("F> %02X\r", -array_sum(unpack('C*', $partialOffer)) & 0xff), "FS +\r");
+    $ingest("\x01" . chr(strlen($binaryHeader)) . $binaryHeader . "\x02\x08abc");
+    $wait(static fn(): bool => !empty(CM_FIDO_FBB_Recovery_DB::loadCheckpoint($peer)['record_buffer_base64']), 'partial binary data checkpoint');
+    $stop();
+    $open(false);
+    check_b2_retry(is_file("$spool/$partial.json") && $wpdb->get_var($wpdb->prepare('SELECT state FROM %i WHERE bid_key=%s',
+        $table, $partialBid)) === 'receiving', 'the partial body and its BID remain protected for reconciliation');
+} finally {
+    $service->shutdown();
+    CM_FIDO_AXIP_Application::reap(true);
+    $wpdb->delete(CM_FIDO_Packet_Bulletins::quarantine_table(), ['bid'=>$bid]);
+    $wpdb->delete(CM_FIDO_Packet_Bulletins::incoming_table(), ['bid_key'=>$bid]);
+    $wpdb->delete(CM_FIDO_Packet_Bulletins::events_table(), ['bid_key'=>$bid]);
+    $wpdb->delete($table, ['bid_key'=>$bid]);
+    $wpdb->delete($table, ['bid_key'=>$partialBid]);
+    if ($outId !== null) $wpdb->delete($outbox, ['id'=>$outId]);
+    fbb_test_cleanup($peer);
+    foreach (glob("$spool/*.json") as $file) unlink($file);
+    if (is_dir("$spool/.fbb-sessions")) rmdir("$spool/.fbb-sessions");
+    rmdir($spool);
+}

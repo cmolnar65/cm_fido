@@ -8,6 +8,7 @@ if (PHP_SAPI !== 'cli') {
 require_once __DIR__ . '/class-cm-fido-fbb-event.php';
 require_once __DIR__ . '/class-cm-fido-ax25-fbb-receiver.php';
 require_once __DIR__ . '/class-cm-fido-fbb-child-frame-handler.php';
+require_once __DIR__ . '/class-cm-fido-fbb-retire-receiver.php';
 
 /** Blocking database and pipe waits belong only in the per-peer process. */
 final class CM_FIDO_FBB_Live_Child
@@ -88,6 +89,10 @@ final class CM_FIDO_FBB_Live_Child
 
         // A new link must not silently consume a previous owner's partial input.
         try {
+            if ($role === 'reverse') {
+                $bid = CM_FIDO_FBB_Retire_Receiver::retireUnstartedB2($peer, $spool);
+                if ($bid !== null) $log(['event'=>'packet_fbb_b2_unstarted_archived', 'bid'=>$bid]);
+            }
             CM_FIDO_FBB_Recovery_DB::requireCleanStart($peer);
         } catch (Throwable $error) {
             $log(['event'=>'packet_fbb_reconciliation_required']);
@@ -123,6 +128,9 @@ final class CM_FIDO_FBB_Live_Child
                 $this->confirm('accepted', $id);
                 if (!CM_FIDO_FBB_Recovery_DB::finishIntent($peer, $this->session, $this->sequence, true)) {
                     throw new RuntimeException('FBB send outcome uncertain.');
+                }
+                if ($type === 'send_application' && str_starts_with($payload, 'FS ')) {
+                    $log(['event'=>'packet_fbb_proposal_reply_queued']);
                 }
             }
             $this->actions = [];

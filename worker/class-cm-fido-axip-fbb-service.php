@@ -101,7 +101,7 @@ final class CM_FIDO_AXIP_FBB_Service
         if (isset($this->peers[$peer])) throw new RuntimeException('FBB receiver busy.');
         $this->peers[$peer] = compact('role','local','netrom','send','pickup','complete','failed')
             + ['queue'=>[], 'current'=>null, 'phase'=>'active', 'last'=>hrtime(true)/1e9, 'stopping'=>false, 'prefix'=>[],
-                'ready'=>false, 'preparing_reverse'=>false];
+                'ready'=>false, 'preparing_reverse'=>false, 'idle_timeout'=>120];
         try {
             $this->coordinator->start($peer);
             ++$this->starts;
@@ -134,12 +134,13 @@ final class CM_FIDO_AXIP_FBB_Service
     }
 
     /** Start the owner asynchronously. The parent sends the turn only after readiness. */
-    public function prepareReverse(string $peer, bool $netrom): void
+    public function prepareReverse(string $peer, bool $netrom, int $idleTimeout = 120): void
     {
         if ($this->reverseReady === null) throw new RuntimeException('Reverse readiness callback is unavailable.');
         $this->open($peer, 'reverse', $this->local, $netrom, $this->send);
         unset($this->blocked[$peer]);
         $this->peers[$peer]['preparing_reverse'] = true;
+        $this->peers[$peer]['idle_timeout'] = $idleTimeout;
     }
 
     public function ownsMailbox(string $peer): bool
@@ -288,11 +289,12 @@ final class CM_FIDO_AXIP_FBB_Service
                 } elseif ($entry['current'] !== null && $now - $entry['last'] > 30) {
                     $this->fail($peer, 'receiver_timeout');
                 } elseif ($entry['current'] === null && !$entry['queue']
-                    && (($entry['phase'] !== 'active' && !$status['outstanding']) || $now - $entry['last'] > 120)) {
-                    if ($entry['role'] === 'reverse' && $entry['phase'] === 'idle' && $this->reverseFailed !== null) {
-                        ($this->reverseFailed)($peer, 'receiver_ended_before_completion');
+                    && (($entry['phase'] !== 'active' && !$status['outstanding']) || $now - $entry['last'] > $entry['idle_timeout'])) {
+                    if ($entry['role'] === 'reverse' && $entry['phase'] !== 'complete') {
+                        $this->fail($peer, $entry['phase'] === 'idle' ? 'receiver_ended_before_completion' : 'receiver_idle_timeout');
+                    } else {
+                        $this->stop($peer);
                     }
-                    $this->stop($peer);
                 }
             } catch (Throwable $error) {
                 $this->fail($peer, $status['reported_durable'] ? 'cleanup_failed' : 'handoff_failed');

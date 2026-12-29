@@ -893,7 +893,7 @@ function cm_fido_axip_dispatch_fbb(CM_FIDO_AX25_FBB_Forwarder $forwarder,
     $mode = $forwarder->reverseMode($peer);
     $signon = $forwarder->isWaitingForMailboxPrompt($peer);
     $deferred = $forwarder->applicationActive($peer);
-    if ($forwarder->handleInformation($peer, $text, $id, $handled, $netrom && $receiver instanceof CM_FIDO_AXIP_FBB_Service)) {
+    if ($forwarder->handleInformation($peer, $text, $id, $handled, $receiver instanceof CM_FIDO_AXIP_FBB_Service)) {
         if (!$deferred && !$signon && !$forwarder->applicationActive($peer) && preg_match('/[\r\n]$/D', $text)) $handled[] = $id;
         return;
     }

@@ -456,7 +456,7 @@ final class CM_FIDO_AX25_FBB_Receiver
             return;
         }
         if (preg_match('/^FC\s/i', $trimmed)) {
-            $this->addB2Proposal($state, $trimmed, $peerCall);
+            $this->addB2Proposal($state, $trimmed, $peerCall, $reverseMode === 'FC');
             return;
         }
         if (preg_match('/^F>/', $trimmed)) {
@@ -571,7 +571,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         ($this->log)($event);
     }
 
-    private function addB2Proposal(array &$state, string $line, string $peerCall): void
+    private function addB2Proposal(array &$state, string $line, string $peerCall, bool $reverse): void
     {
         $state['proposal_checksum'] = ((int) ($state['proposal_checksum'] ?? 0) + array_sum(array_values(unpack('C*', $line . "\r")))) & 0xFF;
         $parts = preg_split('/\s+/', trim($line));
@@ -592,16 +592,23 @@ final class CM_FIDO_AX25_FBB_Receiver
             ($this->log)(['event' => $bidKey === '' ? 'packet_fbb_missing_bid_rejected' : 'packet_fbb_proposal_rejected', 'peer' => $peerCall, 'message_type' => 'B2']);
             return;
         }
-        $reservation = $this->reserveBid($bidKey, 'B2', $peerCall, '');
-        if ($reservation !== 'reserved') {
-            $state['proposals'][] = $this->bidRefusal($bidKey, 'B2', $peerCall, '', $reservation);
-            return;
-        }
-        $state['proposals'][] = [
+        $proposal = [
             'accepted' => true, 'mark' => '+', 'type' => 'B2', 'from' => '', 'at' => '', 'to' => '',
             'bid_key' => $bidKey, 'size' => $uncompressedSize, 'format' => 'FC', 'compressed' => true,
             'b1_crc' => true, 'uncompressed_size' => $uncompressedSize, 'compressed_size' => $compressedSize,
         ];
+        $reservation = $this->reserveBid($bidKey, 'B2', $peerCall, '');
+        if ($reservation !== 'reserved') {
+            if ($reservation !== 'bid_in_progress' || !$reverse || !$this->supervised
+                || in_array($bidKey, array_column($state['proposals'], 'bid_key'), true)
+                || !CM_FIDO_FBB_Retire_Receiver::canResumeB2($peerCall, $proposal)) {
+                $state['proposals'][] = $this->bidRefusal($bidKey, 'B2', $peerCall, '', $reservation);
+                return;
+            }
+            $proposal['retained_reservation'] = true;
+            ($this->log)(['event' => 'packet_fbb_b2_reservation_reused', 'peer' => $peerCall, 'bid' => $bidKey]);
+        }
+        $state['proposals'][] = $proposal;
         ($this->log)(['event' => 'packet_fbb_proposal_accepted', 'peer' => $peerCall, 'message_type' => 'B2']);
     }
 
@@ -1572,7 +1579,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     {
         global $wpdb;
         foreach ($proposals as $proposal) {
-            if (!empty($proposal['accepted']) && !empty($proposal['bid_key'])) {
+            if (!empty($proposal['accepted']) && !empty($proposal['bid_key']) && empty($proposal['retained_reservation'])) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $wpdb->delete(CM_FIDO_Packet_Bulletins::bids_table(), ['bid_key' => (string) $proposal['bid_key'], 'state' => 'receiving']);
             }

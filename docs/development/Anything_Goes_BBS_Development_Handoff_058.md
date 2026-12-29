@@ -46,6 +46,14 @@ Replay both December 28–29 AX/IP archives off-air before deployment. Include t
 
 The AX/IP fixes based on queue commit `8f29318` passed both archive replays on the disposable site, including exact combined refusal and proposal bytes through the outbound worker. PHP lint passed for 405 files, all 128 regressions passed, and the supplemental RF/FBB and terminal sysop probes passed 34 and 56 checks. The existing station claim and the unmatched binary capture still require their own recovery decisions.
 
+### Interrupted B2 reverse reception
+
+At 02:15 UTC on December 29, KC2NJV-8 declined the outbound bulletin and started its B2 turn in the same AX.25 frame. Our parser accepted `21305_KC2NJV`. The production excerpt ends without a body or a receiver completion and does not establish whether the peer received our `FS`. The retired receiver archive preserves the offer frame and the original receiving BID.
+
+The supervised receiver now uses the route's reverse timeout. It records when the local link queue accepts the proposal reply. If the receive turn ends before any body arrives, a fresh reverse receiver can archive the previous single B2 proposal under the peer lock. It keeps the original frame and BID reservation. Only a reoffer from the same peer with matching BID and sizes can use that reservation, and only after checking for existing storage. Partial bodies, missing evidence and unresolved send intents still require reconciliation. A direct AX.25 `FQ` completes only after the receiver records its finished turn.
+
+Run `test_script/axip_b2_receive_retry_regression.php` off-air before deploying receive-path changes. It uses the captured combined `FS -` and B2 offer, then an independently generated body of the advertised sizes. It covers the existing operator archive, a second interruption without manual clearing, the unchanged receiving BID, altered sizes, partial body protection, storage, duplicate refusal and `FQ` completion. Include the JNOS NET/ROM live-path case and both original capture replays. After a separately authorized install, verify `packet_fbb_proposal_reply_queued`, `packet_fbb_inbound_message_committed` for `21305_KC2NJV`, and `packet_fbb_reverse_completed`.
+
 ### Bulk recovery and scheduled queue maintenance
 
 The **FBB Recovery** preview covers all open records in the current filter across all pages. A standalone receiver claim can be archived without a send intent. Check that the preview shows available frame evidence and identifies any frames absent from the spool. After confirmation, verify that retired claims cannot replay and that stored mail and resolved outbound BIDs are preserved. The **AX/IP inbound spool** supports permanent deletion of eligible archived files through the existing digest and ownership checks.

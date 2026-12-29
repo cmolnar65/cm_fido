@@ -498,15 +498,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
                 $session['message']->attempt->advance('queued','link_ack');
                 $this->sessions[$peer]['await_link'] = false;
             }
-            $sessionTimeout = max(30, (int) ($session['partner']['incoming_timeout'] ?? 120));
             $field = match ($session['phase']) {
                 'waiting_idmsg','waiting_prompt','script_prompt','mbl_ready' => 'prompt_timeout',
                 'reverse_receive','waiting_reverse_sid_ack','waiting_reverse_receiver' => 'reverse_timeout',
                 default => '',
             };
-            if ($field && !empty($session['partner'][$field])) {
-                $sessionTimeout = max(30,min(3600,(int)$session['partner'][$field]));
-            }
+            $sessionTimeout = self::sessionTimeout($session['partner'], $field);
             if (!empty($session['sent_payload'])) {
                 // Large blocked transfers can take longer than the connect
                 // timeout; allow time for the remote FBB final acknowledgement.
@@ -517,6 +514,12 @@ final class CM_FIDO_AX25_FBB_Forwarder
                     'elapsed_seconds' => (int) (microtime(true) - (float) $session['started_at'])]);
             }
         }
+    }
+
+    private static function sessionTimeout(array $partner, string $field): int
+    {
+        if ($field !== '' && !empty($partner[$field])) return max(30, min(3600, (int) $partner[$field]));
+        return max(30, (int) ($partner['incoming_timeout'] ?? 120));
     }
 
     public function onLinkConnected(string $peer): void
@@ -1345,7 +1348,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $state['reverse_peer_started'] = $alreadySending || !empty($state['buffer']);
             if ($this->startReverseReceiver !== null) {
                 try {
-                    ($this->startReverseReceiver)($peer, $this->usesNetrom($peer));
+                    ($this->startReverseReceiver)($peer, $this->usesNetrom($peer),
+                        self::sessionTimeout($state['partner'], 'reverse_timeout'));
                     $state['reverse_receiver_owned'] = true;
                 } catch (Throwable $error) {
                     $this->failReverse($peer, 'receiver_start_failed');

@@ -37,7 +37,30 @@ final class CM_FIDO_FBB_Retire_Receiver
         if ($root === false || $root === '/' || !is_dir($root) || !is_readable($root) || !is_executable($root)) {
             throw new RuntimeException('The AX/IP spool is unavailable. Specify the worker spool with --spool.');
         }
-        if (!CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer)) {
+        return self::archive($peer, $frame, $root, $confirmation, $note, $actor);
+    }
+
+    /** A fresh supervised reverse owner can safely retire a proposal with no body bytes. */
+    public static function retireUnstartedB2(string $peer, string $root): ?string
+    {
+        try {
+            $state = CM_FIDO_FBB_Recovery_DB::loadCheckpoint($peer, true);
+            $proposal = self::unstartedB2($state, $peer);
+            if ($proposal === null) return null;
+            self::archive($peer, $state['pending_queue_ids'][0], $root, null,
+                'A new receiver archived an interrupted B2 proposal with no payload.', 0, true);
+            return $proposal['bid_key'];
+        } catch (RuntimeException $error) {
+            return null; // The ordinary reconciliation guard still applies.
+        }
+    }
+
+    private static function archive(string $peer, string $frame, string $root, ?string $confirmation,
+        string $note, int $actor, bool $automatic = false): array
+    {
+        if ($automatic) {
+            if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) throw new RuntimeException('FBB owner lost.');
+        } elseif (!CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer)) {
             throw new RuntimeException('The receiver owns this peer. Try during an idle period.');
         }
         global $wpdb;
@@ -51,6 +74,7 @@ final class CM_FIDO_FBB_Retire_Receiver
             [$session, $rows, $frames, $missing] = self::review($peer, $frame, $root);
             $receiving = CM_FIDO_FBB_Recovery_DB::listReceivingBids(0, 0, $peer);
             $retainedBids = array_column($receiving, 'bid_key');
+            if ($automatic) self::verifyUnstartedArchive($peer, $rows, array_keys($frames), $missing, $retainedBids);
             $archive = wp_json_encode(['spool' => $root, 'records' => $rows, 'frames' => $frames,
                 'missing_frames' => $missing, 'receiving_bids_retained' => $retainedBids], JSON_THROW_ON_ERROR);
             if (!is_string($archive) || strlen($archive) > 8388608) {
@@ -58,8 +82,9 @@ final class CM_FIDO_FBB_Retire_Receiver
             }
             $token = hash('sha256', $archive);
             $archiveId = hash('sha256', "rx-retirement:$peer:$session");
-            if ($confirmation !== null) {
-                if (!hash_equals($token, $confirmation)) {
+            $apply = $confirmation !== null || $automatic;
+            if ($apply) {
+                if ($confirmation !== null && !hash_equals($token, $confirmation)) {
                     throw new RuntimeException('The receiver records or spool changed. Run a new preview.');
                 }
                 self::retire($peer, $session, $rows, $archiveId, $archive, $note, $actor);
@@ -71,7 +96,7 @@ final class CM_FIDO_FBB_Retire_Receiver
                 $transaction = false;
             }
             return [
-                'action' => $confirmation === null ? 'preview' : 'retired',
+                'action' => $apply ? 'retired' : 'preview',
                 'peer' => $peer,
                 'session' => $session,
                 'reviewed_records' => array_map(static fn(array $row): array => array_intersect_key($row,
@@ -85,8 +110,90 @@ final class CM_FIDO_FBB_Retire_Receiver
         } finally {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- End a preview or roll back an incomplete retirement.
             if ($transaction) $wpdb->query('ROLLBACK');
-            CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+            if (!$automatic) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
         }
+    }
+
+    private static function unstartedB2(?array $state, string $peer): ?array
+    {
+        $proposal = $state['current_proposal'] ?? null;
+        $pending = $state['pending_queue_ids'] ?? null;
+        if (($state['peer'] ?? null) !== $peer || ($state['phase'] ?? null) !== 'receiving'
+            || ($state['receiving'] ?? null) !== true || ($state['binary_header_received'] ?? null) !== false
+            || ($state['receive_index'] ?? null) !== 0 || ($state['accepted_indexes'] ?? null) !== [0]
+            || !is_array($pending) || empty($pending) || array_values($pending) !== $pending
+            || array_filter($pending, 'is_string') !== $pending
+            || !is_array($proposal) || ($state['proposals'] ?? null) !== [$proposal]
+            || ($proposal['accepted'] ?? null) !== true || ($proposal['format'] ?? null) !== 'FC'
+            || ($proposal['type'] ?? null) !== 'B2' || !is_string($proposal['bid_key'] ?? null)
+            || !is_int($proposal['uncompressed_size'] ?? null) || !is_int($proposal['compressed_size'] ?? null)
+            || !empty($proposal['restart_offset']) || !empty($state['safe_queue_ids'])) {
+            return null;
+        }
+        foreach (['line_buffer', 'record_buffer_base64', 'binary_payload_base64', 'current_message_base64',
+            'binary_title', 'binary_checksum', 'restart_header'] as $field) {
+            if (!empty($state[$field])) return null;
+        }
+        return $proposal;
+    }
+
+    private static function verifyUnstartedArchive(string $peer, array $rows, array $frames, array $missing, array $bids): array
+    {
+        $checkpoint = null;
+        foreach ($rows as $row) {
+            if (($row['record_type'] ?? null) === 'intent') throw new RuntimeException('An unresolved send needs review.');
+            if (($row['record_type'] ?? null) === 'checkpoint' && is_string($row['payload'] ?? null)) {
+                $checkpoint = json_decode($row['payload'], true);
+            }
+        }
+        $proposal = is_array($checkpoint) ? self::unstartedB2($checkpoint, $peer) : null;
+        if ($proposal === null || $missing || !in_array($proposal['bid_key'], $bids, true)) {
+            throw new RuntimeException('The receiver has data beyond an unstarted B2 proposal.');
+        }
+        $pending = $checkpoint['pending_queue_ids'];
+        sort($pending, SORT_STRING);
+        sort($frames, SORT_STRING);
+        if ($pending !== $frames) throw new RuntimeException('The archive does not cover the exact B2 proposal frames.');
+        return $proposal;
+    }
+
+    /** Use a preserved, exact proposal to reattach the existing receiving BID to its source peer. */
+    public static function canResumeB2(string $peer, array $proposal): bool
+    {
+        if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) return false;
+        global $wpdb;
+        $bid = $proposal['bid_key'];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Read the exact reservation before accepting a fresh offer.
+        $reservation = $wpdb->get_row($wpdb->prepare(
+            "SELECT state, storage_type, storage_id, source_map_peer, received_at FROM %i WHERE bid_key=%s",
+            CM_FIDO_Packet_Bulletins::bids_table(), $bid
+        ), ARRAY_A);
+        if ($wpdb->last_error !== '' || ($reservation['state'] ?? null) !== 'receiving'
+            || $reservation['storage_type'] !== 'incoming' || $reservation['storage_id'] !== null
+            || $reservation['source_map_peer'] !== $peer) return false;
+
+        // A retirement contains a JSON checkpoint string. Search for its encoded BID field, then verify the archive itself.
+        $lookup = substr(wp_json_encode('"bid_key":"' . $bid . '"', JSON_THROW_ON_ERROR), 1, -1);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Read the most recent possible archive for this reservation and peer.
+        $payload = $wpdb->get_var($wpdb->prepare(
+            "SELECT payload FROM %i WHERE peer=%s AND record_type='rx_retirement' AND state='resolved'
+            AND resolution=%s AND created_at >= %s AND payload LIKE %s ORDER BY created_at DESC, record_id DESC LIMIT 1",
+            CM_FIDO_FBB_Recovery_DB::table(), $peer, self::RESOLUTION, $reservation['received_at'], '%' . $wpdb->esc_like($lookup) . '%'
+        ));
+        if ($wpdb->last_error !== '' || !is_string($payload)) return false;
+        $archive = json_decode($payload, true);
+        if (!is_array($archive['frames'] ?? null) || !is_array($archive['records'] ?? null)
+            || !is_array($archive['missing_frames'] ?? null) || !is_array($archive['receiving_bids_retained'] ?? null)) return false;
+        try {
+            $previous = self::verifyUnstartedArchive($peer, $archive['records'], array_keys($archive['frames']),
+                $archive['missing_frames'], $archive['receiving_bids_retained']);
+        } catch (RuntimeException $error) {
+            return false;
+        }
+        foreach (['bid_key', 'uncompressed_size', 'compressed_size'] as $field) {
+            if ($proposal[$field] !== $previous[$field]) return false;
+        }
+        return CM_FIDO_FBB_Recovery_DB::findStoredBid($bid) === null && CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer);
     }
 
     private static function review(string $peer, string $anchor, string $spool): array

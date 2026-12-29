@@ -592,20 +592,8 @@ final class CM_FIDO_FBB_Recovery_DB
                 }
             }
 
-            $tables = [
-                ['type'=>'incoming','table'=>CM_FIDO_Packet_Bulletins::incoming_table(),'column'=>'bid_key'],
-                ['type'=>'deferred','table'=>CM_FIDO_Packet_Bulletins::deferred_table(),'column'=>'bid_key'],
-                ['type'=>'quarantine','table'=>CM_FIDO_Packet_Bulletins::quarantine_table(),'column'=>'bid'],
-            ];
-            $stored = null;
-            foreach ($tables as $item) {
-                $storageTable = $item['table'];
-                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verify whether a completed storage transaction already wrote this BID.
-                $storage = $wpdb->get_row($wpdb->prepare('SELECT id FROM %i WHERE %i=%s LIMIT 1', $storageTable, $item['column'], $bid), ARRAY_A);
-                if ($wpdb->last_error !== '') return false;
-                if (is_array($storage)) { $stored = ['type'=>$item['type'],'id'=>(int) $storage['id']]; break; }
-            }
-            if (!self::ownerIsHeld($peer)) return false;
+            $stored = self::findStoredBid($bid);
+            if ($stored === false || !self::ownerIsHeld($peer)) return false;
             if ($decision === 'confirm_existing_storage' && $stored === null) return false;
             if ($decision === 'authorize_retry' && $stored !== null) return false;
 
@@ -641,6 +629,24 @@ final class CM_FIDO_FBB_Recovery_DB
             if ($started) $wpdb->query('ROLLBACK');
             self::releaseOwner($peer);
         }
+    }
+
+    /** Return null only when all inbound storage checks succeeded and found nothing. */
+    public static function findStoredBid(string $bid): array|false|null
+    {
+        global $wpdb;
+        $tables = [
+            ['type'=>'incoming','table'=>CM_FIDO_Packet_Bulletins::incoming_table(),'column'=>'bid_key'],
+            ['type'=>'deferred','table'=>CM_FIDO_Packet_Bulletins::deferred_table(),'column'=>'bid_key'],
+            ['type'=>'quarantine','table'=>CM_FIDO_Packet_Bulletins::quarantine_table(),'column'=>'bid'],
+        ];
+        foreach ($tables as $item) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Verify whether a completed storage transaction already wrote this BID.
+            $storage = $wpdb->get_row($wpdb->prepare('SELECT id FROM %i WHERE %i=%s LIMIT 1', $item['table'], $item['column'], $bid), ARRAY_A);
+            if ($wpdb->last_error !== '') return false;
+            if (is_array($storage)) return ['type'=>$item['type'],'id'=>(int) $storage['id']];
+        }
+        return null;
     }
 
     /** Explicit, optimistic operator decision. Must be called while maintenance lock is held. */
