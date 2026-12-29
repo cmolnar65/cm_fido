@@ -8,7 +8,7 @@ The browser Node menu and `DOORS` support the bundled Tic-Tac-Toe game through t
 
 ## Onward FBB forwarding — live verification pending
 
-Newly received bulletins can be queued for matching downstream cards with **Forward received bulletins** enabled. Verify delivery to two live feeds, independent acknowledgments, and routing-history loop prevention before closing this item.
+Newly received bulletins can be queued for matching downstream cards with **Forward received bulletins** enabled. On December 28, the station journal recorded successful forwarding of the locally posted `TEST` bulletin `CMY45S1MB041` to `KO4YAW-15` and `K0WL-7`. To close onward forwarding acceptance, correlate a received bulletin with delivery to two downstream feeds, independent acknowledgments and routing-history loop prevention. [Installed-station forwarding checkpoint](development/Anything_Goes_BBS_Development_Handoff_058.md#installed-station-forwarding-checkpoint)
 
 ## Housekeeping verification and future policies
 

@@ -4,7 +4,7 @@
 
 Record the source revision, package filename, WordPress and PHP versions, checker version and selected checks with each report. Use the Git revision and package fingerprint to identify the 0.6.0 release ZIP. The notes below document findings from earlier builds.
 
-For those changes, review WordPress capability and nonce checks on settings saves, escaping in the navigation preview, reviewer identity restoration and the packaging of both terminal traits. Use the [handoff](Anything_Goes_BBS_Development_Handoff_058.md) for the application baseline. No automatic check is attached to documentation changes.
+When reviewing admin or terminal changes, check capabilities and nonces on settings saves, escaping in the navigation preview, restoration of reviewer identity and the packaging of both terminal traits. Use the [handoff](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) for the application baseline. No automatic Plugin Check run is attached to documentation changes.
 
 Run on request against the unpacked output of `bash scripts/build-plugin.sh` in disposable WordPress. Keep Plugin Check separate from routine lint and regressions. Use a fresh plugin directory for each candidate. Run from the disposable WordPress root with Plugin Check installed and activated.
 
@@ -30,7 +30,9 @@ At 63702481e392, Plugin Check 2.2.0 reported 214 errors and 329 warnings across 
 
 The 0.6.0 development package at `9c79a0b106d1` had 127 errors and 143 warnings across 33 files in the 31 default static checks on WordPress 6.8.12 and PHP 8.4.27. The five runtime checks and four focused package checks had zero findings. A separate compatibility test reproduced a backup-list failure when `array_is_list()` was unavailable, which includes PHP 8.0 with WordPress 6.2–6.4.
 
-The 0.6.0 remediation results, including the PHP 8.0 and WordPress 6.2 package tests, are recorded in the [development handoff](Anything_Goes_BBS_Development_Handoff_058.md#060-plugin-check-remediation).
+The remediation package at `82124c352102` returned zero findings across all three check sets. The verified release ZIP `anything-goes-bbs-0.6.0.zip` from tag commit `991a3fafece6` passed the static, runtime and focused package runs. The package also passed fresh installation, upgrade from `0.5.8` and a browser export and selective restore round trip on PHP 8.0.30 with WordPress 6.2. [Package and backup verification](Anything_Goes_BBS_Development_Handoff_058.md#060-plugin-check-remediation)
+
+The post-tag `af2f6d6` AX/IP checkpoint has off-air regression and capture replay results. A Plugin Check report for the tagged package applies only to that package. [Current development verification](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification)
 
 Worker entry points retain standalone CLI access. Web entry points require WordPress. Use literal SQL templates with bound identifiers and values, unslash and validate request fields at input, escape output for its destination and document translation placeholders. The offline mail regression checks recipient boundaries and immediate visibility of message flags in MariaDB.
 

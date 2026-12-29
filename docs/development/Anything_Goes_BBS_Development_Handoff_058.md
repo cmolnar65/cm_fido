@@ -1,8 +1,12 @@
-# Anything Goes BBS 0.6.0 release handoff
+# Anything Goes BBS 0.6.0 development handoff
 
 ## Current source and verification
 
-The [0.6.0 tag](https://github.com/cmolnar65/cm_fido/tree/0.6.0) records the shared `main` and `develop` revision at release. The plugin header, `CM_FIDO_VERSION` and WordPress `Stable tag` agree. Build `dist/anything-goes-bbs-0.6.0.zip` from a clean checkout of the tag with `bash scripts/build-plugin.sh -release 0.6.0`. Use the Git revision and package fingerprint to identify the installed build. Continue development on [`develop`](https://github.com/cmolnar65/cm_fido/tree/develop).
+The [0.6.0 tag](https://github.com/cmolnar65/cm_fido/tree/0.6.0) resolves to `991a3fafece6ed457ba4006d4d356d939ed423ed`, which is also the verified `main` revision. Continue on [`develop`](https://github.com/cmolnar65/cm_fido/tree/develop), which includes the post-tag AX/IP and FBB fixes below. The plugin header, `CM_FIDO_VERSION` and WordPress `Stable tag` still read `0.6.0`. Identify an installation by its Git revision and package fingerprint, then compare it with the running worker's startup record.
+
+The latest verified code checkpoint on `develop` is [`af2f6d6fb6e8`](https://github.com/cmolnar65/cm_fido/commit/af2f6d6fb6e89203d6f73678e9936c24f82b7a61). The off-air suite passed 406 PHP lint checks and all 129 scripts, including packaged fresh install and upgrade from `0.5.8`. JNOS NET/ROM, KC2NJV B2 and the two AX/IP capture replays passed. The RF/FBB schedule probe passed 34 checks and the terminal sysop probe passed 56. The suite started on `504a39e` with the sign-on fix in the working tree. The targeted JNOS and B2 cases and both captures were rerun against the final code before committing `af2f6d6`. The checks used disposable WordPress/MariaDB and simulated links. See the [Plugin Check runbook](Plugin_Check.md) for the separate package audit.
+
+On December 29, 2026 UTC, GitHub showed the `0.6.0` Release as a draft with no plugin asset. Chris owns publication. The verified plugin package is `anything-goes-bbs-0.6.0.zip` with SHA-256 `8b6448e428291ef7ef6635cf28f9bc95117759acee2a53f271585fca90fd62a3`. If the saved package is unavailable, build from the clean tag with `bash scripts/build-plugin.sh -release 0.6.0` and verify the resulting package and checksum before attaching it. Use the `0.6.0` entry in `readme.txt` for the release notes.
 
 | Area | Current implementation | Installed-station acceptance |
 | --- | --- | --- |
@@ -11,10 +15,21 @@ The [0.6.0 tag](https://github.com/cmolnar65/cm_fido/tree/0.6.0) records the sha
 | Radio routing and operations | KISS NET/ROM with a cap on learned NODES entries, database and worker diagnostics, retention previews and off-air benchmarks | [Phases 24–30](#phases-2430-local-acceptance) |
 | Radio link tools | Eligible-route airtime estimates, AX.25 YAPP downloads and scoped sysop link tracing | [Radio link tools](#radio-link-tools-local-acceptance) |
 | F1OYP directory | Seeds the latest stored valid issue, reviews subsequent updates in one diff, and shares the same published source with `BBSLIST` | [World BBS Directory](#world-bbs-directory-local-acceptance) |
+| Port 1 forwarding | JNOS reverse completion, supervised receiver readiness, B2 reservation reuse and duplicate-turn continuation, and direct AX.25 receiver-busy polling | [Installed-station forwarding checkpoint](#installed-station-forwarding-checkpoint) |
+| Queue maintenance | Bulk FBB recovery and spool actions, configurable schedules, and opt-in outbound retry at worker startup | [Bulk recovery and scheduled queue maintenance](#bulk-recovery-and-scheduled-queue-maintenance) |
 
 At the last feature checkpoint, `41e472d5ee74`, 402 PHP files passed lint, all 128 scripts in `scripts/check-plugin.sh` passed, the RF/FBB schedule probe passed 34 checks and the terminal sysop probe passed 56. The verified development package used that source revision. The browser directory test covered the seven column headers, one row per station, sparse and alternate access entries, and scrolling at mobile widths. These results apply to that checkpoint.
 
 For a new build, run `bash scripts/check-plugin.sh` with disposable WordPress/MariaDB, then run the separate RF/FBB and terminal sysop probes and build from a clean checkout. The package regression installs fresh and upgrades a separate site from tag 0.5.8. Compare the installed and running builds before doing the acceptance checks below. Keep off-air benchmarks on disposable hardware or private loopback. C++ and live Winlink work remain on hold.
+
+## Installed-station forwarding checkpoint
+
+| Station evidence | Remaining acceptance |
+| --- | --- |
+| **N2NOV-7, JNOS over NET/ROM.** The scheduled December 28 poll began at 22:45:30 UTC, rejected nine duplicate bulletins and logged `packet_fbb_reverse_completed` at 22:45:53 UTC. In the later normal forward poll, JNOS rejected `CMSSNRLVJVVH` and `CMY45S1MB041` as duplicates at 22:56:23 and 22:56:34 UTC. The operator retired the separate receiver hold at 23:03:10 UTC and verified its archive. | Verify ordinary forwarding on the next installed revision when traffic is available. If overlapping sign-ons recur, confirm the session completes and only the standalone sign-on is retired. The manual reverse-only command applies to NET/ROM and has off-air coverage. Leave the two resolved outbound BIDs in their recorded state. |
+| **KC2NJV-8, direct AX.25/BPQ.** On running build `b1c4368048fd-dirty` (PID `3534822`), the December 29 03:15:52 UTC scheduled poll reused the receiving reservation and committed personal mail `21305_KC2NJV` at 03:16:00. The later duplicate-only block timed out. Chris reported installing `504a39e`. Its 03:36:10 poll timed out in `waiting_prompt` before a remote SID, so that attempt did not exercise the duplicate-block fix. | **Implemented, pending local testing.** After installing and confirming `af2f6d6` or a descendant, observe a scheduled poll from mailbox sign-on through `reverse_completed`. Confirm the busy-link recovery sequence if it occurs. In a separate matching turn, verify that a duplicate-only B2 block advances to the next offer or completes after `FQ`. The committed `21305_KC2NJV` needs no recovery action. |
+
+The full station acceptance checklist and the 24-hour soak are still open. Chris owns production deployment and live verification. Production changes, RF tests, the soak, new tags or releases, and a merge to `main` require separate authorization.
 
 ### JNOS NET/ROM forwarding on develop
 
@@ -24,15 +39,15 @@ The live-path fixture exercises the N2NOV-7 JNOS SID over NET/ROM, separate ackn
 
 The early-`FQ` regression reproduced the premature close on tag `0.6.0` and passed at `5c7c8a9642e5`. At that fix commit, 402 PHP files passed lint, all 128 regression scripts passed, and the separate RF/FBB and terminal sysop probes passed 34 and 56 checks respectively. These were off-air checks with disposable WordPress/MariaDB and simulated links.
 
-Installed-station acceptance for the fix is pending. After installing and verifying the worker build, review any retained N2NOV-7 recovery records before evaluating its regular polls. Check that a normal poll completes an empty turn or commits a message when JNOS offers one, that the circuit closes after the reply, and that a receiver failure reports its diagnostic without waiting for the reverse timer. Verify a separately authorized outbound transfer by its BID and confirmed delivery event.
+The [installed-station checkpoint](#installed-station-forwarding-checkpoint) records a completed scheduled poll through a duplicate turn. To evaluate a newer installed build, check that a normal poll completes an empty turn or commits a message when JNOS offers one, and that the circuit closes after the reply. If a receiver failure occurs, verify that it reports the diagnostic promptly. Verify any separately authorized new outbound transfer by its BID and delivery event.
 
-For the December 27 N2NOV-7 receiver hold, use the preview and token-confirmed [WP-CLI retirement](../AXIP-Persistence-and-Isolation.md#retire-an-interrupted-receiver-from-wp-cli) with frame prefix `20261227030527-`. The archive preserves the unknown send outcome, original recovery rows, frame bytes and checkpoint. The two December 28 test BIDs, `CMSSNRLVJVVH` and `CMY45S1MB041`, stay under their existing outbound holds. After retirement, verify the next scheduled reverse poll in the journal and check the two outbound records.
+Chris used the preview and token-confirmed [WP-CLI retirement](../AXIP-Persistence-and-Isolation.md#retire-an-interrupted-receiver-from-wp-cli) for the December 27 N2NOV-7 hold with frame prefix `20261227030527-`. The archive preserves the unknown send outcome, original recovery rows, frame bytes and checkpoint. That operation preserved the two outbound holds. The later normal forward poll resolved both BIDs as remote duplicates. The [reverse-only NET/ROM poll command](../AXIP-Persistence-and-Isolation.md#request-a-reverse-only-netrom-poll-from-wp-cli) is available for an authorized manual receive turn.
 
 At `44ac555711ec`, the off-air JNOS fixture retired an interrupted receiver and completed a fresh reverse poll while preserving the archived receiver data, an inbound BID reservation, and held personal mail and bulletin attempts. A separate WP-CLI smoke test passed. The full suite linted 403 PHP files and passed 128 regression scripts. The two supplemental probes passed 34 RF/FBB and 56 terminal sysop checks.
 
 After the retirement, the December 28 N2NOV-7 journal showed a duplicate BID refusal followed by a NET/ROM acknowledgment and a reverse receive timeout. Our receiver sent `FS -` and waited. The JNOS sender also waits for a post-block line, even when it has no payload to send. The forwarder now queues `FF` with the `FS` response when a JNOS B1 reverse poll over NET/ROM declines or defers every offer in a block. A block that accepts payload still waits for durable storage before its normal `FF`. [JNOS 2.0q sender source](https://github.com/Rhizomatica/jnos2/blob/57090bb065a43768df5d1d11911544f8f064e701/2.0q/fbbfwd.c#L1149-L1209)
 
-The off-air regression receives a B1 bulletin, rejects its repeat offer, then handles a block containing a duplicate and a deferred BID. The modeled JNOS peer waits for the post-block `FF` before continuing and closes with `FQ`. The fixture checks the stored BID, the existing reservation, both outbound holds and the BPQ duplicate response. After installing, watch a scheduled N2NOV-7 reverse poll that includes a duplicate for `packet_fbb_duplicate_rejected` followed by `packet_fbb_reverse_completed`. Verify that the two existing outbound BID holds are still in place.
+The off-air regression receives a B1 bulletin, rejects its repeat offer, then handles a block containing a duplicate and a deferred BID. The modeled JNOS peer waits for the post-block `FF` before continuing and closes with `FQ`. The fixture checks the stored BID, the existing reservation, both fixture outbound holds and the BPQ duplicate response.
 
 The duplicate-only case reproduced the stall on `cf60756184d0`. With the changes in `6447b7f2492e`, PHP lint passed for 403 files and all 128 regression scripts passed, including fresh installation and upgrade from 0.5.8. The RF/FBB and terminal sysop probes passed 34 and 56 checks respectively. These runs used disposable WordPress/MariaDB and simulated links.
 
@@ -44,15 +59,15 @@ The N2NOV capture includes direct AX.25 sign-ons overlapping a mailbox or NET/RO
 
 Replay both December 28–29 AX/IP archives off-air before deployment. Include the combined `FS -` and `FC` frames, both JNOS sign-ons, the BPQ busy line, and the later binary NET/ROM information frame. The binary frame needs its circuit and preceding exchange for recovery and remains protected when no circuit owns it. Check that the JNOS SID/ACK order, early quit, duplicate-only response and existing BID holds are preserved. At installed-station acceptance, inspect `reverse_receiver_failed` before any reverse request on a held peer, a normal `reverse_completed` on a clean peer, and `packet_fbb_overlapping_signon_ignored` when the simultaneous sign-on recurs.
 
-The AX/IP fixes based on queue commit `8f29318` passed both archive replays on the disposable site, including exact combined refusal and proposal bytes through the outbound worker. PHP lint passed for 405 files, all 128 regressions passed, and the supplemental RF/FBB and terminal sysop probes passed 34 and 56 checks. The existing station claim and the unmatched binary capture still require their own recovery decisions.
+The AX/IP fixes in `78fd775` passed both archive replays on the disposable site, including exact combined refusal and proposal bytes through the outbound worker. PHP lint passed for 405 files, all 128 regressions passed, and the supplemental RF/FBB and terminal sysop probes passed 34 and 56 checks. The older KC2NJV-8 standalone claim was retired and archived at 02:04:59 UTC on December 29. Unmatched binary data remains protected without its owning circuit.
 
 ### Interrupted B2 reverse reception
 
-At 02:15 UTC on December 29, KC2NJV-8 declined the outbound bulletin and started its B2 turn in the same AX.25 frame. Our parser accepted `21305_KC2NJV`. The production excerpt ends without a body or a receiver completion and does not establish whether the peer received our `FS`. The retired receiver archive preserves the offer frame and the original receiving BID.
+At 02:15 UTC on December 29, KC2NJV-8 declined the outbound bulletin and started its B2 turn in the same AX.25 frame. Our parser accepted `21305_KC2NJV`. The excerpt for that exchange ends without a body or receiver completion. Chris retired the receiver claim and preserved the offer frame and receiving BID. The subsequent 03:16 UTC commit on `b1c4368` is recorded above.
 
 The supervised receiver now uses the route's reverse timeout. It records when the local link queue accepts the proposal reply. If the receive turn ends before any body arrives, a fresh reverse receiver can archive the previous single B2 proposal under the peer lock. It keeps the original frame and BID reservation. Only a reoffer from the same peer with matching BID and sizes can use that reservation, and only after checking for existing storage. Partial bodies, missing evidence and unresolved send intents still require reconciliation. A direct AX.25 `FQ` completes only after the receiver records its finished turn.
 
-Run `test_script/axip_b2_receive_retry_regression.php` off-air before deploying receive-path changes. It uses the captured combined `FS -` and B2 offer, then an independently generated body of the advertised sizes. It covers the existing operator archive, a second interruption without manual clearing, the unchanged receiving BID, altered sizes, partial body protection, storage, duplicate refusal and `FQ` completion. Include the JNOS NET/ROM live-path case and both original capture replays. After a separately authorized install, verify `packet_fbb_proposal_reply_queued`, `packet_fbb_inbound_message_committed` for `21305_KC2NJV`, and `packet_fbb_reverse_completed`.
+Run `test_script/axip_b2_receive_retry_regression.php` off-air before pushing receive-path changes. It uses the captured combined `FS -` and B2 offer, then an independently generated body of the advertised sizes. It covers the operator archive, a second interruption without manual clearing, reservation reuse, altered sizes, partial body protection, storage, duplicate refusal and `FQ` completion. Include the JNOS NET/ROM live-path case and both original capture replays. On a separately authorized installed build, verify those milestones for a newly offered message when one is available.
 
 ### Duplicate-only BPQ B2 reverse blocks
 
@@ -76,7 +91,9 @@ The **FBB Recovery** preview covers all open records in the current filter acros
 
 Both pages have [scheduled queue maintenance](../AXIP-Persistence-and-Isolation.md#schedule-queue-maintenance). Verify the schedules are off on a fresh installation. On a disposable station, set a short interval and an appropriate age, then verify the next and last UTC runs, changing or disabling the schedule, and the result for a busy peer. On an isolated spool, test all three scheduled actions and verify that the reprocessing job waits for exclusive offline ownership. Do not run destructive acceptance checks against production spool files. Include the JNOS NET/ROM reverse-poll regression whenever recovery behavior changes.
 
-For the uncommitted queue changes based on `12e4088dbce7`, PHP lint passed for 405 files and all 128 regression scripts passed on the disposable site. The off-air RF/FBB and terminal sysop probes passed 34 and 56 checks. The regressions cover all three scheduled spool actions, cancellation before pending deletion, a 51-claim all-pages retirement, an empty receiving BID retry through the cron callback, and the JNOS NET/ROM exchange.
+Bulk recovery landed in `9e042a9` and `12e4088`, and configurable scheduling landed in `8f29318`. The schedule was reported disabled on the production station during the `21305_KC2NJV` investigation. The off-air regressions cover all three scheduled spool actions, cancellation before pending deletion, a 51-claim all-pages retirement, an empty receiving BID retry through the cron callback and the JNOS NET/ROM exchange.
+
+The opt-in [outbound retry on worker restart](../AXIP-Persistence-and-Isolation.md#release-interrupted-outbound-attempts-at-startup) landed in `2bdea90`. Its default is off. Verify it on a disposable station with an interrupted outbound attempt and a known receipt. The first may be offered again using its original BID and the second must reconcile as delivered. Check that resolved BIDs and inbound recovery records are preserved. Changing the production option requires Chris's decision.
 
 ### 0.6.0 Plugin Check remediation
 
@@ -86,7 +103,7 @@ At `82124c352102`, 402 PHP files passed lint, all 128 regression scripts passed,
 
 The release documentation follows the verified development checkpoint `0624d5c8a7ab`. That checkpoint passed all 128 regression scripts and 90 off-air probe checks, all three Plugin Check runs and the browser backup round trip on PHP 8.0.30 and WordPress 6.2. The release retains the same runtime source.
 
-Installed-station acceptance remains open, including the browser, worker, terminal and controlled peer checks below. GitHub Release publication, production deployment, on-air tests and the 24-hour soak require separate authorization.
+The verified release package from `991a3fa` passed the same three Plugin Check runs, packaged fresh install and upgrade, and the PHP 8.0.30 / WordPress 6.2 backup round trip. Plugin Check results are scoped to the named packages. The post-tag AX/IP development fixes have separate off-air regression results above.
 
 ## World BBS Directory local acceptance
 
@@ -249,19 +266,19 @@ The README gives the example form `0.1.0+git<UTC-build-time>.g<commit-id>` and r
 
 ## Next verification
 
-1. Compare installed and running revisions with the source before interpreting live results. The sysop owns the pending 24-hour soak and all live tests.
-2. Compare N2NOV-7 sequences from December 26 at 20:28 MST (December 27 at 03:28 UTC) with the baseline above. Separate worker restarts because counters reset. Ask N2NOV for UTC observations of KO4YAW-7. Local sends alone cannot establish remote reception.
-3. Keep checklist #110 open for end-to-end forwarding, duplicate BID and recovery evidence, and #112 for JS8Modem hardware and on-air acceptance. Confirm rig health on the configured port and compare with passive daemon resource observations.
+1. Compare the installed and running revisions with the source, then use the [December 28–29 station checkpoint](#installed-station-forwarding-checkpoint) to verify the next scheduled KC2NJV-8 reverse turn. Scope observations to the worker invocation so a restart does not mix runs.
+2. Maintain the N2NOV-7 JNOS off-air regression gate and follow the open installed checks when a matching exchange occurs. Keep the completed duplicate turn, both outbound duplicate results and the retired receiver archives in the station record.
+3. Keep checklist #110 open for remaining end-to-end forwarding, duplicate BID and recovery evidence, and #112 for JS8Modem hardware and on-air acceptance. Verify rig health on the configured port. Chris owns live testing and the pending 24-hour soak.
 
 ## Testing and production boundary
 
-The previous development run for `1b3741c` used `bash scripts/check-plugin.sh` with `CM_FIDO_TEST_WP_ROOT` pointing to disposable WordPress/MariaDB. PHP lint passed 342 files. All 100 scripts passed with zero failures or skips, including receiver bootstrap, coordinator, live-path fixtures, recovery database, NODES stats and Packet Routes. Three standalone pacing checks and Chromium expansion checks at 390 and 1366 pixels also passed. These local checks do not establish production acceptance.
+Use the [latest verification checkpoint](#current-source-and-verification) for current off-air results. Set `CM_FIDO_TEST_WP_ROOT` to disposable WordPress/MariaDB when running `bash scripts/check-plugin.sh`. Include the JNOS NET/ROM and B2 cases for changes that can affect AX/IP forwarding. Record the revision, commands and results.
 
 Never point database regressions at production. The production checkout is `/home/cmolnar/code/cm_fido` and the worker is `cm-fido-axip.service`. No deployment, restart, transmission or soak is part of this documentation update.
 
 ## Working rules
 
-Use the GitHub integration for repository changes. Work on `develop`; verify its head before work and immediately before publishing; preserve concurrent work; do not force-push. Do not use Git CLI for repository work. Stay within authorized scope, preserve supervised PHP forwarding and parent-owned AX.25 transport, and ask before adding a non-PHP runtime dependency to the installed plugin. Do not build, version-bump, merge, tag, release, deploy, restart, post or transmit without explicit direction. The user performs production and on-air testing. Keep Bowling Solitaire’s cards, wrappers and saved state untouched. Do not enable Winlink polling or connect to CMS.
+Use the configured checkout and normal Git push to `develop` when authorized. Verify the remote head before work and after publishing, preserve concurrent work, and never force-push. Stay within authorized scope, preserve supervised PHP forwarding and parent-owned AX.25 transport, and ask before adding a non-PHP runtime dependency to the installed plugin. Package builds, version bumps, merges, tags, releases, deployments, restarts, external posts and transmissions require explicit direction. Chris performs production and on-air testing. Preserve Bowling Solitaire’s cards, wrappers and saved state. Keep Winlink polling and CMS connections on hold.
 
 For each code change, update relevant help and documentation and add meaningful regressions. Update the handoff, test checklist and TODO only when explicitly requested. Run targeted tests, give exact commands and results, and do not infer behavior that the evidence does not establish.
 
@@ -273,7 +290,7 @@ Read the development checkpoint and next verification sections first. The child 
 
 Repository and process rules:
 
-- Use GitHub integration for repository work; no Git CLI for repository changes. Work on `develop`, verify the head before and after publishing, preserve concurrent work, and never force-push.
+- Use the configured checkout and normal Git push to `develop` when authorized. Verify the remote head before and after publishing, preserve concurrent work, and never force-push.
 - Keep the installed plugin in PHP. Ask before introducing a non-PHP runtime dependency. The user has discussed C++ architecture and authorized the directory/package scaffold, but has not authorized replacing the PHP production worker with a completed native runtime.
 - Do not deploy, restart, transmit, post, build packages, bump versions, merge, tag or release without explicit authorization. No live or remote testing.
 - Run targeted tests and report exact commands/results. Distinguish native fixture checks, real database tests, installed builds and live behavior. The user performs production tests.
@@ -296,6 +313,8 @@ Production manual poll reached an unexpected server notice before accepting any 
 Winlink’s developer page reported new production client CMS access requests on hold while onboarding requirements are developed. Ask Winlink privately about registering ANYGO, SID format, required B2F compatibility and an authorized development/test process. The sysop is uncomfortable posting the draft to the public support forum; no message has been sent or public contact authorized. Pat is a separate open-source Linux client, not authorization to impersonate its identity or add a dependency. The sysop performs production testing; no additional diagnostics, dependencies, deployments or live connections are authorized by this status.
 
 ## Current JS8 changes after 0.5.5
+
+The companion JS8Modem `develop` handoff at `6ca267c` records modem code `3c2616f`, which adds `assembly_detail` diagnostics for `@ALLCALL` and directed `YES`, plus replay fixtures for `QUERY CALL`, `QUERY MSGS` and `YES`. Field checks for complete assembly, single reply ownership, requester cooldown, disabled AUTO behavior and physical radio operation remain open. Verify the installed modem and BBS revisions independently. [JS8Modem development handoff](https://github.com/cmolnar65/JS8Modem/blob/6ca267c0c9b11adbf896ef00e6545d95c9309189/docs/HANDOFF.md)
 
 - Use docs/development/TODO.md for development status. Items 1–6, 7A–7C, 10–12, 26–29 and scoped items 30–46 are implemented. The open checklist adds JS8 tests \#75–85, QWK \#86–88, caller files \#89–92, FidoNet file echoes \#93–98, scheduled packet forwarding \#99–101, APRS \#102–103, Internet mail \#104–105 and terminal customization/doors \#106–109, forwarding reliability and duplicate BID correction acceptance \#110, JS8Net receive/port conversion \#111 and JS8Modem production/on-air \#112; door security acceptance is included in \#109. Older checkpoints below describe earlier builds. The 38397d3a historical installation had all seven active workers automatically restarted. The later 25472220 installation is sysop-confirmed; AX/IP journal verifies actual inbound and outbound delivery, new diagnostics and cooldown, but current exact running identifiers and other worker restart/on-air acceptance remain unverified. All 16 original requested offline PHP regressions passed across their checkpoints; five more targeted runs at 143e2536 and four at ea768dc passed, with 14 changed-file syntax checks on ea768dc. See the later sections for transmission feedback, TRACK and the new forwarding, APRS, Internet mail and terminal customization/door scope. The previously deferred expanded scope was authorized; items 31, 32, 35, 36, 38, 40, 41 and 42 have expanded implementations described below; acceptance remains in the checklist. The sysop reports 25472220 installed; 30ef7fd9 passed on the development laptop but is not confirmed installed; db49553a BID correction wire regression passed at 2787689; production remains unverified. JS8Modem Port 7 production connection, decoded observations, Console receive display and local TX evidence are recorded in the final checkpoint. Do not infer exact running worker hashes or full acceptance from installation.
 
@@ -435,7 +454,7 @@ Anything Goes BBS station and reference handoff. Wait for the checklist in Promp
 
 - Deployed plugin /var/www/cmolnar.com/wp-content/plugins/anything-goes-bbs. Production source checkout /home/cmolnar/code/cm_fido. Laptop /home/cmoln/cmoln/code/cm_fido on ChrisHPLaptop; offline test checkout.
 
-- The sysop confirms the tested build 38397d3a591c10d135c1f33bbe1a34faa1de7d0b is installed. The December 22 host output confirms all seven active workers restarted automatically from the installed plugin directory; see the current production checkpoint below. Explicit installed/running build identifier comparison is still pending. No further deployment or restart is authorized by this record. Distinguish source checkout, deployed files, and running PHP processes. Before any authorized restart, verify effective ExecStart and drop-ins. Scope evidence to the current invocation or PID. User-facing time is America/Denver. Worker JSON is usually UTC.
+- Use the [December 28–29 station checkpoint](#installed-station-forwarding-checkpoint) for the latest AX/IP build evidence. The December 22 installation and restart are historical. Distinguish the source checkout, deployed files and running PHP processes. Before any authorized restart, verify effective ExecStart and drop-ins. Scope evidence to the current invocation or PID. User-facing time is America/Denver. Worker JSON is usually UTC.
 
 - Cutover backups /var/backups/anything-goes-bbs-cutover.0K6v53/wordpress-before-cutover.sql and /var/backups/anything-goes-bbs-paths.w2m7lW. Preserve existing /etc/cm-fido\*, /var/lib/cm-fido\*, service names, and external storage.
 
@@ -493,9 +512,9 @@ Anything Goes BBS station and reference handoff. Wait for the checklist in Promp
 
 # Prompt 3 — Test checklist and next steps
 
-Carry the separate cumulative testing checklist into future handoffs. This document contains only outstanding work. Record Pass, Fail, or Blocked for each item, with dates, UTC log timestamps, build revision, worker invocation, and pickup IDs where relevant. Mark results as offline, production, or on-air. A local TX request, TX.START/TX.END, and a remote decode are separate observations. Use controlled stations and unique test bodies. Replace XX9XXX with the remote or test recipient callsign.
+Carry the cumulative Word testing checklist into future handoffs. It preserves historical results and lists remaining checks. Record Pass, Fail, or Blocked for each item, with dates, UTC log timestamps, build revision, worker invocation and pickup IDs where relevant. Mark results as offline, production or on-air. A local TX request, TX.START/TX.END and a remote decode are separate observations. Use controlled stations and unique test bodies. Replace XX9XXX with the remote or test recipient callsign.
 
-The sysop tagged and released 0.5.5 on main. Confirm the actual deployed revision and each running worker separately when troubleshooting. Keep the production test record separate from offline results. Never infer installation or on-air success from a release or a local console preview.
+The current `0.6.0` tag, draft release and `develop` verification are recorded at the top of this handoff. Confirm the deployed revision and each running worker separately when troubleshooting. Keep production observations separate from offline results.
 
 ## Outstanding tests — pending, partial, blocked or deferred
 
@@ -1014,7 +1033,7 @@ Application commit 934e1cfad0813111ccf2b32e145630449ab0eaeb implements TODO \#43
 
 Verification — During implementation node --check assets/cm-fido-menu-editor.js and node --check assets/cm-fido-web-terminal.js passed. Eight simulated DOM/keyboard checks passed via test_script/menu_browser_mock.cjs: tree enablement, cross-menu drag/drop, profile creation, CP437 edit/undo/redo/staging, bundled coordinates, general cursor overwrite, keyboard bytes and legacy filter. The sysop subsequently passed menu_tree_regression.php and terminal_caller_regression.php at d831bcab, terminal_door_regression.php at bb096dac, and terminal_screen_regression.php at 38397d3a (317 checks). The synthetic door test exercised a local native process and cleanup; installed/browser launch and actual browser acceptance are still pending. The attempted headless Chromium fixture could not launch (missing /usr/lib/chromium/chromium, exit 127); no actual browser acceptance or live door session occurred. Follow \#106–109 without rerunning the passed simulated checks unnecessarily. Both READMEs, user/sysop guides, INSTALL.md, Upgrade-from-Fido-Packet.md, feature list, terminal/browser help, admin descriptions and TODO.md were updated in the application commit. After an authorized install verify source, installed plugin, effective Telnet/SSH/browser terminal workers and refreshed browser assets separately. Do not assume code is installed or a worker restarted.
 
-## Current offline verification and production checkpoint
+## December 22–23 offline and production checkpoint
 
 Sysop-reported offline verification, December 22, 2026 (Mountain time; December 23 UTC): all 16 requested PHP regression scripts passed across the three successive develop checkpoints below. PHP lint of the original development checkout reported no syntax errors before these fixes; no separate full lint rerun after the fixes was reported. Do not rerun the completed fixtures unless a correction directly affects them.
 
@@ -1028,7 +1047,7 @@ Corrections committed on develop: bb096dacb64464a4581f814170cb2581a23d3b2d fixed
 
 The sysop confirms production installation of 38397d3a591c10d135c1f33bbe1a34faa1de7d0b. Host output and the update journal confirm a successful automatic replacement restart at 21:01:21 MST on December 22, 2026: APRS-IS, AX/IP, BinkP, JS8, KISS, NNTP and Telnet all started together, use the installed plugin path and were running with zero automatic restarts. VARA and mail remained stopped; the ISP timer remained active and its 21:15:07 run succeeded. Exact installed/running build identifiers still require comparison in Worker Status; schema, browser, functional and on-air acceptance remain pending. No further restart is required on this evidence. Source: sysop-provided production output of scripts/fido-worker-status.sh, systemctl show and journalctl -u cm-fido-worker-update.service. PIDs at verification: APRS-IS 805999, AX/IP 806003, BinkP 806004, JS8 806013, KISS 806014, NNTP 806005, Telnet 806006. The watcher logged the seven-unit restart and successful completion at the same time; no restart was performed by the assistant. The ISP timer was active/waiting but disabled for boot; no settings were changed. See checklist \#9 for the remaining distinct version-changing and failed-install cases.
 
-Use the companion open checklist for remaining steps, including \#37 browser fixture and sysop Plugin Check, \#75–85 JS8, \#86–109 newer installed and controlled-peer acceptance. No live connections, RF transmissions, production transactions or production acceptance were performed as part of the offline runs. No version number assigned; main and release 0.5.5 unchanged.
+The companion checklist retains \#37 browser and Plugin Check, \#75–85 JS8 and \#86–109 installed and controlled-peer checks. These December 22–23 offline runs predate the `0.6.0` audit, tag and later forwarding evidence recorded above.
 
 ## Expanded file-echo, terminal transfer and QWK scope — installation not yet reported
 

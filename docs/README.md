@@ -24,6 +24,6 @@ For help inside the BBS, open **Help** on the home page or type `HELP TOPICS` at
 
 ## Development and historical records
 
-Start with the [handoff](development/Anything_Goes_BBS_Development_Handoff_058.md), [TODO](development/TODO.md), [deferred work](deferred-roadmap.md) and [acceptance checklist, Word](development/Anything_Goes_BBS_0.5.3_Test_Checklist.docx). The checklist retains its historical filename and opens with current checks. [Plugin Check](development/Plugin_Check.md) is run separately on request.
+Use the [development handoff](development/Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) for the current `develop` checkpoint, tagged package status and installed-station evidence. The [TODO](development/TODO.md) and [deferred roadmap](deferred-roadmap.md) track open work. The [Word acceptance checklist](development/Anything_Goes_BBS_0.5.3_Test_Checklist.docx) opens with 0.6.0 and post-tag checks and retains the historical filename. Use the [Plugin Check runbook](development/Plugin_Check.md) for package audits.
 
 For design comparisons see [LinBPQ](MissingBPQ.md) and [Wildcat!](Wildcat-3x-Gap-Analysis.md). The [0.5.3 draft release notes](Release-Notes-0.5.3.md) and [independent distribution review](Independent-Distribution-Cleanup.md) preserve earlier decisions.

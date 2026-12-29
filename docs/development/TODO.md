@@ -1,5 +1,15 @@
 # Anything Goes BBS development TODO
 
+## Development after the 0.6.0 tag
+
+- [x] Complete JNOS B1 NET/ROM reverse turns, add evidence-preserving receiver retirement, and add a manual reverse-only NET/ROM poll (`5c7c8a9`, `44ac555`, `6447b7f`, `34ab4a5`). The December 28 station journal shows a completed scheduled N2NOV-7 reverse turn through nine duplicates. Both later outbound test offers were reported as duplicates.
+- [x] Add opt-in outbound retry at worker restart, bulk FBB and spool actions, and configurable maintenance schedules (`2bdea90`, `9e042a9`, `12e4088`, `8f29318`).
+- [x] Gate reverse requests on receiver readiness, handle overlapping sign-ons, recover interrupted B2 offers, continue after duplicate-only BPQ B2 blocks, and poll a busy direct AX.25 receiver after its last acknowledgment (`78fd775`, `b1c4368`, `504a39e`, `af2f6d6`). The [verification checkpoint](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) records 129 passing off-air scripts.
+- [x] Record the station commit of `21305_KC2NJV` on `b1c4368` at 03:16 UTC on December 29. The committed message needs no recovery operation.
+- [ ] **Implemented, pending local testing.** Confirm a scheduled KC2NJV-8 poll progresses from mailbox sign-on through `reverse_completed` on a worker that includes `af2f6d6`. Confirm that a separate duplicate-only B2 block continues or completes after `FQ`. Observe overlapping N2NOV-7 sign-ons when they recur. [Station evidence and criteria](Anything_Goes_BBS_Development_Handoff_058.md#installed-station-forwarding-checkpoint)
+- [ ] **Implemented, pending local testing.** Verify the queue schedules and the opt-in startup retry in an installed disposable site. Check disabled defaults, schedule timing, scope and stop behavior. Verify that stored mail, protected frames and resolved BIDs remain intact. [Queue maintenance checks](Anything_Goes_BBS_Development_Handoff_058.md#bulk-recovery-and-scheduled-queue-maintenance)
+- [ ] Chris owns production installation and the 24-hour soak. RF tests, the soak, a new tag and any merge to `main` require separate authorization. Keep C++ and live Winlink work on hold and benchmarks off-air.
+
 ## Release 0.6.0
 
 The plugin header, version constant and WordPress stable-tag metadata match the [0.6.0 release tag](https://github.com/cmolnar65/cm_fido/tree/0.6.0). See the [release handoff and local acceptance](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) for installed-station checks.
@@ -22,7 +32,7 @@ The plugin header, version constant and WordPress stable-tag metadata match the 
 - [x] Set the plugin version to 0.6.0 and reconcile the active READMEs, manuals, handoff and acceptance checklist with `develop`.
 - [x] Audit the 0.6.0 development package and resolve its findings. Record the disposable checks and the PHP 8.0 / WordPress 6.2 backup round trip in the [development handoff](Anything_Goes_BBS_Development_Handoff_058.md#060-plugin-check-remediation).
 - [x] Synchronize `main` and `develop` and tag their shared revision as `0.6.0`.
-- [ ] Publish a GitHub Release or deploy the package after separate authorization.
+- [ ] Chris will publish the existing `0.6.0` draft and attach the verified ZIP. GitHub showed no asset on the draft as of December 29 UTC. The [handoff](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) records the package checksum.
 - [x] Shared Inbox and Sent, mode-aware replies and forwarding, audited mailbox review and scoped emergency RF permissions (`f88d11d`).
 - [x] Eight WordPress sections, dashboard, guided setup and task search (`3a5ff74`).
 - [x] Shared interactive terminal menu, guided drafts, station news, staff roles and caller preview (`07c0f1d`).

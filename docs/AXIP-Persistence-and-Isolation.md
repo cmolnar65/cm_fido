@@ -8,12 +8,30 @@
 | Peer has an unresolved claim or send intent | Use **Maintenance & Recovery → FBB recovery**. Match peer, session and BID with **Reports & Logs → Forwarding activity**. Preserve retained evidence while the outcome is uncertain. |
 | Peer reports missing NODES | Check the outbound partner row on Packet Routes and the startup pacing flag. See [per-partner timing](AXIP-Rollback.md#independent-broadcast-timing). A local send does not confirm reception. |
 | Scripted partner receives the wrong prompt | Check the destination application, enabled partner, MAP, BBS flag and connect script. A direct mailbox SID can precede a scripted `BBS`. Preserve the original session log before changing the script. |
+| A direct Port 1 poll stops in `waiting_prompt` after `BBS` | Compare the queue, link and mailbox events in the [direct sign-on journal](#direct-fbb-mailbox-sign-on). |
 
 The [FBB protocol](FBB-IPC-Protocol.md) describes who owns each frame and acknowledgment. A growing spool alone cannot establish that its contents are disposable.
 
 These stages apply to Port 1 AX/IP and its direct and NET/ROM forwarding paths.
 DNS lookups were separated earlier; native child-process verification remains
 part of the normal regression checks.
+
+### Direct FBB mailbox sign-on
+
+The Port 1 worker records `packet_fbb_outbound_bbs_requested` when it queues
+the command. In builds containing `af2f6d6`, `packet_fbb_outbound_bbs_link_sent`
+records the link write and `packet_fbb_outbound_bbs_link_acknowledged` records
+receipt at the AX.25 layer. A busy acknowledgment can accept the frame and
+still indicate Receiver Not Ready. The worker polls at the configured FRACK
+interval even with no outstanding information frame. `ax25_remote_ready`
+records the return to ready status. `ax25_remote_busy_timeout` records an
+unanswered readiness exchange that reached the configured retry limit.
+
+`packet_fbb_outbound_mailbox_ready` records SID and prompt negotiation.
+`packet_fbb_reverse_completed` records the end of the receive turn. For a
+duplicate-only BPQ B2 block on a direct reverse turn, the worker now sends
+`FF` with the `FS` response so the peer can advance or send `FQ`. Watch an
+ordinary scheduled poll on the running worker. [Station verification and off-air evidence](development/Anything_Goes_BBS_Development_Handoff_058.md#installed-station-forwarding-checkpoint)
 
 ## 1. Protect each forwarding link while it drains
 
