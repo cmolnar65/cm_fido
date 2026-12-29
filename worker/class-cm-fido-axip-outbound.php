@@ -5,7 +5,7 @@ if (PHP_SAPI !== 'cli') {
 }
 
 /** One Port 1 attempt. A connection lock excludes review during the live exchange.
- * The outbox token survives lock loss and prevents both stale writes and automatic retry.
+ * The outbox token survives lock loss and protects stale writes and retries.
  */
 final class CM_FIDO_AXIP_Outbound
 {
@@ -241,6 +241,49 @@ final class CM_FIDO_AXIP_Outbound
             if ($attempt->lock() && $attempt->finish('sent',$t['receipt'])) ++$completed;
         }
         return $completed;
+    }
+
+    /** Restore eligible attempts before looking for mail for this exact Port 1 poll. */
+    public static function prepareScheduledPoll(string $partner, string $peer, callable $log): void
+    {
+        global $wpdb;
+        $after = '';
+        $recovered = 0;
+        do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Look only at interruptions on the selected MAP.
+            $rows = $wpdb->get_results($wpdb->prepare("SELECT * FROM %i WHERE peer=%s AND record_type='outbound'
+                AND state IN ('offered','payload','queued','link_ack','remote_ack')
+                AND resolution='' AND resolved_by IS NULL AND record_id>%s ORDER BY record_id LIMIT 64",
+                CM_FIDO_FBB_Recovery_DB::table(), $peer, $after), ARRAY_A);
+            if ($wpdb->last_error !== '' || !is_array($rows)) throw new RuntimeException('Interrupted outbound inventory unavailable.');
+            foreach ($rows as $row) {
+                $after = $row['record_id'];
+                $target = self::target($row);
+                if (!$target || $target['partner'] !== $partner || ($target['transport'] ?? 'ax25') !== 'ax25'
+                    || !preg_match('/\A[a-f0-9]{64}\z/D', $after)) continue;
+                // A saved receipt is finalized, never offered again. Old records without a transport
+                // must still match this currently configured Port 1 partner and exact MAP.
+                $receipt = $target['receipt'] ?? null;
+                if ($row['state'] === 'remote_ack') {
+                    if (!in_array($receipt, ['forwarded','remote_duplicate'], true)) continue;
+                } elseif (array_key_exists('receipt', $target)) {
+                    continue;
+                }
+                $attempt = new self($after, $target, (int) $row['version']);
+                if (!$attempt->lock()) continue;
+                try {
+                    $finished = $receipt !== null
+                        ? $attempt->finish('sent', $receipt)
+                        : $attempt->finish('ready_route', 'scheduled_retry', 'Retry the same BID on its next eligible forwarding poll.');
+                    if (!$finished) continue;
+                    $log(['event'=>$receipt !== null ? 'packet_fbb_outbound_receipt_recovered' : 'packet_fbb_outbound_retry_released',
+                        'peer'=>$peer, 'bid'=>$target['bid'], 'previous_state'=>$row['state']]);
+                    if (++$recovered >= 32) return;
+                } finally {
+                    $attempt->release();
+                }
+            }
+        } while (count($rows) === 64);
     }
 
     /** Opt-in startup policy after durable remote receipts have been recovered. */

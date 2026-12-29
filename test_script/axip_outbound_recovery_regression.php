@@ -29,6 +29,7 @@ if (($argv[1] ?? '') === '--attempt') {
 }
 $peer = fbb_test_peer(15);
 $restartPeer = fbb_test_peer(7);
+$pollPeer = fbb_test_peer(8);
 $out = CM_FIDO_Packet_Bulletins::outgoing_table();
 $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
 $ids = [];
@@ -220,10 +221,50 @@ try {
     outbound_check(CM_FIDO_AXIP_Outbound::recover() >= 1 &&
         CM_FIDO_FBB_Recovery_DB::listRecent(1, 0, $restartPeer, $restartRows['remote_ack'])[0]['resolution'] === 'remote_duplicate',
         'recorded remote receipt remains resolved without retry');
+
+    $route = ['callsign'=>$pollPeer, 'enabled'=>1, 'fbb_blocked'=>1, 'connect_script'=>'C 1 ' . $pollPeer, 'at_callsign'=>'TEST'];
+    $offered = $writes = [];
+    $sender = new CM_FIDO_AX25_FBB_Forwarder('K0BBS',
+        static function (string $peer, string $bytes) use (&$writes): bool { $writes[] = $bytes; return true; },
+        static function (array $event) use (&$offered): void { $offered[] = $event; }, journal:true);
+    $session = new ReflectionProperty($sender, 'sessions');
+    if (PHP_VERSION_ID < 80100) $session->setAccessible(true);
+    foreach (['B1'=>'FA P ', 'B2'=>'FC EM '] as $mode => $prefix) {
+        $bid = strtoupper(bin2hex(random_bytes(5)));
+        $row = ['bid_key'=>$bid,'message_type'=>'P','from_user_id'=>0,'route_lines'=>'','raw_headers'=>'',
+            'raw_message'=>"MID: $bid\r\nTO: TEST\r\nBODY: 4\r\n\r\ntest",'route_peer'=>$pollPeer,'route_target'=>'TEST',
+            'from_callsign'=>'K0BBS','to_callsign'=>'TEST','subject'=>'test','area_tag'=>'SYSTEM-NONDELIVERY',
+            'state'=>'ready_route','last_error'=>'','created_at'=>$now,'updated_at'=>$now];
+        outbound_check($wpdb->insert($out, $row) === 1, "create $mode scheduled retry fixture");
+        $ids[] = $row['id'] = (int) $wpdb->insert_id;
+        $old = CM_FIDO_AXIP_Outbound::reserve($pollPeer, (object) $row);
+        outbound_check($old && $old->advance('offered','payload') && $old->advance('payload','queued')
+            && $old->advance('queued','link_ack'), "interrupt $mode after link acknowledgement");
+        outbound_check($sender->selectScheduled($pollPeer, $pollPeer, [$route], [$pollPeer], true) === null,
+            "scheduled selection respects the live $mode sender lock");
+        $old->release();
+        $wpdb->update($out, ['raw_message'=>'changed'], ['id'=>$row['id']]);
+        outbound_check($sender->selectScheduled($pollPeer, $pollPeer, [$route], [$pollPeer], true) === null,
+            "scheduled selection preserves the changed $mode attempt");
+        $wpdb->update($out, ['raw_message'=>$row['raw_message']], ['id'=>$row['id']]);
+        outbound_check($sender->selectScheduled($pollPeer, $pollPeer, [$route], [$pollPeer]) === null,
+            "read-only $mode lookup leaves recovery alone");
+        $candidate = $sender->selectScheduled($pollPeer, $pollPeer, [$route], [$pollPeer], true);
+        outbound_check(($candidate->bid_key ?? '') === $bid && end($offered)['bid'] === $bid
+            && end($offered)['previous_state'] === 'link_ack', "next scheduled $mode poll selects the same BID without a restart");
+        $session->setValue($sender, [$pollPeer=>['phase'=>'waiting_prompt','message'=>$candidate,'remote_sid'=>'',
+            'partner'=>['allow_binary'=>true,'use_b1'=>true,'use_b2'=>true], 'buffer'=>'','sent_payload'=>false]]);
+        $sender->handleInformation($pollPeer, ";FW: $pollPeer\r[TEST-1-{$mode}FHIM$]\r>\r");
+        outbound_check(str_starts_with(end($writes), $prefix) && str_contains(end($writes), ' ' . $bid . ' '),
+            "$mode offers the exact BID after recovery");
+        $sender->handleInformation($pollPeer, "FS -\r");
+        $durable = $wpdb->get_var($wpdb->prepare('SELECT state_detail FROM %i WHERE id=%d', $out, $row['id']));
+        outbound_check($durable === 'remote_duplicate', "$mode remote duplicate completes the retry");
+    }
 } finally {
     foreach ($ids as $id) {
         $wpdb->delete($deliveries,['outgoing_id'=>$id]);
         $wpdb->delete($out,['id'=>$id]);
     }
-    fbb_test_cleanup($peer, $restartPeer);
+    fbb_test_cleanup($peer, $restartPeer, $pollPeer);
 }

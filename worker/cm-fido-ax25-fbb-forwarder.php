@@ -388,6 +388,9 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             $message = null;
             if ($lookForMail) {
+                if ($selection === null && $this->journal && $this->transport === 'ax25' && $this->transportPort === 1) {
+                    $this->recoverBeforeSelection($routePeer, $peer);
+                }
                 $message = $selection ? $selection($routePeer,$peer,$routes) : $this->nextMessage($routePeer,$route,$routes,$peer);
                 if ($message === false) continue;
             }
@@ -1748,8 +1751,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
         return array_fill_keys(array_map('strtoupper', $rows), true);
     }
 
-    /** Fresh read-only candidate for an AX/IP poll. Revalidate the configured transport. */
-    public function selectScheduled(string $partner, ?string $peer, array $routes, array $calls): ?object
+    /** Revalidate the configured transport before looking for an AX/IP poll candidate. */
+    public function selectScheduled(string $partner, ?string $peer, array $routes, array $calls, bool $retryInterrupted = false): ?object
     {
         foreach ($routes as $route) {
             if (empty($route['enabled']) || empty($route['fbb_blocked']) || $partner !== $route['callsign']) continue;
@@ -1757,9 +1760,21 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $resolvedPeer = $script ? $this->routeTransportPeer($route, $calls, $script) : '';
             if ($resolvedPeer === '' || ($peer !== null && $resolvedPeer !== $peer)) continue;
             $route['script_types'] = $script['types'];
+            if ($retryInterrupted && $this->transport === 'ax25' && $this->transportPort === 1) {
+                $this->recoverBeforeSelection($partner, $resolvedPeer);
+            }
             return $this->nextMessage($partner, $route, $routes, $resolvedPeer);
         }
         throw new RuntimeException('Scheduled route changed.');
+    }
+
+    private function recoverBeforeSelection(string $partner, string $peer): void
+    {
+        try {
+            CM_FIDO_AXIP_Outbound::prepareScheduledPoll($partner, $peer, $this->log);
+        } catch (Throwable $error) {
+            ($this->log)(['event'=>'packet_fbb_outbound_retry_unavailable', 'peer'=>$peer]);
+        }
     }
 
     private function nextMessage(string $peer, array $route, array $configuredRoutes, string $transportPeer)

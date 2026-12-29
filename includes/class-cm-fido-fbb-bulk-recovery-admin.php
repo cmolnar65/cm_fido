@@ -194,7 +194,7 @@ final class CM_FIDO_FBB_Bulk_Recovery_Admin
             $page = $wpdb->get_results($wpdb->prepare("SELECT record_id,record_type,peer,frame_id,state,resolution,version,
                     CASE WHEN record_type='checkpoint' THEN payload END AS checkpoint
                 FROM %i WHERE record_id>%s AND (%s='' OR peer=%s) AND (%s='' OR frame_id=%s) AND updated_at<=%s
-                AND ((record_type='claim' AND state='claimed') OR (record_type='intent' AND (state='uncertain' OR resolution='do_not_retry'))
+                AND ((record_type='claim' AND state='claimed') OR (record_type='intent' AND (state='uncertain' OR (state='resolved' AND resolution='do_not_retry')))
                 OR (record_type='outbound' AND state IN ('offered','payload','queued','link_ack'))
                 OR (record_type='checkpoint' AND state='current' AND %s='reprocess') OR (record_type='spool' AND state='unclaimed'))
                 ORDER BY record_id LIMIT 200", CM_FIDO_FBB_Recovery_DB::table(), $cursor, strtoupper($peer), strtoupper($peer),

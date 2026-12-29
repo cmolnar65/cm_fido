@@ -24,6 +24,7 @@ $finish = static function (string $id) use ($dir,&$usage): bool {
     return cm_fido_axip_finish_spool($dir,$usage,$id,false);
 };
 $bid = 'AUTO' . strtoupper(bin2hex(random_bytes(6)));
+$startupBids = [];
 $bids = CM_FIDO_Packet_Bulletins::bids_table();
 $quarantine = CM_FIDO_Packet_Bulletins::quarantine_table();
 try {
@@ -92,6 +93,29 @@ try {
     reconcile_check(CM_FIDO_FBB_Retire_Receiver::failAbandonedReceive($abandoned, $dir)['discard_frames'] === [
         $nextId => hash_file('sha256', "$dir/$nextId.json")], 'a stale clean checkpoint does not hold a new session');
     CM_FIDO_FBB_Recovery_DB::releaseOwner($abandoned);
+
+    $startup = $peers['startup'] = fbb_test_peer(7);
+    $unknownMap = $peers['unconfigured'] = fbb_test_peer(6);
+    foreach ([$startup, $unknownMap] as $map) {
+        $startupBids[$map] = $orphan = strtoupper(bin2hex(random_bytes(5)));
+        reconcile_check($wpdb->insert($bids, ['bid_key'=>$orphan, 'message_type'=>'B', 'state'=>'receiving',
+            'storage_type'=>'incoming', 'source_map_peer'=>$map, 'receiver_session'=>bin2hex(random_bytes(16)),
+            'received_at'=>gmdate('Y-m-d H:i:s'), 'updated_at'=>gmdate('Y-m-d H:i:s')]) === 1, 'seed orphaned AX/IP reservation');
+    }
+    $startupRecords = [];
+    $logStartup = static function (array $event) use (&$startupRecords): void { $startupRecords[] = $event; };
+    reconcile_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($startup)
+        && CM_FIDO_FBB_Recovery_DB::saveCheckpoint($startup, ['peer'=>$startup, 'phase'=>'receiving',
+            'pending_queue_ids'=>['old frame with no claim']], true), 'seed a checkpoint that cannot be associated');
+    CM_FIDO_FBB_Retire_Receiver::recoverConfiguredReceivers([$startup], $dir, $finish, $logStartup);
+    reconcile_check($startupRecords === [], 'startup leaves an actively owned receiver alone');
+    CM_FIDO_FBB_Recovery_DB::releaseOwner($startup);
+    CM_FIDO_FBB_Retire_Receiver::recoverConfiguredReceivers([$startup], $dir, $finish, $logStartup);
+    reconcile_check(array_column($startupRecords, 'event') === ['packet_fbb_recovery_held_for_review', 'packet_fbb_receive_retry_allowed']
+        && CM_FIDO_FBB_Recovery_DB::loadCheckpoint($startup) === null
+        && !CM_FIDO_FBB_Recovery_DB::listReceivingBids(0, 0, $startup)
+        && count(CM_FIDO_FBB_Recovery_DB::listReceivingBids(0, 0, $unknownMap)) === 1,
+        'worker startup isolates unmatchable state and releases only the configured peer’s orphaned reservation');
     $blocked = false;
     try { $receiver->onLinkConnected($peers['unknown']); } catch (RuntimeException $e) { $blocked = true; }
     reconcile_check($blocked && !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peers['unknown']),'failed fallback startup releases owner');
@@ -124,6 +148,7 @@ try {
     foreach ($peers as $peer) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
     fbb_test_cleanup(...array_values($peers));
     $wpdb->delete($bids,['bid_key'=>$bid]);
+    foreach ($startupBids as $orphan) $wpdb->delete($bids, ['bid_key'=>$orphan]);
     $wpdb->delete($quarantine,['bid'=>$bid]);
     foreach (glob("$dir/*") ?: [] as $path) if (is_file($path)) unlink($path);
     @rmdir("$dir/.fbb-sessions");

@@ -21,7 +21,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '15';
+    private const DB_VERSION = '16';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '4';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -2977,6 +2977,7 @@ final class CM_FIDO_Packet_Bulletins
             state varchar(24) NOT NULL DEFAULT 'stored',
             source_map_peer varchar(16) NOT NULL DEFAULT '',
             source_bbs varchar(32) NOT NULL DEFAULT '',
+            receiver_session char(32) NOT NULL DEFAULT '',
             received_at datetime NOT NULL,
             updated_at datetime NOT NULL,
             PRIMARY KEY  (bid_key),
@@ -3129,6 +3130,8 @@ final class CM_FIDO_Packet_Bulletins
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deliveries, $wpdb->esc_like('expired_at'))) === 'expired_at'
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $deliveries, $wpdb->esc_like('queued_at'))) === 'queued_at'
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Check the receive-owner column before marking the schema current.
+            && $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $bids, $wpdb->esc_like('receiver_session'))) === 'receiver_session'
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             && $wpdb->query($wpdb->prepare("UPDATE %i SET queued_at=%s WHERE queued_at IS NULL", $deliveries, current_time('mysql', true))) !== false) {
             CM_FIDO_Schema::mark(self::DB_VERSION_OPTION, self::DB_VERSION);

@@ -6,7 +6,8 @@ if (PHP_SAPI !== 'cli') {
 }
 
 /** Schedule expensive initial message searches without sharing DB connections.
- * Selection is read-only. The sender reserves the row and the parent owns link writes.
+ * The reader can requeue eligible interrupted attempts before selection. The sender
+ * reserves the selected row and the parent owns link writes.
  */
 final class CM_FIDO_AXIP_Selection
 {
@@ -15,7 +16,7 @@ final class CM_FIDO_AXIP_Selection
     private array $ready = [];
     private int $errors = 0;
 
-    public function __construct(private string $root, private string $server) {}
+    public function __construct(private string $root, private string $server, private ?Closure $log = null) {}
 
     public static function key(string $partner, string $peer, array $routes): string
     {
@@ -47,6 +48,14 @@ final class CM_FIDO_AXIP_Selection
             if (($result['key'] ?? '') !== $key || !array_key_exists('row',$result)) {
                 ++$this->errors;
                 continue;
+            }
+            if ($this->log !== null && is_array($result['events'] ?? null)) {
+                foreach (array_slice($result['events'], 0, 33) as $event) {
+                    if (is_array($event) && in_array($event['event'] ?? null, ['packet_fbb_outbound_retry_released',
+                        'packet_fbb_outbound_receipt_recovered','packet_fbb_outbound_retry_unavailable'], true)) {
+                        ($this->log)($event);
+                    }
+                }
             }
             $row = null;
             if ($result['row'] !== null) {

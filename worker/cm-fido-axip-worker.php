@@ -957,11 +957,15 @@ function cm_fido_axip_run(array $options): int
         return 0;
     }
     $spool_usage = cm_fido_axip_spool_usage($spool);
+    $finishRecoveryFrame = static function (string $id) use ($spool, &$spool_usage, $options): bool {
+        return cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool']);
+    };
     $recovery = [];
     if (!$options['once']) {
-        $recovery = CM_FIDO_FBB_Recovery_DB::reconcile($spool, static function (string $id) use ($spool, &$spool_usage, $options): bool {
-            return cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool']);
-        });
+        $recovery = CM_FIDO_FBB_Recovery_DB::reconcile($spool, $finishRecoveryFrame);
+        require_once __DIR__ . '/class-cm-fido-fbb-retire-receiver.php';
+        CM_FIDO_FBB_Retire_Receiver::recoverConfiguredReceivers(array_keys($config['peers']), $spool, $finishRecoveryFrame,
+            static function (array $event) use ($log_path, $options): void { cm_fido_axip_log($event, $log_path, $options['syslog']); });
         $recovery['outbound_repaired'] = CM_FIDO_AXIP_Outbound::recover();
         $legacyRoutes = [];
         foreach (CM_FIDO_Packet_Mail_Settings::configured_outgoing_routes() as $route) {
@@ -1288,7 +1292,9 @@ function cm_fido_axip_run(array $options): int
             });
         register_shutdown_function([$fbb_service, 'shutdown']);
     }
-    $fbb_receiver = $fbb_service ?? new CM_FIDO_AX25_FBB_Receiver((string) $config['nodecall'], $spool, $send_fbb_text, $log_link_event, '', null, true, bin2hex(random_bytes(16)), true);
+    $fbb_receiver = $fbb_service ?? new CM_FIDO_AX25_FBB_Receiver((string) $config['nodecall'], $spool, $send_fbb_text,
+        $log_link_event, '', null, true, bin2hex(random_bytes(16)), true,
+        discardFailed: $options['once'] ? null : $finishRecoveryFrame);
     $bbs_call = explode('-', strtoupper((string) $config['nodecall']), 2)[0];
     $packet_config = (array) get_option('cm_fido_packet_mail_config', []);
     $login_station = [
@@ -1516,7 +1522,7 @@ function cm_fido_axip_run(array $options): int
         pcntl_signal(SIGINT, $request_stop);
     }
     $startup = CM_FIDO_AXIP_Refresh::startup();
-    $selection = $fbb_service ? new CM_FIDO_AXIP_Selection($wp_root, (string) $options['server_name']) : null;
+    $selection = $fbb_service ? new CM_FIDO_AXIP_Selection($wp_root, (string) $options['server_name'], $log_link_event) : null;
     $refresh = new CM_FIDO_AXIP_Refresh([PHP_BINARY, __DIR__ . '/cm-fido-axip-refresh.php',
         $wp_root, (string) $options['server_name'], $batch_queue_lookup ? '1' : '0', $spool]);
     $publisher = $fbb_service ? new CM_FIDO_AXIP_Refresh([PHP_BINARY,__DIR__.'/cm-fido-axip-refresh.php',
@@ -1777,13 +1783,16 @@ function cm_fido_axip_run(array $options): int
                                     static function (array $incoming) use ($spool, &$spool_usage, $map, $remote_address, $remote_port, $listener): string {
                                         return cm_fido_axip_spool($spool, $spool_usage, $incoming, $map, [$remote_address, $remote_port], (string) $listener['port']);
                                     },
-                                    static function (string $id) use ($spool, &$spool_usage, $options, $log_link_event): void {
-                                        if (!cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool'])) {
+                                    static function (string $id) use ($spool, &$spool_usage, $options, $log_link_event): bool {
+                                        $finished = cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool']);
+                                        if (!$finished) {
                                             $log_link_event(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => $id]);
                                         }
+                                        return $finished;
                                     },
                                     $log_link_event,
-                                    $source_call, 'inbound-application:', $fbb_service, $pressure, $environment
+                                    $source_call, 'inbound-application:', $fbb_service, $pressure, $environment,
+                                    durableFallback: !$options['once'] && $fbb_service === null
                                 );
                             };
                         }
@@ -2055,13 +2064,16 @@ function cm_fido_axip_run(array $options): int
                         return new CM_FIDO_AXIP_Inbound_FBB(
                             $callsign, $destination, $route, $spool,
                             static fn(array $record): string => $record['queue_id'],
-                            static function (string $id) use ($spool, &$spool_usage, $options, $log_link_event): void {
-                                if (!cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool'])) {
+                            static function (string $id) use ($spool, &$spool_usage, $options, $log_link_event): bool {
+                                $finished = cm_fido_axip_finish_spool($spool, $spool_usage, $id, (bool) $options['debug_spool']);
+                                if (!$finished) {
                                     $log_link_event(['event' => 'spool_processed_record_cleanup_failed', 'queue_id' => $id]);
                                 }
+                                return $finished;
                             },
                             static fn(array $event) => $log_link_event($event + ['transport' => 'netrom']),
-                            $source, 'inbound-netrom:', $fbb_service, $pressure, $environment
+                            $source, 'inbound-netrom:', $fbb_service, $pressure, $environment,
+                            durableFallback: !$options['once'] && $fbb_service === null
                         );
                     };
                     $on_netrom = static function (string $peer_call, string $information) use (

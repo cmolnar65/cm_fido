@@ -32,7 +32,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
         public string $peer,
         private string $destination,
         private array $route,
-        string $spoolDirectory,
+        private string $spoolDirectory,
         callable $spool,
         callable $finish,
         callable $log,
@@ -40,7 +40,8 @@ final class CM_FIDO_AXIP_Inbound_FBB
         string $sessionNamespace = 'inbound-application:',
         private ?CM_FIDO_AXIP_FBB_Service $service = null,
         private ?CM_FIDO_AXIP_Pressure $pressure = null,
-        private ?array $environment = null
+        private ?array $environment = null,
+        private bool $durableFallback = false
     ) {
         $this->spool = Closure::fromCallable($spool);
         $this->finish = Closure::fromCallable($finish);
@@ -73,14 +74,18 @@ final class CM_FIDO_AXIP_Inbound_FBB
             return true;
         };
         if ($this->service === null) {
+            $recovery = $this->durableFallback
+                ? ['useDatabaseCheckpoint'=>true, 'recordSendIntents'=>true, 'discardFailed'=>$this->finish]
+                : [];
             $this->receiver = new CM_FIDO_AX25_FBB_Receiver(
                 $destination, $spoolDirectory,
-                function (string $peer, string $line): void {
+                function (string $peer, string $line): bool {
                     $this->output .= $line;
                     if ($line === "FQ\r") $this->closing = true;
-                }, $log, $sessionNamespace, $this->reverse
+                    return true;
+                }, $log, $sessionNamespace, $this->reverse, ...$recovery
             );
-            $this->receiver->onLinkConnected($peer);
+            if (!$this->durableFallback) $this->receiver->onLinkConnected($peer);
         }
         $binary = !empty($route['allow_binary']);
         $flags = $binary ? 'B' : '';
@@ -225,10 +230,17 @@ final class CM_FIDO_AXIP_Inbound_FBB
             $this->sidIds = [];
             return;
         }
-        foreach ($this->receiver->handleInformation($this->peer, $bytes, $id, $this->mode) as $handled) {
-            ($this->finish)($handled);
+        $handledIds = $this->receiver->handleInformation($this->peer, $bytes, $id, $this->mode);
+        $complete = $this->receiver->conversationComplete($this->peer);
+        foreach ($handledIds as $handled) {
+            if (!$this->durableFallback) {
+                ($this->finish)($handled);
+            } elseif ($this->receiver->prepareCleanup($handled, $this->spoolDirectory)
+                && ($this->finish)($handled)) {
+                $this->receiver->completeFrameClaim($handled);
+            }
         }
-        if ($this->pickup === null && $this->receiver->conversationComplete($this->peer)) {
+        if ($this->pickup === null && $complete) {
             $this->closing = true;
         }
     }
@@ -282,6 +294,7 @@ final class CM_FIDO_AXIP_Inbound_FBB
             $this->service->stop($this->peer);
             $this->started = false;
         }
-        $this->receiver?->onLinkConnected($this->peer);
+        if ($this->durableFallback) $this->receiver?->disconnectFallback($this->peer);
+        else $this->receiver?->onLinkConnected($this->peer);
     }
 }

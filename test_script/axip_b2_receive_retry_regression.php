@@ -157,13 +157,15 @@ try {
     $different = "FC EM $bid 727 491 0\r";
     $offer($different . sprintf("F> %02X\r", -array_sum(unpack('C*', $different)) & 0xff), "FS =\r");
     $continued = $offer($block, "FS +\r");
-    check_b2_retry($reservation() === $row, 'the same peer reuses its original reservation');
+    $continuedRow = $reservation();
+    check_b2_retry($continuedRow['state'] === 'receiving' && $continuedRow['received_at'] === $row['received_at']
+        && $continuedRow['receiver_session'] !== $row['receiver_session'], 'the matching offer renews the reservation for the new owner');
     $wait(static fn(): bool => $entries->getValue($service)[$peer]['current'] === null, 'proposal checkpoint and local reply receipt');
     $aged = $entries->getValue($service);
     $aged[$peer]['last'] -= 121;
     $entries->setValue($service, $aged);
     $service->tick();
-    check_b2_retry($service->hasActiveConversation($peer) && $reservation() === $row,
+    check_b2_retry($service->hasActiveConversation($peer) && $reservation() === $continuedRow,
         'the supervised receiver honors the configured reverse timeout beyond 120 seconds');
     $aged[$peer]['last'] -= 60;
     $entries->setValue($service, $aged);
@@ -249,7 +251,21 @@ try {
     $open();
     check_b2_retry($reservation($partialBid) === null && ($reservation($secondBid)['state'] ?? null) === 'stored'
         && (int) $reservation($secondBid)['storage_id'] === $storedCopyId, 'verified existing storage remains a duplicate and only the empty BID is released');
+    $stop();
+    $journal = CM_FIDO_FBB_Recovery_DB::table();
+    $checkpointId = hash('sha256', 'checkpoint:' . $peer);
+    $broken = '{"incomplete":';
+    check_b2_retry($wpdb->update($journal, ['payload'=>$broken, 'state'=>'current'], ['record_id'=>$checkpointId]) === 1,
+        'seed a corrupt B2 recovery checkpoint');
+    $orphan = $wpdb->insert($table, ['bid_key'=>$partialBid, 'message_type'=>'', 'storage_type'=>'incoming',
+        'state'=>'receiving', 'source_map_peer'=>$peer, 'receiver_session'=>bin2hex(random_bytes(16)),
+        'received_at'=>$utc, 'updated_at'=>$utc]);
+    check_b2_retry($orphan === 1, 'seed an FC reservation from before an interrupted checkpoint write');
+    $open();
     $offer($partialBlock, "FS -+-\r");
+    check_b2_retry($wpdb->get_var($wpdb->prepare("SELECT payload FROM %i WHERE peer=%s AND record_type='checkpoint' AND state='held'",
+        $journal, $peer)) === $broken && $reservation($partialBid)['receiver_session'] !== '',
+        'FC accepts the orphaned BID while the old raw checkpoint remains held');
 } finally {
     $service->shutdown();
     CM_FIDO_AXIP_Application::reap(true);

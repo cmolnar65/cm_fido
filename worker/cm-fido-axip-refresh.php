@@ -59,8 +59,11 @@ if ($wpdb->last_error !== '') exit(1);
 if ($argv[3] === 'select' && count($argv) === 7) {
     [, , , , $partner, $peer, $key] = $argv;
     if ($key !== CM_FIDO_AXIP_Selection::key($partner,$peer,$routes) || !isset($config['peers'][$peer])) exit(1);
-    $reader = new CM_FIDO_AX25_FBB_Forwarder('', static fn()=>false, static function () {});
-    $row = $reader->selectScheduled($partner,$peer,$routes,array_keys($config['peers']));
+    $events = [];
+    $reader = new CM_FIDO_AX25_FBB_Forwarder('', static fn()=>false, static function (array $event) use (&$events): void {
+        $events[] = $event;
+    });
+    $row = $reader->selectScheduled($partner,$peer,$routes,array_keys($config['peers']),true);
     if ($wpdb->last_error !== '') exit(1);
     // The selected row can contain arbitrary binary B2 attachments.
     if ($row) {
@@ -68,7 +71,7 @@ if ($argv[3] === 'select' && count($argv) === 7) {
             if (isset($row->$field)) $row->$field = base64_encode((string)$row->$field);
         }
     }
-    echo json_encode(compact('key','row'), JSON_THROW_ON_ERROR);
+    echo json_encode(compact('key','row','events'), JSON_THROW_ON_ERROR);
     exit;
 }
 $eligible = CM_FIDO_AXIP_Inbound_FBB::eligibleMaps(array_keys($config['peers'] ?? []),$routes);
@@ -87,7 +90,7 @@ if ($argv[3] === '1') {
 $table = CM_FIDO_FBB_Recovery_DB::table();
 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Publish current queue counts from the isolated AX/IP refresh process.
 $counts = $wpdb->get_results($wpdb->prepare(
-    "SELECT record_type,COUNT(*) AS total FROM %i WHERE state IN ('claimed','uncertain','offered','payload','queued','link_ack','remote_ack','corrupt','unclaimed') OR resolution='do_not_retry' GROUP BY record_type", $table), ARRAY_A);
+    "SELECT record_type,COUNT(*) AS total FROM %i WHERE state IN ('claimed','held','uncertain','offered','payload','queued','link_ack','remote_ack','corrupt','unclaimed') OR resolution='do_not_retry' GROUP BY record_type", $table), ARRAY_A);
 if ($wpdb->last_error !== '') exit(1);
 $pending = array_column($counts, 'total', 'record_type');
 $space = @disk_free_space($argv[4]);

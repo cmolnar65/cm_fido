@@ -296,7 +296,9 @@ final class CM_FIDO_FBB_Recovery_Admin
             if (isset($row['intent_frame_count'])) echo esc_html__('Frames in intent snapshot: ', 'anything-goes-bbs') . (int) $row['intent_frame_count'] . '<br>';
             if (!empty($row['record_corrupt'])) echo '<strong>' . esc_html__('Record is corrupt; it remains blocked.', 'anything-goes-bbs') . '</strong><br>';
             echo '</td><td>' . esc_html($state) . '<br>' . esc_html((string) ($row['resolution'] ?? '')) . '</td><td>' . esc_html((string) ($row['updated_at'] ?? '')) . '</td><td>';
-            if ($state !== 'resolved' || (($row['record_type'] ?? '') === 'intent' && in_array(($row['resolution'] ?? ''), ['do_not_retry','accepted_by_link_queue'], true))) {
+            if ($state === 'held') {
+                echo esc_html__('Held as evidence. New exchanges can continue.', 'anything-goes-bbs');
+            } elseif ($state !== 'resolved' || (($row['record_type'] ?? '') === 'intent' && in_array(($row['resolution'] ?? ''), ['do_not_retry','accepted_by_link_queue'], true))) {
                 echo '<details><summary>' . esc_html__('Review this record', 'anything-goes-bbs') . '</summary>';
                 self::resolutionForm($row);
                 echo '</details>';

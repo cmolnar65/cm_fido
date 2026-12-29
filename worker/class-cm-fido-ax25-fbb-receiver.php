@@ -38,7 +38,10 @@ final class CM_FIDO_AX25_FBB_Receiver
     private bool $recordSendIntents = false;
     private int $sendSequence = 1;
 
-    public function __construct(string $localCall, string $spoolDirectory, callable $sendText, callable $log, private string $sessionNamespace = '', private ?Closure $onReverseRequest = null, bool $useDatabaseCheckpoint = false, string $recoverySession = '', bool $recordSendIntents = false, private bool $supervised = false, bool $maintenanceOnly = false, private int $mailPort = 1)
+    public function __construct(string $localCall, private string $spoolDirectory, callable $sendText, callable $log,
+        private string $sessionNamespace = '', private ?Closure $onReverseRequest = null, bool $useDatabaseCheckpoint = false,
+        string $recoverySession = '', bool $recordSendIntents = false, private bool $supervised = false,
+        bool $maintenanceOnly = false, private int $mailPort = 1, private ?Closure $discardFailed = null)
     {
         $this->localCall = self::normalizeCall($localCall);
         $this->useDatabaseCheckpoint = $useDatabaseCheckpoint;
@@ -80,7 +83,7 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
         $this->enterFallback($peerCall);
         if ($this->useDatabaseCheckpoint) {
-            if (!CM_FIDO_FBB_Recovery_DB::claim($peerCall, $this->recoverySession, $queueId, true)) {
+            if (!CM_FIDO_FBB_Recovery_DB::claim($peerCall, $this->sessionOwner($peerCall), $queueId, true)) {
                 ($this->log)(['event'=>'packet_fbb_frame_claim_blocked','peer'=>$peerCall]);
                 if ($this->supervised) throw new RuntimeException('FBB claim unavailable.');
                 if (!in_array($peerCall, $this->frameClaims, true)) $this->disconnectFallback($peerCall);
@@ -173,12 +176,25 @@ final class CM_FIDO_AX25_FBB_Receiver
         }
         if (!CM_FIDO_FBB_Recovery_DB::acquireOwner($peer)) throw new RuntimeException('FBB peer busy.');
         try {
-            CM_FIDO_FBB_Recovery_DB::requireCleanStart($peer);
-            $this->fallbackOwners[$peer] = true;
+            if ($this->discardFailed !== null) {
+                require_once __DIR__ . '/class-cm-fido-fbb-retire-receiver.php';
+                $discard = CM_FIDO_FBB_Retire_Receiver::startFreshReceive($peer, $this->spoolDirectory, $this->log);
+                foreach ($discard as $id => $digest) {
+                    CM_FIDO_FBB_Recovery_DB::discardFailedFrame($this->spoolDirectory, $id, $digest, $this->discardFailed);
+                }
+            } else {
+                CM_FIDO_FBB_Recovery_DB::requireCleanStart($peer);
+            }
+            $this->fallbackOwners[$peer] = $this->discardFailed === null ? $this->recoverySession : bin2hex(random_bytes(16));
         } catch (Throwable $error) {
             CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
             throw $error;
         }
+    }
+
+    private function sessionOwner(string $peer): string
+    {
+        return $this->fallbackOwners[$peer] ?? $this->recoverySession;
     }
 
     public function disconnectFallback(string $peer): void
@@ -193,7 +209,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     {
         $peer = $this->frameClaims[$id] ?? null;
         if (!$peer) return !$this->supervised;
-        return CM_FIDO_FBB_Recovery_DB::markDurable($peer, $this->recoverySession, $id, $spool);
+        return CM_FIDO_FBB_Recovery_DB::markDurable($peer, $this->sessionOwner($peer), $id, $spool);
     }
 
     /** Reset parser state for a new AX.25 link without consuming old spool rows. */
@@ -601,7 +617,8 @@ final class CM_FIDO_AX25_FBB_Receiver
         if ($reservation !== 'reserved') {
             if ($reservation !== 'bid_in_progress' || !$reverse || !$this->supervised
                 || in_array($bidKey, array_column($state['proposals'], 'bid_key'), true)
-                || !CM_FIDO_FBB_Retire_Receiver::canResumeB2($peerCall, $proposal)) {
+                || !CM_FIDO_FBB_Retire_Receiver::canResumeB2($peerCall, $proposal)
+                || CM_FIDO_FBB_Recovery_DB::takeOverReceivingBid($peerCall, $this->sessionOwner($peerCall), $bidKey, '', '', true) !== 'reserved') {
                 $state['proposals'][] = $this->bidRefusal($bidKey, 'B2', $peerCall, '', $reservation);
                 return;
             }
@@ -1483,6 +1500,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     {
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::bids_table();
+        $owner = $this->supervised || $this->discardFailed !== null ? $this->sessionOwner($peerCall) : '';
         // Known duplicates and active reservations are normal protocol results.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current ledger state across workers.
         $existing = $wpdb->get_row($wpdb->prepare('SELECT state FROM %i WHERE bid_key = %s', $table, $bidKey), ARRAY_A);
@@ -1490,6 +1508,16 @@ final class CM_FIDO_AX25_FBB_Receiver
             return $this->bidReservationError($peerCall, $bidKey, $type, 'lookup', true);
         }
         if (is_array($existing)) {
+            if ($owner !== '' && $existing['state'] === 'receiving') {
+                $result = CM_FIDO_FBB_Recovery_DB::takeOverReceivingBid($peerCall, $owner, $bidKey,
+                    $type === 'B2' ? '' : $type, self::limit($sourceBbs, 32));
+                if ($result === 'reserved') {
+                    ($this->log)(['event'=>'packet_fbb_orphaned_bid_reclaimed', 'peer'=>$peerCall, 'bid'=>$bidKey]);
+                } elseif ($result === 'bid_reservation_failed') {
+                    return $this->bidReservationError($peerCall, $bidKey, $type, 'takeover', true);
+                }
+                return $result;
+            }
             return self::existingBidResult($existing);
         }
 
@@ -1497,21 +1525,21 @@ final class CM_FIDO_AX25_FBB_Receiver
         // The primary key remains the atomic arbiter if another worker reserves
         // this BID after the lookup. Suppress only this INSERT's raw SQL error;
         // report unexpected failures below, and always restore wpdb's setting.
+        $messageType = $type === 'B2' ? '' : $type;
+        $source = self::limit($sourceBbs, 32);
         $previousSuppression = $wpdb->suppress_errors(true);
         try {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
-            $inserted = $wpdb->insert($table, [
-                'bid_key' => $bidKey,
-                // A B2 offer does not identify the mail type until its payload is decoded.
-                'message_type' => $type === 'B2' ? '' : $type,
-                'storage_type' => 'incoming',
-                'storage_id' => null,
-                'state' => 'receiving',
-                'source_map_peer' => $peerCall,
-                'source_bbs' => self::limit($sourceBbs, 32),
-                'received_at' => $now,
-                'updated_at' => $now,
-            ]);
+            if ($owner !== '') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Claim the BID and its receiver session in one write under the live peer lock.
+                $inserted = $wpdb->query($wpdb->prepare("INSERT INTO %i
+                    (bid_key,message_type,storage_type,state,source_map_peer,source_bbs,receiver_session,received_at,updated_at)
+                    SELECT %s,%s,'incoming','receiving',%s,%s,%s,%s,%s WHERE IS_USED_LOCK(%s)=CONNECTION_ID()",
+                    $table, $bidKey, $messageType, $peerCall, $source, $owner, $now, $now, CM_FIDO_FBB_Recovery_DB::ownerLockName($peerCall)));
+            } else {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Shared reservation for receivers outside the AX/IP ownership journal.
+                $inserted = $wpdb->insert($table, ['bid_key'=>$bidKey, 'message_type'=>$messageType, 'storage_type'=>'incoming',
+                    'state'=>'receiving', 'source_map_peer'=>$peerCall, 'source_bbs'=>$source, 'received_at'=>$now, 'updated_at'=>$now]);
+            }
             $insertError = (string) $wpdb->last_error;
         } finally {
             $wpdb->suppress_errors($previousSuppression);
@@ -1621,12 +1649,12 @@ final class CM_FIDO_AX25_FBB_Receiver
         foreach ($this->frameClaims as $id => $owner) if ($owner === $peerCall) $outstanding[] = $id;
         try {
             if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall)
-                || !CM_FIDO_FBB_Recovery_DB::beginIntent($peerCall, $this->recoverySession, $sequence, $outstanding)) {
+                || !CM_FIDO_FBB_Recovery_DB::beginIntent($peerCall, $this->sessionOwner($peerCall), $sequence, $outstanding)) {
                 throw new RuntimeException('FBB send blocked by recovery.');
             }
             $accepted = ($this->sendText)($peerCall, $text);
             if (!is_bool($accepted) || !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peerCall)
-                || !CM_FIDO_FBB_Recovery_DB::finishIntent($peerCall, $this->recoverySession, $sequence, $accepted)) {
+                || !CM_FIDO_FBB_Recovery_DB::finishIntent($peerCall, $this->sessionOwner($peerCall), $sequence, $accepted)) {
                 throw new RuntimeException('FBB send outcome uncertain.');
             }
         } catch (Throwable $error) {
@@ -1724,7 +1752,7 @@ final class CM_FIDO_AX25_FBB_Receiver
     {
         $peer = $this->frameClaims[$frameId] ?? null;
         if (!is_string($peer) || !$this->useDatabaseCheckpoint) return false;
-        if (!CM_FIDO_FBB_Recovery_DB::completeClaim($peer, $this->recoverySession, $frameId, true)) return false;
+        if (!CM_FIDO_FBB_Recovery_DB::completeClaim($peer, $this->sessionOwner($peer), $frameId, true)) return false;
         unset($this->frameClaims[$frameId]);
         $state = $this->sessions[$peer] ?? [];
         if (!$this->supervised && self::isEmptySession($state) && !in_array($peer, $this->frameClaims, true)) {

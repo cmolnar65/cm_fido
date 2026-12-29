@@ -120,8 +120,8 @@ write leaves the action blocked or uncertain.
 
 ### 3k. Recovery reconciliation and sysop review — implemented
 
-When a supervised Port 1 receiver starts a new exchange after an interrupted
-receive, it marks the abandoned session failed under the peer lock. It
+On worker startup and before a fresh Port 1 exchange, the worker marks an
+abandoned receive failed under the peer lock. It
 discards the old input and protocol replies, releases the session's empty BID
 reservations and keeps completed messages eligible for duplicate detection.
 The peer can reoffer the missing messages during normal FBB forwarding. This
@@ -130,10 +130,16 @@ offset or a change to partner settings.
 
 The journal records `packet_fbb_abandoned_receive_failed` and
 `packet_fbb_receive_retry_allowed` for the released BIDs. Verified existing
-storage is recorded as `packet_fbb_receive_storage_recovered`. Explicit sysop
-holds and records that cannot be associated with the abandoned receiver
-remain available for review. Separate outbound delivery records retain their
-configured retry behavior.
+storage is recorded as `packet_fbb_receive_storage_recovered`. Port 1 tags
+each new inbound reservation with its receiver session at the time it is
+created. That lets startup release an empty reservation or a later same-peer
+offer take it over even if a crash preceded the checkpoint write. Legacy
+reservations without a session tag need matching checkpoint or storage
+evidence for automatic reconciliation.
+
+Explicit sysop holds and unmatchable records are retained under **FBB
+recovery** with state `held`. They have no effect on the new connection's
+receiver or replies. The journal records `packet_fbb_recovery_held_for_review`.
 
 **Anything Goes BBS → Maintenance & Recovery → FBB recovery** is available to WordPress administrators. It displays
 retained frame claims, checkpoints, send intents, and receiving BIDs without
@@ -198,11 +204,19 @@ rollback** shows progress, skips and completion. The queued spool job uses a
 fresh digest-checked manifest on each scheduled run. Editing or turning off the
 schedule revokes its authorization for subsequent apply steps.
 
-#### Release interrupted outbound attempts at startup
+#### Retry interrupted outbound attempts
+
+Before selecting mail for a Port 1 forwarding poll, the worker requeues
+eligible interrupted deliveries for the selected partner and MAP. It checks
+that the previous sender released its lock and that the current outbox
+message, route and attempt token match. The normal queue offers the original
+BID, and a stored remote receipt completes the delivery locally. Malformed,
+changed, live and manually resolved attempts stay outside automatic retry.
+This scheduled retry applies without a worker restart.
 
 In **Packet Mail → Port 1**, enable **Retry interrupted outbound BIDs on
 restart** to return eligible interrupted AX/IP attempts to the forwarding queue
-on startup. The worker first reconciles any recorded remote receipt. It releases
+earlier, on startup. The worker first reconciles any recorded remote receipt. It releases
 unconfirmed offers, payloads, queued attempts and link acknowledgments for
 configured MAPs after checking the old reservation and matching message under
 lock. Normal forwarding offers the same BID again. A partner that already

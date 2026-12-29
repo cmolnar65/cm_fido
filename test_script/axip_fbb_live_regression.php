@@ -45,8 +45,8 @@ $finish = static function (string $id) use ($spool, &$usage, &$failId): bool {
     return $id !== $failId && cm_fido_axip_finish_spool($spool, $usage, $id, false);
 };
 $links = new CM_FIDO_AX25_Link_Engine($node, 1, '');
-$peers = array_map('fbb_test_peer', [15, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
-[$direct, $reverse, $net, $inbound, $failed, $uncertain, $blocked, $application, $mbl, $crash, $jnos] = $peers;
+$peers = array_map('fbb_test_peer', [15, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+[$direct, $reverse, $net, $inbound, $failed, $uncertain, $blocked, $application, $mbl, $crash, $jnos, $inline] = $peers;
 $sendFrame = static fn(): bool => true;
 $events = [];
 $log = static function (array $e) use (&$events): void { $events[] = $e; };
@@ -247,23 +247,11 @@ try {
     $forwarder->tickNetrom($links, $node);
     $rejectJnosReply = false;
     $actor = (int) (get_users(['role'=>'administrator', 'number'=>1, 'fields'=>'ID'])[0] ?? 0);
-    $heldIntent = live_record($jnos, 'intent');
+    $heldSession = live_record($jnos, 'claim', $held)['owner_session'];
+    $heldIntent = array_values(array_filter(CM_FIDO_FBB_Recovery_DB::listPeer($jnos), static fn(array $record): bool =>
+        $record['owner_session'] === $heldSession && $record['record_type'] === 'intent' && $record['state'] === 'uncertain'))[0];
     live_check(CM_FIDO_FBB_Recovery_DB::resolve($heldIntent['record_id'], (int) $heldIntent['version'],
         'do_not_retry', 'Explicit operator hold for manual recovery fixture.', $actor), 'record an explicit operator hold');
-    $beforeBlockedPoll = count($sent[$jnos]);
-    $openReverseNetrom(expectReady: false);
-    $retry = $jnosInput("\x01\x01\x05FF\r");
-    $child = $children->getValue($pool->getValue($service))[$jnos]['child'];
-    $deadline = microtime(true) + 10;
-    while ($child->status()['running'] && microtime(true) < $deadline) usleep(5000);
-    live_check(!$child->status()['running'], 'held JNOS receiver exits before its next supervision tick');
-    live_wait($service, static fn() => !$service->hasActiveConversation($jnos), 'JNOS recovery refusal');
-    $failures = $failuresForJnos();
-    live_check(count($failures) === 2 && $failures[1]['reason'] === 'reverse_receiver_failed'
-        && $failures[1]['diagnostic'] === 'reconciliation_required' && $forwarder->reverseMode($jnos) === null
-        && is_file("$spool/$held.json") && is_file("$spool/$retry.json") && !live_record($jnos, 'claim', $retry)
-        && count($sent[$jnos]) === $beforeBlockedPoll + 1,
-        'JNOS recovery refusal sends no FF and preserves the old hold and unsolicited frame');
 
     // Retire that exact failed receiver while keeping unrelated outbound transfers and inbound BID reservations held.
     $outgoing = CM_FIDO_Packet_Bulletins::outgoing_table();
@@ -347,8 +335,20 @@ try {
     $archive = json_decode($wpdb->get_var($wpdb->prepare("SELECT payload FROM %i WHERE record_id=%s", $journal, $result['archive_id'])), true);
     $archivedCheckpoint = array_values(array_filter($archive['records'], static fn($row) => $row['record_type'] === 'checkpoint'))[0];
     live_check($archivedCheckpoint['payload'] === $checkpoint && base64_decode($archive['frames'][$held], true) === $originalFrame
-        && file_get_contents("$spool/$held.json") === $originalFrame && is_file("$spool/$retry.json"),
+        && file_get_contents("$spool/$held.json") === $originalFrame,
         'original recovery data and spool bytes are kept intact');
+    // Old rows that cannot be assigned to one receiver remain reviewable.
+    $ambiguous = $stage($jnos, "FA B TEST WW TEST EXCEPTION 10\r");
+    $oldSession = bin2hex(random_bytes(16));
+    $otherSession = bin2hex(random_bytes(16));
+    $checkpointId = hash('sha256', 'checkpoint:' . $jnos);
+    live_check(CM_FIDO_FBB_Recovery_DB::acquireOwner($jnos)
+        && CM_FIDO_FBB_Recovery_DB::claim($jnos, $oldSession, $ambiguous, true)
+        && CM_FIDO_FBB_Recovery_DB::beginIntent($jnos, $otherSession, 1, [$ambiguous])
+        && CM_FIDO_FBB_Recovery_DB::saveCheckpoint($jnos, ['peer'=>$jnos, 'phase'=>'fbb', 'pending_queue_ids'=>[$ambiguous]], true),
+        'seed ambiguous old JNOS receive records');
+    $oldCheckpoint = $wpdb->get_var($wpdb->prepare('SELECT payload FROM %i WHERE record_id=%s', $journal, $checkpointId));
+    CM_FIDO_FBB_Recovery_DB::releaseOwner($jnos);
     $forwarder->tickNetrom($links, $node);
     $openReverseNetrom();
     $freshPoll = $jnosInput("\x01\x02\x05FF\r");
@@ -357,6 +357,10 @@ try {
         && (live_record($jnos, 'claim', $freshPoll)['resolution'] ?? '') === 'checkpoint_committed'
         && json_decode($wpdb->get_var($wpdb->prepare("SELECT payload FROM %i WHERE record_id=%s", $journal, $result['archive_id'])), true) === $archive,
         'fresh JNOS reverse poll completes and leaves the saved checkpoint unchanged');
+    live_check(live_record($jnos, 'claim', $ambiguous)['state'] === 'held' && is_file("$spool/$ambiguous.json")
+        && $wpdb->get_var($wpdb->prepare("SELECT state FROM %i WHERE owner_session=%s AND record_type='intent'", $journal, $otherSession)) === 'held'
+        && $wpdb->get_var($wpdb->prepare("SELECT payload FROM %i WHERE peer=%s AND state='held' AND record_type='checkpoint'", $journal, $jnos)) === $oldCheckpoint,
+        'new JNOS turn completes while the mismatched claim, reply and original checkpoint stay held');
     $forwarder->tickNetrom($links, $node);
     $forwarder->receiveNetrom($jnos, $jnosHeader . "\0\x03\x06");
     $forwarder->tickNetrom($links, $node);
@@ -401,10 +405,14 @@ try {
     live_check($forwarder->matchesNetrom($jnos, $connectAck) && $forwarder->receiveNetrom($jnos, $connectAck) === '',
         'the scheduled NET/ROM circuit accepts the simulated JNOS connection');
     live_check(count($sent[$jnos]) === $previous, 'reverse-only sign-on omits the configured mail command');
+    // A previous receiver reserved this BID and stopped before saving a proposal checkpoint.
+    $jnosBulletinBid = strtoupper(bin2hex(random_bytes(5)));
+    live_check($wpdb->insert(CM_FIDO_Packet_Bulletins::bids_table(), ['bid_key'=>$jnosBulletinBid, 'message_type'=>'B',
+        'storage_type'=>'incoming', 'state'=>'receiving', 'source_map_peer'=>$jnos, 'source_bbs'=>'K0BBS',
+        'receiver_session'=>$oldSession, 'received_at'=>$utc, 'updated_at'=>$utc]) === 1, 'seed an orphaned FA reservation');
     $negotiateReverseNetrom('[JNOS-2.0r-rc2-B1FHIM$]');
 
-    // JNOS sends a B1 bulletin, then offers the same BID again.
-    $jnosBulletinBid = strtoupper(bin2hex(random_bytes(5)));
+    // JNOS reoffers the orphaned B1 bulletin, then offers the same BID again.
     $jnosBody = "Isolated JNOS B1 fixture.\r\n";
     // Quarantine a deliberately invalid area in the disposable site.
     $proposal = "FA B K0BBS WW ?TEST $jnosBulletinBid " . strlen($jnosBody) . "\r";
@@ -414,7 +422,7 @@ try {
     $pendingJnos = static fn(): string => $circuits->getValue($forwarder)[$jnos]['pending'] ?? '';
     live_wait($service, static fn() => $pendingJnos() !== '', 'accept live JNOS proposal');
     live_check($pendingJnos() === "FS +\r" && !$checkpointed($offerFrame),
-        'accepted JNOS block retains the offer and waits for the payload before sending FF');
+        'JNOS accepts the orphaned FA BID and waits for its payload before sending FF');
     $forwarder->tickNetrom($links, $node);
     $compressed = (new CM_FIDO_FBB_Encoder())->encode($jnosBody, true, true);
     $binaryHeader = "JNOS fixture\0" . "000000\0";
@@ -495,7 +503,7 @@ try {
     $forwarder->tickNetrom($links, $node);
 
     foreach ($outbound as $bid => $row) {
-        live_check($row === live_record($jnos, 'outbound', $bid) && $row['state'] === 'queued',
+        live_check($row === live_record($jnos, 'outbound', (string) $bid) && $row['state'] === 'queued',
             'recovery and reverse polls leave the separate outbound BID held');
     }
     live_check(CM_FIDO_FBB_Recovery_DB::listReceivingBids(0, 0, $jnos) === $receivedBids,
@@ -555,6 +563,21 @@ try {
     live_check($text->closing && str_ends_with($text->output, "*** DONE\r") && !is_file("$spool/$textId.json"),
         'MBL reverse pickup returns to the parent and closes when there is no queued mail');
     $text->end();
+
+    $inlineCheckpoint = hash('sha256', 'checkpoint:' . $inline);
+    live_check(CM_FIDO_FBB_Recovery_DB::saveCheckpoint($inline, ['peer'=>$inline, 'phase'=>'receiving',
+        'pending_queue_ids'=>['old unmatched frame']]), 'compatibility mailbox has unmatched recovery data');
+    $inlineMail = new CM_FIDO_AXIP_Inbound_FBB($inline, $node, ['allow_binary'=>true,'use_b1'=>true],
+        $spool, static fn($frame) => $frame['queue_id'], $finish, $log, $inline, durableFallback:true);
+    $inlineQuit = "[BPQ-6-B1F$]\rFQ\r";
+    $inlineId = $stage($inline, $inlineQuit);
+    $inlineMail->receive($inlineQuit, ['queue_id'=>$inlineId]);
+    $inlineMail->end();
+    $inlineHeld = $wpdb->get_var($wpdb->prepare("SELECT record_id FROM %i WHERE peer=%s AND record_type='checkpoint' AND state='held'",
+        $journal, $inline));
+    live_check($inlineMail->closing && live_record($inline, 'claim', $inlineId)['resolution'] === 'checkpoint_committed'
+        && !is_file("$spool/$inlineId.json") && !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($inline)
+        && is_string($inlineHeld) && $inlineHeld !== $inlineCheckpoint, 'compatibility mailbox also completes while the old checkpoint stays held');
 
     // Drop a live child during a fragmented exchange and open a fresh link.
     $partial = $stage($crash, "BBS\r[BPQ");

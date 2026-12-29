@@ -89,16 +89,8 @@ final class CM_FIDO_FBB_Live_Child
 
         // Fail the abandoned receive before opening a fresh exchange with the peer.
         try {
-            $failed = CM_FIDO_FBB_Retire_Receiver::failAbandonedReceive($peer, $spool);
-            if ($failed !== null) {
-                $log(['event'=>'packet_fbb_abandoned_receive_failed']);
-                foreach ($failed['released_bids'] as $bid) $log(['event'=>'packet_fbb_receive_retry_allowed', 'bid'=>$bid]);
-                foreach ($failed['stored_bids'] as $bid) $log(['event'=>'packet_fbb_receive_storage_recovered', 'bid'=>$bid]);
-                if ($failed['discard_frames']) {
-                    $this->emit('discard_failed_frames', json_encode($failed['discard_frames'], JSON_THROW_ON_ERROR));
-                }
-            }
-            CM_FIDO_FBB_Recovery_DB::requireCleanStart($peer);
+            $discard = CM_FIDO_FBB_Retire_Receiver::startFreshReceive($peer, $spool, $log);
+            if ($discard) $this->emit('discard_failed_frames', json_encode($discard, JSON_THROW_ON_ERROR));
         } catch (Throwable $error) {
             $log(['event'=>'packet_fbb_reconciliation_required']);
             throw $error;

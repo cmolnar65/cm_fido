@@ -155,7 +155,7 @@ final class CM_FIDO_FBB_Recovery_DB
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery -- Read current recovery barriers under the peer lock.
         $pending = $wpdb->get_var($wpdb->prepare(
             "SELECT record_id FROM %i WHERE peer=%s AND ((record_type='claim' AND state='claimed')
-             OR (record_type='intent' AND (state='uncertain' OR resolution='do_not_retry'))) LIMIT 1",
+             OR (record_type='intent' AND (state='uncertain' OR (state='resolved' AND resolution='do_not_retry')))) LIMIT 1",
             $table, $peer
         ));
         return $wpdb->last_error === '' && $pending === null && self::ownerIsHeld($peer);
@@ -171,6 +171,41 @@ final class CM_FIDO_FBB_Recovery_DB
         if (!self::canStartReceiver($peer) || !empty($previous['pending_queue_ids'])
             || !empty($previous['receiving']) || !empty($previous['proposals']) || !empty($previous['line_buffer'])) {
             throw new RuntimeException('FBB recovery required.');
+        }
+    }
+
+    /** Retain an unmatchable receive as evidence, outside the new session's checkpoint and send journal. */
+    public static function holdReceiverRecords(string $peer): void
+    {
+        global $wpdb;
+        if (!self::ownerIsHeld($peer)) throw new RuntimeException('FBB peer ownership was lost.');
+        $table = self::table();
+        $lock = self::ownerLockName($peer);
+        $checkpoint = hash('sha256', 'checkpoint:' . $peer);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Separate the old checkpoint and outstanding receive records atomically.
+        if ($wpdb->query('START TRANSACTION') === false) throw new RuntimeException('Cannot isolate FBB recovery records.');
+        $committed = false;
+        try {
+            // Move the exact checkpoint, including an unreadable payload, so the next link can write to the canonical key.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Retain the old record outside the live checkpoint slot.
+            $moved = $wpdb->query($wpdb->prepare("UPDATE %i SET record_id=%s,state='held',version=version+1
+                WHERE record_id=%s AND record_type='checkpoint' AND state<>'resolved' AND IS_USED_LOCK(%s)=CONNECTION_ID()",
+                $table, hash('sha256', 'held-checkpoint:' . $peer . ':' . bin2hex(random_bytes(16))), $checkpoint, $lock));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Keep frame ownership, reply data and operator decisions for offline review.
+            $held = $wpdb->query($wpdb->prepare("UPDATE %i SET state='held',version=version+1 WHERE peer=%s
+                AND ((record_type='checkpoint' AND state NOT IN ('resolved','held'))
+                 OR (record_type='claim' AND state='claimed')
+                 OR (record_type='intent' AND (state='uncertain' OR (state='resolved' AND resolution='do_not_retry'))))
+                AND IS_USED_LOCK(%s)=CONNECTION_ID()", $table, $peer, $lock));
+            if ($moved === false || $held === false) throw new RuntimeException('Cannot isolate FBB recovery records.');
+            self::requireCleanStart($peer);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Publish the non-blocking hold before a fresh checkpoint can be written.
+            if (!self::ownerIsHeld($peer) || !($committed = $wpdb->query('COMMIT') !== false)) {
+                throw new RuntimeException('Cannot commit FBB recovery isolation.');
+            }
+        } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Leave original records in place if isolation could not commit.
+            if (!$committed) $wpdb->query('ROLLBACK');
         }
     }
 
@@ -245,7 +280,7 @@ final class CM_FIDO_FBB_Recovery_DB
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
         $ids = $wpdb->get_col($wpdb->prepare(
-            "SELECT frame_id FROM %i WHERE (record_type='claim' AND (state='claimed' OR resolution IN ('retired_no_replay','receive_failed')))
+            "SELECT frame_id FROM %i WHERE (record_type='claim' AND (state IN ('claimed','held') OR resolution IN ('retired_no_replay','receive_failed')))
              OR (%d=1 AND record_type='spool')", self::table(),(int)$includeSpool));
         if ($wpdb->last_error !== '') throw new RuntimeException('Cannot list pending frames.');
         return array_fill_keys($ids, true);
@@ -285,7 +320,7 @@ final class CM_FIDO_FBB_Recovery_DB
                 $checkpoint = self::loadCheckpoint($peer, true);
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
                 $blocked = $wpdb->get_var($wpdb->prepare(
-                    "SELECT record_id FROM %i WHERE peer=%s AND record_type='intent' AND (state='uncertain' OR resolution='do_not_retry') LIMIT 1", $table, $peer));
+                    "SELECT record_id FROM %i WHERE peer=%s AND record_type='intent' AND (state='uncertain' OR (state='resolved' AND resolution='do_not_retry')) LIMIT 1", $table, $peer));
                 if ($wpdb->last_error !== '' || $blocked !== null || ($checkpoint['peer'] ?? null) !== $peer
                     || !is_array($checkpoint['pending_queue_ids'] ?? null) || !is_string($checkpoint['phase'] ?? null)
                     || in_array($id, $checkpoint['pending_queue_ids'], true)
@@ -425,7 +460,7 @@ final class CM_FIDO_FBB_Recovery_DB
         // Any unresolved earlier send blocks a later send for this peer.
         $table = self::table();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Fail closed on unresolved send outcomes.
-        $pending = $wpdb->get_var($wpdb->prepare("SELECT record_id FROM %i WHERE peer=%s AND record_type='intent' AND (state='uncertain' OR resolution='do_not_retry') LIMIT 1", $table, $peer));
+        $pending = $wpdb->get_var($wpdb->prepare("SELECT record_id FROM %i WHERE peer=%s AND record_type='intent' AND (state='uncertain' OR (state='resolved' AND resolution='do_not_retry')) LIMIT 1", $table, $peer));
         if ($wpdb->last_error !== '' || $pending !== null) return false;
         return self::insert($id, 'intent', $peer, $session, $sequence, '', 'uncertain', $payload);
         } finally {
@@ -539,8 +574,8 @@ final class CM_FIDO_FBB_Recovery_DB
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Sysop recovery view.
         $rows = $wpdb->get_results($wpdb->prepare('SELECT record_id,record_type,peer,owner_session,sequence_no,frame_id,state,payload,version,resolution,resolution_note,resolved_by,created_at,updated_at FROM %i
             WHERE (%s=\'\' OR peer=%s) AND (%s=\'\' OR frame_id=%s OR (record_type=\'bid\' AND payload LIKE %s))
-            AND (%d=0 OR state IN (\'claimed\',\'uncertain\',\'offered\',\'payload\',\'queued\',\'link_ack\',\'remote_ack\',\'corrupt\',\'unclaimed\') OR resolution=\'do_not_retry\')
-            ORDER BY (state IN (\'claimed\',\'uncertain\') OR resolution=\'do_not_retry\') DESC,updated_at DESC,record_id LIMIT %d OFFSET %d', $table,
+            AND (%d=0 OR state IN (\'claimed\',\'held\',\'uncertain\',\'offered\',\'payload\',\'queued\',\'link_ack\',\'remote_ack\',\'corrupt\',\'unclaimed\') OR resolution=\'do_not_retry\')
+            ORDER BY (state IN (\'claimed\',\'held\',\'uncertain\') OR resolution=\'do_not_retry\') DESC,updated_at DESC,record_id LIMIT %d OFFSET %d', $table,
             $peer,$peer,$bid,$bid,'%' . $wpdb->esc_like('"bid":"' . $bid . '"') . '%',(int)$pending,$limit,max(0,$offset)), ARRAY_A);
         if ($wpdb->last_error !== '') throw new RuntimeException('Cannot read FBB recovery records.');
         return self::summarizeRows(is_array($rows) ? $rows : []);
@@ -690,6 +725,64 @@ final class CM_FIDO_FBB_Recovery_DB
         return null;
     }
 
+    /** A fresh owner may take over this peer's interrupted BID even before its old checkpoint was written. */
+    public static function takeOverReceivingBid(string $peer, ?string $session, string $bid, string $type, string $source,
+        bool $reviewedOffer = false): string
+    {
+        if ($session !== null) self::validateSession($session);
+        global $wpdb;
+        if (!self::ownerIsHeld($peer)) return 'bid_reservation_failed';
+        $table = CM_FIDO_Packet_Bulletins::bids_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lock the same globally unique BID through storage verification and takeover.
+        if ($wpdb->query('START TRANSACTION') === false) return 'bid_reservation_failed';
+        $committed = false;
+        try {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check the previous owner under the BID row lock.
+            $previous = $wpdb->get_row($wpdb->prepare(
+                'SELECT state,source_map_peer,receiver_session,storage_type,storage_id FROM %i WHERE bid_key=%s FOR UPDATE', $table, $bid), ARRAY_A);
+            if ($wpdb->last_error !== '') return 'bid_reservation_failed';
+            if (($previous['state'] ?? '') !== 'receiving' || $previous['source_map_peer'] !== $peer
+                || $previous['storage_type'] !== 'incoming' || $previous['storage_id'] !== null
+                || (!$reviewedOffer && !preg_match('/\A[a-f0-9]{32}\z/D', $previous['receiver_session']))
+                || $previous['receiver_session'] === $session) {
+                return 'bid_in_progress';
+            }
+            if (!$reviewedOffer) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Keep explicit manual retirement subject to the matching-offer check.
+                $archive = $wpdb->get_var($wpdb->prepare("SELECT record_id FROM %i WHERE record_id=%s AND record_type='rx_retirement'
+                    AND resolution='retired_no_replay'", self::table(), hash('sha256', 'rx-retirement:' . $peer . ':' . $previous['receiver_session'])));
+                if ($wpdb->last_error !== '') return 'bid_reservation_failed';
+                if ($archive !== null) return 'bid_in_progress';
+            }
+            $stored = self::findStoredBid($bid);
+            if ($stored === false || !self::ownerIsHeld($peer)) return 'bid_reservation_failed';
+            $now = gmdate('Y-m-d H:i:s');
+            $match = ['bid_key'=>$bid] + $previous;
+            $result = 'duplicate_bid';
+            if ($stored !== null) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Preserve existing storage and its duplicate protection.
+                $changed = $wpdb->update($table, ['state'=>'stored', 'storage_type'=>$stored['type'], 'storage_id'=>$stored['id'],
+                    'receiver_session'=>'', 'updated_at'=>$now], $match);
+            } elseif ($session === null) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Release the exact empty AX/IP reservation at startup.
+                $changed = $wpdb->delete($table, $match);
+                $result = 'released';
+            } else {
+                $changes = ['receiver_session'=>$session, 'message_type'=>$type, 'source_bbs'=>$source, 'updated_at'=>$now]
+                    + ($reviewedOffer ? [] : ['received_at'=>$now]);
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Associate this reoffer with the live receiver before the parser can advance.
+                $changed = $wpdb->update($table, $changes, $match);
+                $result = 'reserved';
+            }
+            if ($changed !== 1
+                || !self::ownerIsHeld($peer) || !($committed = $wpdb->query('COMMIT') !== false)) return 'bid_reservation_failed';
+            return $result;
+        } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Leave an unverified or changed BID alone.
+            if (!$committed) $wpdb->query('ROLLBACK');
+        }
+    }
+
     /** Explicit, optimistic operator decision. Must be called while maintenance lock is held. */
     public static function resolve(string $recordId, int $expectedVersion, string $resolution, string $note, int $userId): bool
     {
@@ -699,7 +792,7 @@ final class CM_FIDO_FBB_Recovery_DB
             || trim($note) === '' || strlen($note) > 2000) throw new InvalidArgumentException('Invalid FBB operator resolution.');
         global $wpdb;
         $row = self::get($recordId);
-        if (!is_array($row) || (int) $row['version'] !== $expectedVersion) return false;
+        if (!is_array($row) || (int) $row['version'] !== $expectedVersion || $row['state'] === 'held') return false;
         $note = trim(sanitize_textarea_field($note));
         if ($note === '') return false;
         if ($row['record_type'] === 'outbound') {
@@ -722,7 +815,7 @@ final class CM_FIDO_FBB_Recovery_DB
             if (in_array($row['record_type'], ['claim','checkpoint','spool'], true)) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recovery decisions require committed ownership, pending claim and message state across processes.
                 $blocked = $wpdb->get_var($wpdb->prepare(
-                    "SELECT 1 FROM %i WHERE peer=%s AND record_type='intent' AND (state='uncertain' OR resolution='do_not_retry') LIMIT 1",
+                    "SELECT 1 FROM %i WHERE peer=%s AND record_type='intent' AND (state='uncertain' OR (state='resolved' AND resolution='do_not_retry')) LIMIT 1",
                     self::table(), $row['peer']));
                 if ($wpdb->last_error !== '' || $blocked !== null) return false;
             }

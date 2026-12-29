@@ -54,6 +54,66 @@ final class CM_FIDO_FBB_Retire_Receiver
         return self::archive($peer, $frame, $root, null, 'Abandoned FBB receive failed; allow a fresh peer offer.', 0, true);
     }
 
+    public static function startFreshReceive(string $peer, string $root, callable $log): array
+    {
+        try {
+            $failed = self::failAbandonedReceive($peer, $root);
+            CM_FIDO_FBB_Recovery_DB::requireCleanStart($peer);
+        } catch (Throwable $error) {
+            CM_FIDO_FBB_Recovery_DB::holdReceiverRecords($peer);
+            $log(['event'=>'packet_fbb_recovery_held_for_review', 'peer'=>$peer]);
+            return [];
+        }
+        if ($failed === null) return [];
+        $log(['event'=>'packet_fbb_abandoned_receive_failed', 'peer'=>$peer]);
+        foreach ($failed['released_bids'] as $bid) $log(['event'=>'packet_fbb_receive_retry_allowed', 'peer'=>$peer, 'bid'=>$bid]);
+        foreach ($failed['stored_bids'] as $bid) $log(['event'=>'packet_fbb_receive_storage_recovered', 'peer'=>$peer, 'bid'=>$bid]);
+        return $failed['discard_frames'];
+    }
+
+    /** Recover persisted work for configured MAPs as the updated Port 1 worker starts. */
+    public static function recoverConfiguredReceivers(array $peers, string $spool, callable $finish, callable $log): void
+    {
+        if (!$peers) return;
+        global $wpdb;
+        $bids = CM_FIDO_Packet_Bulletins::bids_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Discover only peers with recovery work and AX/IP-owned reservations.
+        $pending = $wpdb->get_col($wpdb->prepare("SELECT peer FROM %i
+            WHERE (record_type='claim' AND state='claimed') OR (record_type='checkpoint' AND state='current')
+                OR (record_type='intent' AND (state='uncertain' OR (state='resolved' AND resolution='do_not_retry')))
+            UNION SELECT source_map_peer FROM %i WHERE state='receiving' AND receiver_session<>''", CM_FIDO_FBB_Recovery_DB::table(), $bids));
+        if ($wpdb->last_error !== '') {
+            $log(['event'=>'packet_fbb_startup_recovery_deferred']);
+            return;
+        }
+        foreach (array_intersect($peers, $pending) as $peer) {
+            try {
+                if (!CM_FIDO_FBB_Recovery_DB::acquireMaintenance($peer)) continue;
+                try {
+                    foreach (self::startFreshReceive($peer, $spool, $log) as $id => $digest) {
+                        CM_FIDO_FBB_Recovery_DB::discardFailedFrame($spool, $id, $digest, $finish);
+                    }
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Repair orphaned reservations that never reached a checkpoint.
+                    $orphans = $wpdb->get_col($wpdb->prepare("SELECT bid_key FROM %i WHERE source_map_peer=%s
+                        AND state='receiving' AND receiver_session<>''", $bids, $peer));
+                    if ($wpdb->last_error !== '') throw new RuntimeException('Cannot list orphaned AX/IP BIDs.');
+                    foreach ($orphans as $bid) {
+                        $result = CM_FIDO_FBB_Recovery_DB::takeOverReceivingBid($peer, null, $bid, '', '');
+                        if ($result === 'released' || $result === 'duplicate_bid') {
+                            $log(['event'=>$result === 'released' ? 'packet_fbb_receive_retry_allowed' : 'packet_fbb_receive_storage_recovered',
+                                'peer'=>$peer, 'bid'=>$bid]);
+                        }
+                    }
+                } finally {
+                    CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
+                }
+            } catch (Throwable $error) {
+                // A storage error for this peer should not keep the listener down.
+                $log(['event'=>'packet_fbb_startup_recovery_deferred', 'peer'=>$peer]);
+            }
+        }
+    }
+
     private static function archive(string $peer, string $frame, string $root, ?string $confirmation,
         string $note, int $actor, bool $automatic = false): array
     {
@@ -72,7 +132,7 @@ final class CM_FIDO_FBB_Retire_Receiver
             $transaction = true;
             [$session, $rows, $frames, $missing] = self::review($peer, $frame, $root, $automatic);
             if ($automatic) {
-                $bids = self::failReservations($peer, $rows);
+                $bids = self::failReservations($peer, $session, $rows);
                 $metadata = wp_json_encode(['frames'=>array_keys($frames), 'missing_frames'=>$missing] + $bids, JSON_THROW_ON_ERROR);
                 self::retire($peer, $session, $rows, hash('sha256', "rx-retirement:$peer:$session"), $metadata, $note, 0, $frames, $root);
                 self::commit($peer);
@@ -127,7 +187,7 @@ final class CM_FIDO_FBB_Retire_Receiver
     }
 
     /** Release only accepted offers from this checkpoint with no completed storage. */
-    private static function failReservations(string $peer, array $rows): array
+    private static function failReservations(string $peer, string $session, array $rows): array
     {
         global $wpdb;
         $proposals = [];
@@ -152,15 +212,16 @@ final class CM_FIDO_FBB_Retire_Receiver
         foreach (array_keys($candidates) as $bid) {
             $bid = (string) $bid;
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Protect the reservation until its storage and the receiver state are reconciled.
-            $row = $wpdb->get_row($wpdb->prepare('SELECT source_map_peer,state,storage_type,storage_id FROM %i WHERE bid_key=%s FOR UPDATE', $table, $bid), ARRAY_A);
+            $row = $wpdb->get_row($wpdb->prepare('SELECT source_map_peer,state,storage_type,storage_id,receiver_session FROM %i WHERE bid_key=%s FOR UPDATE', $table, $bid), ARRAY_A);
             if ($wpdb->last_error !== '') throw new RuntimeException('Cannot verify the abandoned FBB reservation.');
             if (($row['source_map_peer'] ?? '') !== $peer || $row['state'] !== 'receiving') continue;
+            if ($row['receiver_session'] !== '' && $row['receiver_session'] !== $session) continue;
             if ($row['storage_type'] !== 'incoming' || $row['storage_id'] !== null) throw new RuntimeException('Invalid abandoned FBB reservation.');
             $stored = CM_FIDO_FBB_Recovery_DB::findStoredBid($bid);
             if ($stored === false || !CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer)) {
                 throw new RuntimeException('Cannot verify completed FBB storage.');
             }
-            $match = ['bid_key'=>$bid, 'source_map_peer'=>$peer, 'state'=>'receiving', 'storage_id'=>null];
+            $match = ['bid_key'=>$bid] + $row;
             if ($stored === null) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Drop only the locked, empty reservation so the peer can offer it again.
                 if ($wpdb->delete($table, $match) !== 1) throw new RuntimeException('Cannot release the abandoned FBB reservation.');
@@ -264,8 +325,8 @@ final class CM_FIDO_FBB_Retire_Receiver
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT * FROM %i WHERE peer=%s AND (
                 (record_type='claim' AND state='claimed')
-                OR (record_type='intent' AND (state='uncertain' OR resolution='do_not_retry'))
-                OR (record_type='checkpoint' AND state<>'resolved')
+                OR (record_type='intent' AND (state='uncertain' OR (state='resolved' AND resolution='do_not_retry')))
+                OR (record_type='checkpoint' AND state NOT IN ('resolved','held'))
             ) ORDER BY record_id LIMIT 259 FOR UPDATE",
             CM_FIDO_FBB_Recovery_DB::table(), $peer
         ), ARRAY_A);
