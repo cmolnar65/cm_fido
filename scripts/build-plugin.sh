@@ -119,7 +119,7 @@ copy_runtime_tree "${SOURCE_ROOT}/assets" "${PACKAGE_DIR}/assets" 'php|css|js|pn
 cp -- "${SOURCE_ROOT}/assets/leaflet/LICENSE.txt" "${PACKAGE_DIR}/assets/leaflet/LICENSE.txt"
 copy_runtime_tree "${SOURCE_ROOT}/languages" "${PACKAGE_DIR}/languages" 'mo|po|json'
 copy_runtime_tree "${SOURCE_ROOT}/worker" "${PACKAGE_DIR}/worker" 'php|service|timer|path'
-copy_runtime_tree "${SOURCE_ROOT}/doors" "${PACKAGE_DIR}/doors" 'php'
+copy_runtime_tree "${SOURCE_ROOT}/doors" "${PACKAGE_DIR}/doors" 'php|css'
 
 for file in README.md readme.txt LICENSE license.txt COPYING; do
     if [[ -f "${SOURCE_ROOT}/${file}" ]]; then

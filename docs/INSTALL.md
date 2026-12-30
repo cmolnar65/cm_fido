@@ -591,6 +591,10 @@ sudo install -d -o www-data -g www-data -m 0750 /var/lib/cm-fido-doors
 
 With the browser terminal enabled, select **Enabled**, **Browser Door Access** and **Confirm this native door is suitable for browser keyboard/ANSI operation** only for a trusted standard-I/O or Usurper native program. Confirm its safe exit and lack of shell escape before enabling. The browser general door mode supports an 80×25 cursor-addressed ANSI subset and ordinary keyboard/navigation input. It does not provide a PTY, DOS emulator, arbitrary shell, full terminal emulation or binary file transfer. Test display, input, owner isolation, timeout, revocation and disconnect cleanup on a controlled account. Changed launcher configuration clears a prior confirmation; re-confirm after review. Existing Tic-Tac-Toe cards retain their separate browser behavior.
 
+### Signal Fleet door
+
+The plugin ZIP installs the game, command handlers, web interface and stylesheet together in `wp-content/plugins/anything-goes-bbs/doors/signal-fleet/`. WordPress loads this built-in door directly. No separate launcher or copy under `/opt/cm-fido/doors` is needed. Matches remain in the WordPress database. After an update, check that the BBS home tile opens a styled lobby and that `GAME` shows the same matches for the same caller. See the [Signal Fleet caller guide](Terminal-User-Guide.md#signal-fleet) for play and JS8 opt-in.
+
 ### Tic-Tac-Toe door
 
 For browser play, enable **Browser Door Access** on the existing Tic-Tac-Toe card in **Door Settings** and save it. The browser uses the same launcher and match state as Telnet and SSH. Both **Enabled** and **Browser Door Access** must be checked. The browser terminal must already be enabled and working.

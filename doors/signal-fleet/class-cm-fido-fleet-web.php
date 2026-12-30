@@ -106,7 +106,7 @@ final class CM_FIDO_Fleet_Web
         }
         status_header(200);
         nocache_headers();
-        wp_enqueue_style('cm-fido-fleet', CM_FIDO_URL . 'assets/cm-fido-fleet.css', [], CM_FIDO_VERSION);
+        wp_enqueue_style('cm-fido-fleet', plugins_url('cm-fido-fleet.css', __FILE__), [], CM_FIDO_VERSION);
         $noticeKey = 'cm_fido_fleet_notice_' . $userId;
         $notice = get_transient($noticeKey);
         if (is_string($notice)) {

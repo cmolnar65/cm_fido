@@ -99,8 +99,23 @@ if ($stage === 'fresh' || $stage === 'upgrade_before') {
     } finally {
         CM_FIDO_FBB_Recovery_DB::releaseOwner($recovery_peer);
     }
+} elseif ($stage === 'fleet_lobby') {
+    wp_set_current_user((int) get_user_by('login', 'fixture_admin')->ID);
+    set_query_var('cm_fido_route', 'fleet');
+    CM_FIDO_Fleet_Web::render();
 } elseif ($stage === 'reload') {
     $check(is_plugin_active($plugin), 'Plugin not active after reload');
+    $root = WP_PLUGIN_DIR . '/anything-goes-bbs/';
+    $door = $root . 'doors/signal-fleet/';
+    foreach ([CM_FIDO_Fleet::class, CM_FIDO_Fleet_Commands::class, CM_FIDO_Fleet_Web::class] as $class) {
+        $file = (new ReflectionClass($class))->getFileName();
+        $check(dirname($file) === rtrim($door, '/'), "Wrong installed path for $class");
+        $check(!file_exists($root . 'includes/' . basename($file)), "Duplicate installed class $class");
+    }
+    $check(is_readable($door . 'cm-fido-fleet.css') && !file_exists($root . 'assets/cm-fido-fleet.css'),
+        'Signal Fleet stylesheet missing or duplicated');
+    $check(has_action('template_redirect', [CM_FIDO_Fleet_Web::class, 'render']) !== false,
+        'Signal Fleet web route not registered');
     $check($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) === $table, 'Schema missing after reload');
 } else {
     exit(2);

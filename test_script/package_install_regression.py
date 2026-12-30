@@ -81,5 +81,9 @@ with tempfile.TemporaryDirectory(prefix='cm-fido-package-install-') as tmp:
                 install_zip(candidate, wp)
                 print(fixture('upgrade_after', wp, prefix, revision))
             print(fixture('reload', wp, prefix, revision))
+            lobby = fixture('fleet_lobby', wp, prefix, revision)
+            assert '<h1>Signal Fleet</h1>' in lobby
+            assert '/anything-goes-bbs/doors/signal-fleet/cm-fido-fleet.css' in lobby
+            print('PASS: installed Signal Fleet lobby and stylesheet')
         finally:
             print(fixture('cleanup', wp, prefix, revision))
