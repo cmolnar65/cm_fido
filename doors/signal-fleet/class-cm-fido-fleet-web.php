@@ -106,7 +106,7 @@ final class CM_FIDO_Fleet_Web
         }
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-fleet"><nav><a href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">BBS home</a>';
-        echo ' / <a href="' . esc_url(CM_FIDO_Web_Games::url()) . '">Games</a>';
+        echo ' / <a href="' . esc_url(CM_FIDO_Web_Games::url()) . '">Exit to Games</a>';
         if ($id) {
             echo ' / <a href="' . esc_url(self::url()) . '">Signal Fleet</a>';
         }

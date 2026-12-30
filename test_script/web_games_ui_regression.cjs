@@ -31,5 +31,34 @@ const path = require('node:path');
             console.log('PASS: Games layout and direct launch at width',width);
             await page.close();
         }
+        for (const launch of ['door-on','door-general-on','terminal','exit']) {
+            const page = await browser.newPage();
+            await page.route('**/*', route => route.fulfill({body:'Games',contentType:'text/html'}));
+            await page.goto('https://fixture.invalid/terminal/');
+            await page.setContent(`<a data-games-return href="/?games=1">Games</a>
+                <section data-web-terminal data-game-door="${launch==='terminal'?'':'door-1234567890abcdef'}">
+                <button data-terminal-connect></button><button data-terminal-disconnect>Exit</button>
+                <pre data-terminal-log></pre><p data-terminal-status></p>
+                <form data-terminal-form><input><button></button></form></section>`);
+            await page.evaluate(()=>{
+                window.fetch=async()=>({ok:true,json:async()=>({success:true,data:{ticket:'fixture'}})});
+                window.WebSocket=class extends EventTarget {
+                    constructor(){super();window.mockSession=this;}
+                    close(){}
+                };
+            });
+            await page.addScriptTag({path:path.join(__dirname,'../assets/cm-fido-web-terminal.js')});
+            await page.waitForFunction(()=>window.mockSession);
+            if (launch==='exit') await page.locator('[data-terminal-disconnect]').click();
+            else await page.evaluate(mode=>{
+                for (const data of [mode==='terminal'?'door-on':mode,'door-off']) {
+                    window.mockSession.dispatchEvent(new MessageEvent('message',{data}));
+                }
+            },launch);
+            if (launch==='terminal') assert.equal(page.url(),'https://fixture.invalid/terminal/');
+            else await page.waitForURL('https://fixture.invalid/?games=1',{timeout:4000});
+            console.log('PASS: game exit destination',launch);
+            await page.close();
+        }
     } finally { await browser.close(); }
 })().catch(error=>{console.error(error); process.exitCode=1;});

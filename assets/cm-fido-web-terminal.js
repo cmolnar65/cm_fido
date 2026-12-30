@@ -243,6 +243,12 @@
         update('Disconnected', false);
     }
 
+    const gamesLink = terminal.dataset.gameDoor ? document.querySelector('[data-games-return]') : null;
+    function exitGame() {
+        disconnect();
+        if (gamesLink) window.location.replace(gamesLink.href);
+    }
+
     async function connect() {
         if (request || socket) return;
         const pending = new AbortController();
@@ -287,6 +293,8 @@
                     setInputMode('door');
                 } else if (event.data === 'reader-list' || event.data === 'reader-detail') {
                     setInputMode(event.data === 'reader-list' ? 'list' : 'detail');
+                } else if (event.data === 'door-off' && gamesLink) {
+                    exitGame();
                 } else if (event.data === 'door-off' || event.data === 'reader-off') {
                     setInputMode('');
                 } else if (event.data instanceof ArrayBuffer) {
@@ -391,7 +399,7 @@
         }
     });
     connectButton.addEventListener('click', connect);
-    disconnectButton.addEventListener('click', disconnect);
+    disconnectButton.addEventListener('click', exitGame);
     const resizeObserver = new ResizeObserver(sendSize);
     resizeObserver.observe(transcript);
     window.addEventListener('pagehide', disconnect);

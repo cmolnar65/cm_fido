@@ -27,6 +27,7 @@ final class CM_FIDO_Web_Terminal_Connection
     private int $nextPing = 0;
     private int $pongDeadline = 0;
     private int $nextAuth = 0;
+    private bool $gameLaunch = false;
     private string $inputMode = '';
     private ?CM_FIDO_Packet_Terminal_Session $session = null;
 
@@ -101,6 +102,12 @@ final class CM_FIDO_Web_Terminal_Connection
             $this->nextPing = $now + 20;
         }
         $this->session->tick();
+        // A dedicated game connection ends with the door, before any Node prompt is sent.
+        if ($this->gameLaunch && !$this->session->browserDoorActive()) {
+            $this->queue(0x1, 'door-off', $now);
+            $this->close(1000, 'Game ended', $now);
+            return;
+        }
         $inputMode = $this->session->browserDoorMode() ?: $this->session->browserReaderMode();
         if ($inputMode !== $this->inputMode) {
             $signal = match ($inputMode) {
@@ -311,7 +318,10 @@ final class CM_FIDO_Web_Terminal_Connection
                 return;
             }
             $this->session = new CM_FIDO_Packet_Terminal_Session($this->station, false, '', false, false, '', $this->user, 'web');
-            if ($door !== '') $this->session->startBrowserDoor($door);
+            if ($door !== '') {
+                $this->session->startBrowserDoor($door);
+                $this->gameLaunch = $this->session->browserDoorActive();
+            }
             $this->queue(0x1, 'ready', $now);
             $this->nextAuth = $now + 30;
             $this->nextPing = $now + 20;

@@ -45,6 +45,21 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         assert.doesNotMatch(php('terminal', String(second.id)), /GUIDE TOUR covers/);
         console.log('PASS: First-login tour steps, persistent dismissal and terminal replay');
 
+        await page.goto(url('mailbox=in'));
+        await page.addStyleTag({path:resolve(__dirname,'../assets/cm-fido-netmail.css')});
+        const list = page.locator('.mailbox-list');
+        assert.deepEqual(await list.locator('th').allTextContents(), ['ID','Mode / route','From','Subject','Date and time','Status']);
+        assert.equal(await list.locator('tbody td').count(),6);
+        assert.equal(await list.evaluate(el=>el.scrollWidth <= el.clientWidth),true);
+        await page.setViewportSize({width:1280,height:800});
+        assert.equal(await list.locator('td').first().evaluate(el=>getComputedStyle(el).display),'table-cell');
+        await page.getByLabel('Sender, recipient or subject').fill('Original workspace');
+        await page.getByRole('button',{name:'Filter'}).click();
+        await page.getByRole('link',{name:'Original workspace message'}).click();
+        await page.getByText('Fixture original body',{exact:true}).waitFor();
+        await page.setViewportSize({width:390,height:800});
+        console.log('PASS: Combined mailbox columns, mobile layout, search and opening a message');
+
         await page.goto(url('mailbox=drafts'));
         await page.getByRole('link', { name: 'Numeric draft' }).click();
         await page.getByLabel('Message', { exact: true }).waitFor();

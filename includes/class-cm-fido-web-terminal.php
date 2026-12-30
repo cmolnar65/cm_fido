@@ -190,7 +190,7 @@ final class CM_FIDO_Web_Terminal
         <main class="cm-fido-web-terminal">
             <h1><?php echo $title === '' ? esc_html__('Packet Terminal', 'anything-goes-bbs') : esc_html($title); ?></h1>
             <?php if ($door !== '') : ?>
-                <a href="<?php echo esc_url(CM_FIDO_Web_Games::url()); ?>"><?php esc_html_e('Games', 'anything-goes-bbs'); ?></a> ·
+                <a data-games-return href="<?php echo esc_url(CM_FIDO_Web_Games::url()); ?>"><?php esc_html_e('Games', 'anything-goes-bbs'); ?></a> ·
             <?php endif; ?>
             <a target="_blank" rel="noopener" href="<?php echo esc_url(CM_FIDO_BBS_URL::url('help/terminal/')); ?>"><?php esc_html_e('Terminal help (new tab)', 'anything-goes-bbs'); ?></a>
             <?php if ($available): ?>
@@ -201,7 +201,7 @@ final class CM_FIDO_Web_Terminal
                     <div class="cm-fido-web-terminal-actions">
                         <p role="status" data-terminal-status></p>
                         <button type="button" data-terminal-connect><?php esc_html_e('Connect', 'anything-goes-bbs'); ?></button>
-                        <button type="button" data-terminal-disconnect disabled><?php esc_html_e('Disconnect', 'anything-goes-bbs'); ?></button>
+                        <button type="button" data-terminal-disconnect disabled><?php echo $door !== '' ? esc_html__('Exit to Games', 'anything-goes-bbs') : esc_html__('Disconnect', 'anything-goes-bbs'); ?></button>
                     </div>
                     <pre role="log" tabindex="0" aria-label="<?php esc_attr_e('Terminal output', 'anything-goes-bbs'); ?>" data-terminal-log></pre>
                     <form data-terminal-form>

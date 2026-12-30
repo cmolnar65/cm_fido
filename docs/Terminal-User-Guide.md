@@ -98,7 +98,7 @@ If your sysop assigns a custom menu tree, the Node prompt shows its starting men
 
 ## Doors and active games
 
-On the BBS home page, choose **Games**. **Play Signal Fleet** opens your saved games and lobby. For a browser-enabled door, choose **Play** beside its title to start it directly in Web Terminal. Use the game’s quit command to return to Doors or select **Games** to leave the terminal and return to the web list. The **How to play** link opens each game’s guide. If a game requires Telnet or SSH, its card shows the command to use there.
+On the BBS home page, choose **Games**. **Play Signal Fleet** opens your saved games and lobby. For a browser-enabled door, choose **Play** beside its title to start it directly in Web Terminal. Use the game’s quit command or select **Exit to Games** to return to the web list. Games opened from a regular terminal session still return to that terminal. The **How to play** link opens each game’s guide. If a game requires Telnet or SSH, its card shows the command to use there.
 
 At the Node prompt, type `GAME` to list games available on your connection. On Telnet, SSH and Web Terminal this opens the numbered Doors menu. Choose a number, or type `NODE` to return. On connected packet and VARA sessions the list stays at the Node prompt. Type `GAME FLEET` to open Signal Fleet directly without starting a match.
 

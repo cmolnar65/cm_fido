@@ -84,15 +84,15 @@ final class CM_FIDO_Mailbox_UI
         $result=self::field('result');
         if ($result!=='') $notice=(string)get_transient('cm_mail_'.$actor.'_'.$result);
         CM_FIDO_Page_Layout::header();
-        echo '<main class="cm-fido-netmail"><a href="'.esc_url(CM_FIDO_BBS_URL::url()).'">BBS home</a><h1>Personal Mail</h1>';
+        echo '<main class="cm-fido-netmail cm-fido-mailbox"><a href="'.esc_url(CM_FIDO_BBS_URL::url()).'">BBS home</a><h1>Personal Mail</h1>';
         echo '<p><a href="'.esc_url(CM_FIDO_BBS_URL::url('help/mailbox/')).'">Mailbox help</a> / '
             .'<a href="'.esc_url(CM_FIDO_BBS_URL::url('help/security/')).'">Permissions and RF access</a></p>';
         if ($review) echo '<strong>Read-only review of user #'.esc_html($guest ?: ($packet?'caller '.$packet:(string)$owner)).'</strong>';
         if ((CM_FIDO_Mail_Policy::settings()['until']??0)>time()) echo '<p><strong>Emergency operations active</strong></p>';
-        echo '<nav>';
+        echo '<nav aria-label="Personal mail">';
         foreach (['in'=>'Inbox','sent'=>'Sent Mail','trash'=>'Inbox trash','sent-trash'=>'Sent trash'] as $f=>$label) {
             if ($review && str_contains($f,'trash')) continue;
-            echo '<a class="cm-fido-mail-button" href="'.esc_url(self::url(['owner'=>$owner,'mailbox'=>$f,'caller'=>$packet,'guest'=>$guest])).'">'.esc_html($label).'</a> ';
+            echo '<a class="cm-fido-mail-button" '.($f===$folder?'aria-current="page" ':'').'href="'.esc_url(self::url(['owner'=>$owner,'mailbox'=>$f,'caller'=>$packet,'guest'=>$guest])).'">'.esc_html($label).'</a> ';
         }
         if (!$review) CM_FIDO_Mail_Editor::navigation();
         echo '</nav><p role="status">'.esc_html($notice).'</p>';
@@ -126,21 +126,15 @@ final class CM_FIDO_Mailbox_UI
                     }
                 }
             } else {
-                echo '<form method="get"><input type="hidden" name="mailbox" value="'.esc_attr($folder).'"><input type="hidden" name="owner" value="'.esc_attr((string)$owner).'">';
+                echo '<form class="mailbox-filters" method="get"><input type="hidden" name="mailbox" value="'.esc_attr($folder).'"><input type="hidden" name="owner" value="'.esc_attr((string)$owner).'">';
                 echo '<input type="hidden" name="caller" value="'.esc_attr((string)$packet).'"><input type="hidden" name="guest" value="'.esc_attr($guest).'">';
-                echo '<label>Sender, recipient or subject <input name="find" value="'.esc_attr($search).'"></label> <select aria-label="Mode" name="mode"><option value="">All modes</option>';
+                echo '<label>Sender, recipient or subject <input type="search" name="find" value="'.esc_attr($search).'"></label> <label>Mode <select name="mode"><option value="">All modes</option>';
                 foreach (CM_FIDO_Mail_Policy::MODES as $m) echo '<option '.selected($m,$mode,false).'>'.esc_html($m).'</option>';
-                echo '</select> <select aria-label="Order" name="sort"><option>Newest</option><option '.selected('Oldest',$order,false).'>Oldest</option></select> <button>Filter</button></form>';
+                echo '</select></label> <label>Order <select name="sort"><option>Newest</option><option '.selected('Oldest',$order,false).'>Oldest</option></select></label> <button>Filter</button></form>';
                 echo '<p role="status">'.esc_html(self::indicatorLine($box)).'</p>';
                 $rows=$box->listing($sent,$page,$mode,$search,$order==='Oldest',$trash);
                 if (!$rows) echo '<p>No matching messages.</p>';
-                foreach (array_slice($rows,0,CM_FIDO_Mailbox::PAGE) as $r) {
-                    if ($r['key'][0]==='#') {
-                        echo '<p>'.esc_html(self::summary($r)).'</p>';
-                        continue;
-                    }
-                    echo '<p><a href="'.esc_url(self::url(['item'=>$r['key'],'view_token'=>wp_create_nonce('cm-mail-view-'.$owner.'-'.$packet.'-'.$guest.'-'.$r['key'])]+$args)).'">'.esc_html(self::summary($r)).'</a></p>';
-                }
+                else self::messageTable(array_slice($rows,0,CM_FIDO_Mailbox::PAGE), $sent, $args);
                 foreach ([-1=>'Previous',1=>'Next'] as $delta=>$label) {
                     if ($delta<0?$page>1:count($rows)>CM_FIDO_Mailbox::PAGE) echo '<a href="'.esc_url(self::url(['mbpage'=>$page+$delta]+$args)).'">'.esc_html($label).'</a> ';
                 }
@@ -156,7 +150,50 @@ final class CM_FIDO_Mailbox_UI
         exit;
     }
 
-    public static function summary(array $r): string
+    private static function messageTable(array $rows, bool $sent, array $args): void
+    {
+        $headers = ['ID', 'Mode / route', $sent ? 'To' : 'From', 'Subject', 'Date and time', 'Status'];
+        echo '<table class="mailbox-list" aria-label="Messages"><thead><tr>';
+        foreach ($headers as $heading) echo '<th scope="col">'.esc_html($heading).'</th>';
+        echo '</tr></thead><tbody>';
+        foreach ($rows as $r) {
+            $key = $r['key'];
+            $subject = trim((string)$r['subject']) !== '' ? $r['subject'] : '(No subject)';
+            $status = (string)$r['status'];
+            $url = '';
+            if ($key[0] !== '#') {
+                $token = wp_create_nonce("cm-mail-view-{$args['owner']}-{$args['caller']}-{$args['guest']}-$key");
+                $url = self::url(['item'=>$key, 'view_token'=>$token] + $args);
+            }
+            $tone = match ($status) {
+                'pending', 'queued', 'retry' => 'waiting',
+                'failed', 'rejected', 'error' => 'error',
+                'delivered', 'delivered_local', 'sent' => 'success',
+                default => 'neutral',
+            };
+            ?>
+            <tr class="<?php echo $r['seen'] ? 'is-read' : 'is-unread'; ?>">
+                <td data-label="ID"><?php echo esc_html($key); ?></td>
+                <td data-label="Mode / route"><?php echo esc_html(self::modeLabel($r)); ?></td>
+                <td data-label="<?php echo $sent ? 'To' : 'From'; ?>"><?php echo esc_html($r['peer']); ?></td>
+                <td data-label="Subject">
+                    <?php if (!$r['seen']) echo '<span class="mailbox-unread">Unread</span> '; ?>
+                    <?php if ($url !== '') : ?>
+                        <a href="<?php echo esc_url($url); ?>"><?php echo esc_html($subject); ?></a>
+                    <?php else : ?>
+                        <?php echo esc_html($subject); ?>
+                    <?php endif; ?>
+                </td>
+                <td data-label="Date and time"><?php echo esc_html($r['stamp']); ?></td>
+                <td data-label="Status"><span class="mailbox-state <?php echo esc_attr($tone); ?>"><?php
+                    echo esc_html(ucfirst(str_replace('_', ' ', $status))); ?></span></td>
+            </tr>
+            <?php
+        }
+        echo '</tbody></table>';
+    }
+
+    private static function modeLabel(array $r): string
     {
         $port=$r['port']?' #'.$r['port']:'';
         if ($r['mode']==='Packet' && $r['port']) {
@@ -164,7 +201,12 @@ final class CM_FIDO_Mailbox_UI
             $port.=(int)$r['port']===1?' AX/IP':(['kiss'=>' KISS','agw'=>' BPQtoAGW','vara'=>' VARA HF'][$driver]??'');
         }
         if ($r['mode']==='Packet' && $r['key'][0]==='i' && $r['route']!=='') $port.=' via '.$r['route'];
-        return ($r['seen']?'':'* ').$r['key'].' ['.$r['mode'].$port.'] '.$r['peer'].' | '.$r['subject'].' | '.$r['stamp'].' '.$r['status'];
+        return $r['mode'].$port;
+    }
+
+    public static function summary(array $r): string
+    {
+        return ($r['seen']?'':'* ').$r['key'].' ['.self::modeLabel($r).'] '.$r['peer'].' | '.$r['subject'].' | '.$r['stamp'].' '.$r['status'];
     }
 
     public static function indicatorLine(CM_FIDO_Mailbox $box): string
