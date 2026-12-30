@@ -717,6 +717,7 @@ final class CM_FIDO_Settings
             $messages[] = __('A maximum of 250 remote nodes can be saved at once.', 'anything-goes-bbs');
         }
 
+        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(self::OPTION_NAME, []));
         $current = get_option(self::NODES_OPTION_NAME, []);
         $current_by_address = [];
         if (is_array($current)) {
@@ -724,11 +725,8 @@ final class CM_FIDO_Settings
                 if (!is_array($record) || empty($record['address'])) {
                     continue;
                 }
-                $address = self::normalize_aka((string) $record['address']);
-                if ($address !== null && $address !== '') {
-                    if (strpos($address, '@') === false) {
-                        $address .= '@fidonet';
-                    }
+                $address = CM_FIDO_FTN_Networks::canonical_aka((string) $record['address'], '');
+                if ($address !== null) {
                     $current_by_address[$address] = $record;
                 }
             }
@@ -744,20 +742,25 @@ final class CM_FIDO_Settings
             if ($raw_address === '') {
                 continue;
             }
-            $address = self::normalize_aka($raw_address);
-            if ($address === null || $address === '') {
+            $entered_address = CM_FIDO_FTN_Networks::canonical_aka($raw_address, '');
+            if ($entered_address === null) {
                 $messages[] = __('A node address is invalid. Use Zone:Net/Node, optionally followed by .Point and @domain.', 'anything-goes-bbs');
                 continue;
             }
-            if (strpos($address, '@') === false) {
-                $address .= '@fidonet';
-            }
+            $address = CM_FIDO_FTN_Networks::link_aka($entered_address, $zones);
             if (isset($seen[$address])) {
                 $messages[] = __('Each remote node address can appear only once.', 'anything-goes-bbs');
                 continue;
             }
             $seen[$address] = true;
-            $previous = $current_by_address[$address] ?? [];
+            $previous = $current_by_address[$entered_address] ?? $current_by_address[$address] ?? [];
+            if ($previous === []) {
+                // A previously stored bare address belongs only to its resolved domain.
+                $numeric = CM_FIDO_FTN_Networks::numeric($address);
+                if (CM_FIDO_FTN_Networks::link_aka($numeric, $zones) === $address) {
+                    $previous = $current_by_address[$numeric] ?? [];
+                }
+            }
 
             $session_input = trim((string) ($row['binkp_password'] ?? ''));
             $clear_session = !empty($row['clear_binkp_password']);
@@ -1193,7 +1196,7 @@ final class CM_FIDO_Settings
                     <?php endfor; ?>
                 </tbody>
             </table>
-        <p class="description" style="max-width: 1200px"><?php echo esc_html__('Use the exact BinkP session secret configured by the peer. Packet passwords are limited to eight letters or digits and are stored in uppercase. An empty endpoint uses the current nodelist INA/IBN values; enter a host and port for private or unlisted nodes. Blank rows are ignored; three new rows are shown each time.', 'anything-goes-bbs'); ?></p>
+        <p class="description" style="max-width: 1200px"><?php echo esc_html__('If you omit the address domain, the form uses the configured domain for an isolated zone and fidonet for other zones. Use the exact BinkP session secret configured by the peer. Packet passwords are limited to eight letters or digits and are stored in uppercase. An empty endpoint uses the current nodelist INA/IBN values; enter a host and port for private or unlisted nodes. Blank rows are ignored; three new rows are shown each time.', 'anything-goes-bbs'); ?></p>
             <?php submit_button(__('Save node credentials', 'anything-goes-bbs')); ?>
         </form>
         <?php
