@@ -1110,6 +1110,19 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 return;
             }
+            $name = strtoupper(explode(' ', $argument, 2)[0]);
+            if (class_exists('CM_FIDO_Door_Settings') && !CM_FIDO_Door_Settings::fleetCommand($name)) {
+                $id = CM_FIDO_Door_Settings::gameNames()[strtoupper($argument)] ?? null;
+                if ($id === null || !isset($this->availableDoors()[$id])) {
+                    $this->printLine('Game unavailable. Enter GAME to list available games.');
+                    $this->prompt();
+                    return;
+                }
+                $this->doorsMenu = true;
+                $this->menu = $this->displayLines = $this->doorsShown = [];
+                $this->launchDoor($id);
+                return;
+            }
             if (class_exists('CM_FIDO_Fleet_Commands')) {
                 // An optional game name leaves legacy GAME NEW, GAME FIRE, etc. intact.
                 $this->fleetCommand(preg_replace('/^FLEET(?: +|$)/iD', '', $argument));
@@ -5400,7 +5413,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if ($this->menuEnabled()) {
             foreach ($doors as $id => $door) {
-                $this->menu[] = [$door['title'], 'RUN-DOOR ' . $id];
+                $this->menu[] = [$door['title'] . ' (GAME ' . $door['shortname'] . ')', 'RUN-DOOR ' . $id];
             }
             if ($fleet) {
                 $this->menu[] = ['Signal Fleet (GAME FLEET)', 'RUN-DOOR fleet'];
@@ -5410,7 +5423,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->drawMenu($clear && $notice === '');
         } else {
             foreach (array_values($doors) as $index => $door) {
-                $this->printLine(($index + 1) . '  ' . $door['title']);
+                $this->printLine(($index + 1) . '  ' . $door['title'] . ' (GAME ' . $door['shortname'] . ')');
             }
             if ($fleet) {
                 $this->printLine((count($doors) + 1) . '  Signal Fleet (GAME FLEET)');

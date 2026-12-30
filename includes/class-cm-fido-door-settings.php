@@ -11,6 +11,7 @@ final class CM_FIDO_Door_Settings
     private const PAGE = 'cm-fido-doors';
     private const USURPER = 'usurper-reborn';
     private const MODES = ['both' => 'ANSI and text', 'ansi' => 'ANSI only', 'text' => 'Text only'];
+    private const RESERVED = ['FLEET', 'NEW', 'OPEN', 'MINE', 'JOIN', 'STATUS', 'FIRE', 'RF', 'HELP', 'BOARD'];
     private static ?array $workerSettings = null;
 
     public static function init(): void
@@ -42,7 +43,7 @@ final class CM_FIDO_Door_Settings
             $ansi = !isset($saved['ansi']) || !empty($saved['ansi']);
             $text = !isset($saved['text']) || !empty($saved['text']);
             return [self::USURPER => [
-                'title' => 'Usurper Reborn',
+                'title' => 'Usurper Reborn', 'shortname' => 'USURPER',
                 'enabled' => !empty($saved['enabled']) && ($ansi || $text),
                 'mode' => $ansi && $text ? 'both' : ($ansi ? 'ansi' : ($text ? 'text' : 'both')),
                 'minutes' => max(1, min(120, (int) ($saved['minutes'] ?? 30))),
@@ -62,7 +63,69 @@ final class CM_FIDO_Door_Settings
                 }
             }
         }
+        return self::assignNames($doors);
+    }
+
+    private static function builtIn(array $door): string
+    {
+        if ($door['program'] === 'tic-tac-toe/play.php') return 'TICTACTOE';
+        return $door['driver'] === 'usurper' ? 'USURPER' : '';
+    }
+
+    private static function allowedName(string $name, array $door): bool
+    {
+        return preg_match('/^[A-Z0-9][A-Z0-9-]{0,31}$/D', $name) && !ctype_digit($name)
+            && !in_array($name, self::RESERVED, true)
+            && (!in_array($name, ['TICTACTOE', 'USURPER'], true) || self::builtIn($door) === $name);
+    }
+
+    /** Keep saved names first, then derive unique names for older cards without changing their IDs. */
+    private static function assignNames(array $doors): array
+    {
+        $used = [];
+        foreach ($doors as $id => $door) {
+            $name = $door['shortname'] ?? '';
+            if (self::allowedName($name, $door) && !isset($used[$name])) {
+                $used[$name] = true;
+            } else {
+                unset($doors[$id]['shortname']);
+            }
+        }
+        // Match the previous help directory for enabled games before naming disabled cards.
+        foreach ([true, false] as $enabled) {
+            foreach ($doors as $id => $door) {
+                if ($door['enabled'] !== $enabled || isset($door['shortname'])) continue;
+                $base = self::builtIn($door);
+                if ($base === '') {
+                    $title = function_exists('remove_accents') ? remove_accents($door['title']) : $door['title'];
+                    $base = substr(preg_replace('/[^A-Z0-9]/', '', strtoupper($title)), 0, 24);
+                    if (!self::allowedName($base, $door)) $base = 'DOOR' . $base;
+                }
+                $name = $base;
+                for ($n = 2; isset($used[$name]); ++$n) $name = $base . '-' . $n;
+                $used[$name] = true;
+                $doors[$id]['shortname'] = $name;
+            }
+        }
         return $doors;
+    }
+
+    /** Retain standard shortcuts even if the sysop gives a bundled game another name. */
+    public static function gameNames(): array
+    {
+        $names = [];
+        foreach (self::settings() as $id => $door) {
+            if (!$door['enabled']) continue;
+            $names[$door['shortname']] = $id;
+            $alias = self::builtIn($door);
+            if ($alias !== '') $names[$alias] ??= $id;
+        }
+        return $names;
+    }
+
+    public static function fleetCommand(string $name): bool
+    {
+        return $name === '?' || in_array($name, self::RESERVED, true);
     }
 
     private static function validate(array $door): ?array
@@ -93,6 +156,7 @@ final class CM_FIDO_Door_Settings
         }
         return ['title' => $title, 'program' => $program, 'mode' => $mode, 'driver' => $driver, 'encoding' => $encoding,
             'arguments' => $arguments, 'minutes' => $minutes, 'enabled' => !empty($door['enabled'])]
+            + (is_string($door['shortname'] ?? null) ? ['shortname' => strtoupper(trim($door['shortname']))] : [])
             + ($help !== '' ? ['help' => $help] : [])
             + (!empty($door['browser_access']) ? ['browser_access' => true] : [])
             + (!empty($door['browser_verified']) ? ['browser_verified' => true] : []);
@@ -144,6 +208,9 @@ final class CM_FIDO_Door_Settings
             . '> Confirm this native door is suitable for browser keyboard/ANSI operation</label><br>Only enable for a trusted native executable that has been checked for safe exit, no shell escape, and browser compatibility.</p>';
         echo '<p><label>Display name<br><input class="regular-text" name="title" maxlength="80" required value="'
             . esc_attr($door['title']) . '"></label></p>';
+        echo '<p><label>Game short name<br><input name="shortname" maxlength="32" class="regular-text" value="'
+            . esc_attr($door['shortname'] ?? '') . '"></label><br>Use GAME NAME and HELP GAME NAME. Leave blank to generate a name. '
+            . 'Use letters, digits and hyphens. Names must be unique. Signal Fleet commands are reserved.</p>';
         echo '<p><label>Public game help (optional)<br><textarea name="help" rows="3" maxlength="500" class="large-text">'
             . esc_textarea($door['help'] ?? '') . '</textarea></label><br>Published in the Games manual and HELP GAME. Include rules and controls only. Leave out private server details.</p>';
         echo '<p><label>Executable path relative to the doors directory<br><input class="regular-text" name="program"'
@@ -194,6 +261,13 @@ final class CM_FIDO_Door_Settings
                 wp_die('Check the door name, relative executable path, options, time limit, and JSON arguments.',
                     '', ['response' => 400, 'back_link' => true]);
             }
+            $name = $door['shortname'] ?? ($doors[$id]['shortname'] ?? '');
+            if ($name !== '' && (!self::allowedName($name, $door)
+                || in_array($name, array_column(array_diff_key($doors, [$id => true]), 'shortname'), true))) {
+                wp_die('Choose a unique, unreserved game short name of 1 to 32 letters, digits or hyphens. Start with a letter or digit and avoid numbers alone.',
+                    '', ['response' => 400, 'back_link' => true]);
+            }
+            $door['shortname'] = $name;
             if ($id !== '' && !empty($doors[$id]['browser_verified'])) {
                 foreach (['program', 'driver', 'arguments', 'encoding', 'mode'] as $field) {
                     if ($doors[$id][$field] !== $door[$field]) { unset($door['browser_verified']); break; }
@@ -201,7 +275,7 @@ final class CM_FIDO_Door_Settings
             }
             $doors[$id === '' ? 'door-' . bin2hex(random_bytes(8)) : $id] = $door;
         }
-        update_option(self::OPTION, ['doors' => $doors], false);
+        update_option(self::OPTION, ['doors' => self::assignNames($doors)], false);
         wp_safe_redirect(admin_url('admin.php?page=' . self::PAGE));
         exit;
     }

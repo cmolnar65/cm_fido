@@ -108,6 +108,8 @@ Open **Games** in the BBS User Manual or type `HELP GAME` at the Node prompt. Th
 | `HELP GAME TICTACTOE` | Tic-Tac-Toe controls when enabled |
 | `HELP GAME USURPER` | Usurper Reborn character and menu help when enabled |
 
+To skip the list, enter `GAME TICTACTOE`, `GAME USURPER` or `GAME` followed by the short name shown beside a game. These shortcuts work at the Node and Doors prompts. For example, if the list shows `Space Race (GAME RACE-1)`, type `GAME RACE-1` to play or `HELP GAME RACE-1` for instructions. Names are case-insensitive.
+
 Other doors have their own help commands. Check the individual guide for connection, display mode and time limits. The station directory can include games that require a different connection or display. Use `DOORS` on Telnet, SSH or the Web Terminal to check your current choices.
 
 **Without a graphical menu:** At the Node prompt in Telnet or SSH, type `DOORS` (plural) and press Enter. The station displays a numbered list of available games. At the `DOORS>` prompt, type `LIST` or `L` and press Enter to show the list again. Type a game number from that list to play.

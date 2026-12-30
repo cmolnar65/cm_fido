@@ -127,6 +127,15 @@ foreach (['fleet'=>'GAME NEW SOLO','tictactoe'=>'squares','usurper'=>'character'
 }
 help_check(str_contains(help_render('game-tictactoe'), 'Web Terminal') && !str_contains(help_render('game-usurper'), 'Web Terminal'),
     'Browser compatibility follows door settings');
+$cards['door-0000000000000001']['shortname'] = 'xo';
+$cards['door-0000000000000002']['shortname'] = 'RUN-1';
+CM_FIDO_Door_Settings::reload(['doors'=>$cards]);
+$names = CM_FIDO_Door_Settings::gameNames();
+help_check($names['XO'] === $names['TICTACTOE'] && $names['USURPER'] === 'usurper-reborn'
+    && $names['RUN-1'] === 'door-0000000000000002' && !isset($names['HIDDENTITLE']), 'Enabled games have stable named launch targets');
+help_check(str_contains(help_render('game'), 'HELP GAME RUN-1') && str_contains(help_render('game-run-1'), 'Enter GAME RUN-1')
+    && str_contains(CM_FIDO_Help_Registry::terminal('game tictactoe', false), 'Enter GAME XO')
+    && str_contains(CM_FIDO_Help_Registry::terminal('game run-1', false), 'Press Z'), 'Custom names and standard aliases agree with help');
 CM_FIDO_Door_Settings::reload(['doors'=>[]]);
 help_check(!str_contains(help_render('game'), 'Tic-Tac-Toe') && str_contains(help_render('game'), 'Signal Fleet')
     && str_contains(CM_FIDO_Help_Registry::terminal('game usurper', false), 'Game not listed')

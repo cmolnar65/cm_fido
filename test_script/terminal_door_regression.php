@@ -37,15 +37,25 @@ $storeDoor = static function (array $post): void {
 };
 $option = CM_FIDO_Door_Settings::OPTION;
 $doorTestOptions[$option] = ['enabled' => true, 'minutes' => 45];
-$storeDoor(['id' => '', 'title' => 'Example', 'help' => "Play <b>solo</b>\x1b now", 'mode' => 'text', 'minutes' => '30', 'driver' => 'stdio',
+$storeDoor(['id' => '', 'title' => 'Example', 'shortname' => 'Space-1', 'help' => "Play <b>solo</b>\x1b now", 'mode' => 'text', 'minutes' => '30', 'driver' => 'stdio',
     'program' => 'example/play', 'encoding' => 'UTF8', 'arguments' => '["{dropfile}"]', 'enabled' => '1']);
 $created = array_keys($doorTestOptions[$option]['doors'])[1];
 check($doorTestOptions[$option]['doors'][$created]['help'] === 'Play solo  now', 'Public help strips markup and terminal escapes');
 check($doorTestOptions[$option]['doors']['usurper-reborn']['minutes'] === 45
     && $doorTestOptions[$option]['doors'][$created]['title'] === 'Example',
     'Adding a door retains the migrated Usurper card');
+foreach (['SPACE-1', 'FLEET', 'help', 'new', 'fire', 'RF', 'USURPER', 'TICTACTOE', '123', 'BAD NAME', 'a/b', str_repeat('Z', 33)] as $badName) {
+    $rejected = false;
+    try {
+        $storeDoor(['id'=>'', 'shortname'=>$badName, 'arguments'=>'[]'] + $doorTestOptions[$option]['doors'][$created]);
+    } catch (RuntimeException $error) {
+        $rejected = str_contains($error->getMessage(), 'short name');
+    }
+    check($rejected, "Reject duplicate, reserved or invalid short name $badName");
+}
 $storeDoor(['id' => $created, 'title' => 'Updated title', 'mode' => 'ansi', 'minutes' => '10', 'driver' => 'stdio',
     'program' => 'example/play', 'encoding' => 'CP437', 'arguments' => '[]']);
+check($doorTestOptions[$option]['doors'][$created]['shortname'] === 'SPACE-1', 'Renaming a door preserves its short name');
 check(count($doorTestOptions[$option]['doors']) === 2 && $doorTestOptions[$option]['doors'][$created]['mode'] === 'ansi'
     && !$doorTestOptions[$option]['doors'][$created]['enabled'], 'Editing a card preserves its ID and can disable it');
 $storeDoor(['id' => 'usurper-reborn', 'remove' => '1']);
@@ -82,12 +92,15 @@ $id = 'door-0123456789abcdef';
 CM_FIDO_Door_Settings::reload(['doors' => [$id => $generic, 'usurper-reborn' => $preset]]);
 $doors->output = '';
 $doors->receive("DISPLAY ASCII\rGAME\r");
-check(str_contains($doors->output, '1  Dungeon Test') && str_contains($doors->output, '2  Usurper Reborn'),
+check(str_contains($doors->output, '1  Dungeon Test (GAME DUNGEONTEST)') && str_contains($doors->output, '2  Usurper Reborn'),
     'GAME lists all enabled doors that accept text');
 $doors->output = '';
 $doors->receive("DISPLAY UTF8\r");
 check(!str_contains($doors->output, 'Dungeon Test') && str_contains($doors->output, '1 Usurper Reborn'),
     'ANSI callers only see doors that accept ANSI');
+$doors->output = '';
+$doors->receive("GAME DUNGEONTEST\r");
+check(str_contains($doors->output, 'Game unavailable.'), 'Direct launch respects text-only restriction');
 $doors->output = '';
 CM_FIDO_Door_Settings::reload(['doors' => [$id => $generic]]);
 $doors->receive("1");
@@ -99,7 +112,7 @@ $invalid = array_replace($generic, ['program' => '../bin/sh']);
 CM_FIDO_Door_Settings::reload(['doors' => [$id => $invalid]]);
 check(CM_FIDO_Door_Settings::settings() === [], 'A program path cannot leave the installation directory');
 CM_FIDO_Door_Settings::reload(['doors' => [$id => $generic]]);
-check(CM_FIDO_Door_Settings::settings() == [$id => $generic],
+check(CM_FIDO_Door_Settings::settings() == [$id => $generic + ['shortname'=>'DUNGEONTEST']],
     'The catalog can contain a generic door without Usurper');
 
 $doors->receive("\xff\xfd\x01DISPLAY ASCII\r");

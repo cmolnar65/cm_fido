@@ -413,7 +413,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Games', 'anything-goes-bbs'),
                 'summary' => __('Choose a game for instructions. At the Node prompt, use the HELP GAME command shown for that title.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('This directory covers the station. Enter GAME to list games for your account, connection and display mode. Select a number in Doors or use GAME FLEET for Signal Fleet.', 'anything-goes-bbs'),
+                    __('This directory covers the station. Enter GAME to list games for your account, connection and display mode. Select a number in Doors or type GAME followed by the short name, such as GAME FLEET.', 'anything-goes-bbs'),
                 ],
                 'related' => ['doors', 'terminal'],
             ],
@@ -525,17 +525,7 @@ final class CM_FIDO_Help_Registry
             $tic = $door['program'] === 'tic-tac-toe/play.php';
             $usurper = $door['driver'] === 'usurper';
             $title = $door['title'];
-            // Use public names only. Reserve built-in keys even when their cards are disabled.
-            if ($tic || $usurper) {
-                $base = $tic ? 'tictactoe' : 'usurper';
-            } else {
-                $base = substr(preg_replace('/[^a-z0-9]/', '', strtolower(remove_accents($title))), 0, 24);
-                if ($base === '' || ctype_digit($base) || in_array($base, ['fleet', 'tictactoe', 'usurper'], true)) {
-                    $base = 'door' . $base;
-                }
-            }
-            $key = $base;
-            for ($n = 2; isset($games[$key]); ++$n) $key = $base . '-' . $n;
+            $key = strtolower($door['shortname']);
             $games[$key] = $title;
             $mode = match ($door['mode']) {
                 'ansi' => __('ANSI only', 'anything-goes-bbs'),
@@ -545,7 +535,8 @@ final class CM_FIDO_Help_Registry
             $browser = CM_FIDO_Door_Settings::browser_compatible($door);
             $access = $browser ? __('Telnet, SSH or Web Terminal', 'anything-goes-bbs') : __('Telnet or SSH', 'anything-goes-bbs');
             $steps = [
-                __('Sign in with an approved account. Enter DOORS at the Node prompt, then LIST. Enter PLAY followed by the number beside this title.', 'anything-goes-bbs'),
+                /* translators: %s is the terminal game command. */
+                sprintf(__('Sign in with an approved account. Enter %s at the Node prompt, or enter GAME and select this title by number.', 'anything-goes-bbs'), 'GAME ' . $door['shortname']),
             ];
             if ($tic) {
                 $steps[] = __('In Tic-Tac-Toe, press 1 for the computer or 2 to wait for another caller.', 'anything-goes-bbs');
@@ -706,6 +697,10 @@ final class CM_FIDO_Help_Registry
         if ($slug === 'game' && trim($rest) !== '' && !ctype_digit(trim($rest))) {
             [$key, $rest] = array_pad(preg_split('/\s+/', trim($rest), 2), 2, '');
             $slug = 'game-' . $key;
+            if (!isset($topics[$slug]) && in_array($key, ['tictactoe', 'usurper'], true)) {
+                $id = CM_FIDO_Door_Settings::gameNames()[strtoupper($key)] ?? '';
+                if ($id !== '') $slug = 'game-' . strtolower(CM_FIDO_Door_Settings::settings()[$id]['shortname']);
+            }
             if (!isset($topics[$slug])) return 'Game not listed. Use HELP GAME.';
         }
         if ($slug === 'topics' || $slug === 'search') {

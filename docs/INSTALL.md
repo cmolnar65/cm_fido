@@ -562,7 +562,11 @@ Removing a card removes it from the terminal menu and keeps the game's saved
 data. An empty catalog stays empty. Existing Usurper settings become the
 first card and retain the existing game database.
 
-Enabled doors appear under **Games** in the web manual and in `HELP GAME` at the Node prompt. Use **Public game help** to add up to 500 characters of plain-text rules or controls to an individual guide. Anyone who can read the manual can see this text. Keep credentials, server paths and private details out of it. The BBS generates a command from the display name for custom doors and adds a suffix if needed. Check the directory after renaming a door. Signal Fleet remains available independently of the external door catalog.
+Enabled doors appear under **Games** in the web manual and in `HELP GAME` at the Node prompt. Use **Public game help** to add up to 500 characters of plain-text rules or controls to an individual guide. Anyone who can read the manual can see this text. Keep credentials, server paths and private details out of it. The directory uses the same short names as the launcher. Signal Fleet remains available independently of the external door catalog.
+
+Set **Game short name** to a unique command such as `RACE-1`. Callers enter `GAME RACE-1` to launch the door and `HELP GAME RACE-1` for its guide. Names are case-insensitive and allow 1–32 letters (A–Z), digits and hyphens. Start with a letter or digit and avoid numbers alone. Signal Fleet and its commands are reserved. Disabled cards keep their saved names.
+
+Leave the field blank to generate a name from the display name. Existing cards receive defaults automatically. Duplicate generated names get a numeric suffix. Saving the catalog stores the names so editing a title keeps its command. Short names do not change door IDs, launcher paths or saved games. `TICTACTOE` and `USURPER` remain shortcuts for the corresponding enabled games even if you assign custom names.
 
 For additional games, install a native program or a launcher for a standard-I/O
 game in its own subdirectory under `/opt/cm-fido/doors`. The executable and
