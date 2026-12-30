@@ -1,0 +1,45 @@
+.cm-fido-fleet {
+    margin: 2rem auto;
+    max-width: 66rem;
+    padding: 0 1rem;
+}
+.cm-fido-fleet .fleet-boards,
+.cm-fido-fleet .fleet-lists {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 2rem;
+}
+.cm-fido-fleet form { margin: 0 0 .4rem; }
+.cm-fido-fleet .fleet-actions button { margin-bottom: .4rem; }
+.cm-fido-fleet .fleet-board {
+    border-collapse: separate;
+    border-spacing: .2rem;
+    width: auto;
+}
+.cm-fido-fleet .fleet-board th { font: inherit; font-size: .85rem; text-align: center; }
+.cm-fido-fleet .fleet-board td {
+    background: #e5edf2;
+    color: #163343;
+    height: 2.25rem;
+    min-width: 2.25rem;
+    padding: 0;
+    text-align: center;
+}
+.cm-fido-fleet .fleet-board button {
+    background: #e5edf2;
+    border: 1px solid transparent;
+    color: #163343;
+    cursor: pointer;
+    font: inherit;
+    height: 2.25rem;
+    margin: 0;
+    padding: 0;
+    width: 100%;
+}
+.cm-fido-fleet .fleet-board button:hover { background: #c0e4f3; border-color: #17546c; }
+.cm-fido-fleet .fleet-board button:focus-visible { outline: 2px solid #17546c; }
+.cm-fido-fleet .fleet-board th:first-child,
+.cm-fido-fleet .fleet-board thead td:first-child { background: transparent; min-width: 1rem; }
+.cm-fido-fleet .fleet-board .fleet-hit { background: #f6d2c8; color: #781907; }
+.cm-fido-fleet .fleet-board .fleet-ship { background: #bed8cc; color: #123e2d; }
+.cm-fido-fleet .fleet-board .fleet-queued { background: #f4e2ad; color: #593e00; }

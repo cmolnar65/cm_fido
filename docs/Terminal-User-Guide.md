@@ -126,6 +126,26 @@ another caller. During a game, press **1–9** to choose a square, **M** to retu
 to the game menu, or **Q** to quit to Doors. ANSI callers get a colored board.
 Plain-text callers use the same numbered squares on an ASCII board.
 
+### Signal Fleet
+
+Play the computer or play with two to four callers on a 5×5 grid with three automatically placed ships. Each player gets two shots per match per UTC day. Results resolve together when everyone has finished or the UTC day ends. Unused shots expire. The computer picks shots from its own shot history. If all surviving fleets go down in one round, the match is a draw.
+
+Open **Signal Fleet** from the WordPress BBS home or from **Doors** on Telnet, SSH, or the browser terminal. The following commands also work at the Node prompt over an approved connected AX/IP, AX.25, BPQTermTCP, or VARA HF session. A linked account can switch modes in the same game.
+
+| Command | Action |
+| --- | --- |
+| `GAME` | Show game help. |
+| `GAME NEW SOLO` | Start a game against the computer. |
+| `GAME NEW 2` | Open a two-player game. Use `3` or `4` for a larger group. |
+| `GAME OPEN` / `GAME MINE` | Find open games or your saved games. |
+| `GAME JOIN 42` | Join game 42. Play starts when all seats are filled. |
+| `GAME STATUS 42` | Show boards, the current round, and remaining shots. |
+| `GAME FIRE 42 R20261230 B4` | Fire at B4 in the displayed round. With more than two players, enter the target before the square, for example `... P3 B4`. |
+
+In **Door Settings**, a sysop can enable directed JS8 game requests. The caller enables **JS8 play** on the game page or enters `GAME RF ON` in a signed-in session with an approved linked callsign. `GAME RF OFF` revokes RF access. Use a transmit-enabled JS8Call or JS8Modem port with **Auto Reply to Queries** enabled and the station's normal automatic-response controls satisfied.
+
+Send `KO4YAW MSG GAME FLEET STATUS 42` over JS8, replacing `KO4YAW` with the BBS callsign. Start a solo game with `MSG GAME FLEET NEW SOLO A17`, or a multiplayer lobby with `MSG GAME FLEET NEW 2 A17`. Pick a fresh request ID for each new game and repeat that ID if you have to retry. Use the same round, target, and coordinate to retry a shot. `MSG GAME FLEET BOARD 42 P2` recovers player 2's grid as five rows of five characters separated by slashes. A reply begins `MSG GAME-RESULT FLEET`. Results and shot coordinates are public on RF, and a decoded callsign does not prove who is transmitting. Hidden fleet positions stay on the BBS.
+
 ## Chat display
 
 ANSI Chat shows the active topic above a scrolling transcript, with colored callsigns and a separate `CHAT>` input line. Incoming messages leave your unfinished line intact. Use `/C` to toggle callsign colors and `/B` to return to the Node menu. The **Plain ASCII** profile uses the original Chat layout.

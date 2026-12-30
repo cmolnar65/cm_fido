@@ -7,7 +7,7 @@ final class CM_FIDO_BBS_URL
 {
     public const DEFAULT_SLUG = 'cm-fido';
     private const RULES_OPTION = 'cm_fido_bbs_url_rules';
-    private const RULES_VERSION = '3';
+    private const RULES_VERSION = '4';
 
     public static function slug(): string
     {

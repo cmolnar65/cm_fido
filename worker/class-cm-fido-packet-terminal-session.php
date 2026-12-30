@@ -1094,6 +1094,10 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->dispatchDoors($command, $argument);
             return;
         }
+        if (!$this->mail && !$this->fido && $command === 'GAME' && class_exists('CM_FIDO_Fleet_Commands')) {
+            $this->fleetCommand($argument);
+            return;
+        }
         if (!$this->mail && !$this->fido && $command === 'DOORS' && $this->canUseDoors()) {
             $this->doorsMenu = true;
             $this->showDoors(true);
@@ -2133,7 +2137,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 if (!$this->menuEnabled() && $this->hasCustomScreen('node')) {
                     $this->showNodeScreen();
                 } else {
-                    $this->printLine(CM_FIDO_Native_Help::NODE_HELP . ($this->fileCaller() ? ' FILES' : '') . ($this->canUseDoors() ? ' DOORS' : ''));
+                    $this->printLine(CM_FIDO_Native_Help::NODE_HELP . ($this->fileCaller() ? ' FILES' : '')
+                        . ($this->canUseDoors() ? ' DOORS' : '') . ($this->fleetPlayer() !== null ? ' GAME' : ''));
                 }
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printLine('SYSOP - Show node maintenance commands');
@@ -5320,8 +5325,31 @@ final class CM_FIDO_Packet_Terminal_Session
             && !$this->pendingCaller && ($this->userId > 0 || $this->packetId > 0)
             && class_exists('CM_FIDO_Door_Settings')
             && (!$browser || CM_FIDO_Terminal_Callers::verified($this->userId, $this->packetId))
-            && array_filter(CM_FIDO_Door_Settings::settings(), static fn(array $door): bool => $door['enabled']
-                && (!$browser || CM_FIDO_Door_Settings::browser_compatible($door))) !== [];
+            && ($this->fleetPlayer() !== null || array_filter(CM_FIDO_Door_Settings::settings(), static fn(array $door): bool => $door['enabled']
+                && (!$browser || CM_FIDO_Door_Settings::browser_compatible($door))) !== []);
+    }
+
+    private function fleetPlayer(): ?string
+    {
+        return !$this->pendingCaller && class_exists('CM_FIDO_Fleet')
+            ? CM_FIDO_Fleet::player($this->userId, $this->packetId) : null;
+    }
+
+    private function fleetCommand(string $argument): void
+    {
+        $player = $this->fleetPlayer();
+        if ($player === null) {
+            $this->printLine('An approved caller account is required for Signal Fleet.');
+        } else {
+            $result = CM_FIDO_Fleet_Commands::run($player, $argument, time(), false, $this->ansiDisplay());
+            if ($this->ansiDisplay()) {
+                // The game emits only its own SGR colors and approved callsign labels.
+                $this->output .= str_replace("\n", "\r\n", $result['text']) . "\r\n";
+            } else {
+                $this->printLine($result['text']);
+            }
+        }
+        $this->prompt();
     }
 
     private function availableDoors(): array
@@ -5343,10 +5371,17 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->areaCounts = false;
         $this->menuIndex = 0;
         $doors = $this->availableDoors();
+        $fleet = $this->fleetPlayer() !== null;
         $this->doorsShown = array_keys($doors);
+        if ($fleet) {
+            $this->doorsShown[] = 'fleet';
+        }
         if ($this->menuEnabled()) {
             foreach ($doors as $id => $door) {
                 $this->menu[] = [$door['title'], 'RUN-DOOR ' . $id];
+            }
+            if ($fleet) {
+                $this->menu[] = ['Signal Fleet', 'RUN-DOOR fleet'];
             }
             $this->menu[] = ['Return to node', 'NODE'];
             $this->menu[] = ['Text commands', 'MENU OFF'];
@@ -5355,9 +5390,12 @@ final class CM_FIDO_Packet_Terminal_Session
             foreach (array_values($doors) as $index => $door) {
                 $this->printLine(($index + 1) . '  ' . $door['title']);
             }
+            if ($fleet) {
+                $this->printLine((count($doors) + 1) . '  Signal Fleet');
+            }
             $this->printLine('L or LIST lists doors. Enter a door number to play, or NODE to return. HELP shows door controls.');
         }
-        if ($doors === []) {
+        if ($this->doorsShown === []) {
             $this->printLine('No doors available for this display mode.');
         }
         if ($notice !== '') {
@@ -5391,6 +5429,12 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'RUN-DOOR':
                 $this->launchDoor($argument);
                 return;
+            case 'GAME':
+                if (class_exists('CM_FIDO_Fleet_Commands')) {
+                    $this->fleetCommand($argument);
+                    return;
+                }
+                break;
             case 'PLAY':
                 $number = $argument === '' ? '1' : $argument;
                 $this->launchDoor(ctype_digit($number) ? ($this->doorsShown[(int) $number - 1] ?? '') : '');
@@ -5416,6 +5460,11 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function launchDoor(string $id): void
     {
+        if ($id === 'fleet' && $this->canUseDoors() && $this->fleetPlayer() !== null) {
+            $this->menu = [];
+            $this->fleetCommand('HELP');
+            return;
+        }
         $door = $this->availableDoors()[$id] ?? null;
         if ($door === null) {
             $this->printLine('This door is unavailable.');

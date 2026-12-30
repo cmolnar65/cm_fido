@@ -572,12 +572,13 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
                 }
             }
         }
-        $mailTrace = !$relay && $type === 'RX.DIRECTED' ? CM_FIDO_JS8_Message_Log::inbound($this->number, $this->localCall, $params, $now) : null;
+        $game = !$relay && $type === 'RX.DIRECTED' && $this->receiveGame($message, $now);
+        $mailTrace = !$game && !$relay && $type === 'RX.DIRECTED' ? CM_FIDO_JS8_Message_Log::inbound($this->number, $this->localCall, $params, $now) : null;
         $mailbox = !$relay && $type === 'RX.DIRECTED' ? $this->mailboxReply($message, $params, $now) : null;
         if (!$relay && $type === 'RX.DIRECTED' && $mailbox === null && $this->autoPickup) {
             $this->receivePickupOffer($params, $now);
         }
-        if (!$relay && $this->mailEnabled && $type === 'RX.DIRECTED' && ($mailbox['kind'] ?? '') !== 'message') {
+        if (!$game && !$relay && $this->mailEnabled && $type === 'RX.DIRECTED' && ($mailbox['kind'] ?? '') !== 'message') {
             $this->receiveMail($message, $now, $mailTrace);
         } elseif ($mailTrace !== null && !$this->mailEnabled && ($mailbox['kind'] ?? '') !== 'message'
             && in_array($mailTrace['command'], ['MSG','MSG TO:'], true)) {
@@ -705,6 +706,23 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         } elseif ($trace !== null) {
             CM_FIDO_JS8_Message_Log::write($this->number, 'RX', 'query.skipped', $now, $trace + ['reason'=>'listen_only_or_query_pending']);
         }
+    }
+
+    private function receiveGame(array $message, int $now): bool
+    {
+        if (!class_exists('CM_FIDO_Fleet_Commands')) {
+            return false;
+        }
+        $request = CM_FIDO_Fleet_Commands::radioRequest($message, $this->localCall);
+        if ($request === null || !CM_FIDO_Fleet::radioEnabled()) {
+            return false;
+        }
+        if (!$this->listenOnly && $this->autoQueries && $this->query === null
+            && ($this->serviceCard['station_query_callsign'] ?? '') === $this->localCall
+            && CM_FIDO_Fleet::radioPlayer($request['call']) !== null) {
+            $this->query = $request + ['kind' => 'query', 'command' => 'GAME', 'queued' => $now, 'expires' => $now + 45];
+        }
+        return true;
     }
 
     private static function monitorText($value, int $limit): string
@@ -2131,6 +2149,7 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $queryAllowed = match ($this->query['command'] ?? '') {
             'WX?' => $this->autoWeather,
             'BULL' => !$this->listenOnly,
+            'GAME' => $this->autoQueries && CM_FIDO_Fleet::radioEnabled(),
             default => $this->autoQueries,
         };
         if (isset($this->query['group']) && !$this->modemGroupQueryAllowed(
@@ -2597,6 +2616,8 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
         $canReply = !empty($job['allcall']) || match ($job['command'] ?? '') {
             'WX?' => $this->autoWeather,
             'BULL' => !$this->listenOnly,
+            'GAME' => $this->autoQueries && !$this->listenOnly && CM_FIDO_Fleet::radioEnabled()
+                && ($saved['station_query_callsign'] ?? '') === $this->localCall,
             'BLOG' => CM_FIDO_JS8_Microblog::replyAllowed($saved, $this->number, $job, $this->localCall),
             default => $this->autoQueries,
         };
@@ -3098,6 +3119,9 @@ final class CM_FIDO_JS8_Port implements CM_FIDO_JS8_RF_Backend
 
     private function queryResponse(array $job, int $now, array $saved): string
     {
+        if ($job['command'] === 'GAME') {
+            return CM_FIDO_Fleet_Commands::radioReply($job, $now);
+        }
         if (!empty($job['allcall']) && $job['command'] === 'QUERY MSGS') {
             $offer = CM_FIDO_JS8_Mail::query(['kind'=>'list', 'from'=>$job['call']], $now, $this->number);
             return str_starts_with($offer, $job['call'] . ' YES MSG ID ') ? $offer : '';

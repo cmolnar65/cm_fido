@@ -1951,6 +1951,7 @@ final class CM_FIDO_Messages
             echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'anything-goes-bbs') . '">';
             self::render_mail_scan_tiles();
             self::render_caller_settings_tile();
+            CM_FIDO_Fleet_Web::tile();
             self::render_help_tile();
             echo '</nav></main>';
             wp_reset_postdata();
@@ -1984,6 +1985,7 @@ final class CM_FIDO_Messages
             echo '<a class="cm-fido-bbs-card" target="_blank" rel="noopener" href="' . esc_url(CM_FIDO_Web_Terminal::url()) . '"><span class="cm-fido-bbs-card-title">' . esc_html__('Terminal', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Open a local packet session in a new tab.', 'anything-goes-bbs') . '</span></a>';
         }
         self::render_caller_settings_tile();
+        CM_FIDO_Fleet_Web::tile();
         self::render_help_tile();
         echo '</nav>';
         echo '</div>';
