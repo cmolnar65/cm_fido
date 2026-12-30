@@ -43,3 +43,17 @@
 .cm-fido-fleet .fleet-board .fleet-hit { background: #f6d2c8; color: #781907; }
 .cm-fido-fleet .fleet-board .fleet-ship { background: #bed8cc; color: #123e2d; }
 .cm-fido-fleet .fleet-board .fleet-queued { background: #f4e2ad; color: #593e00; }
+
+.cm-fido-fleet .fleet-help {
+    border-block: 1px solid currentColor;
+    margin-block: 1rem;
+    max-width: 70ch;
+    overflow-wrap: anywhere;
+}
+.cm-fido-fleet .fleet-help summary {
+    cursor: pointer;
+    font-weight: 700;
+    padding-block: .75rem;
+}
+.cm-fido-fleet .fleet-help h2 { font-size: 1.15em; margin-block: 1em .25em; }
+.cm-fido-fleet .fleet-help p { margin-block: .5em 1em; }

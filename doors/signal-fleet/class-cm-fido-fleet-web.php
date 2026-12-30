@@ -118,6 +118,7 @@ final class CM_FIDO_Fleet_Web
             echo ' / <a href="' . esc_url(self::url()) . '">Signal Fleet</a>';
         }
         echo '</nav><h1>Signal Fleet</h1>';
+        self::help();
         if (is_string($notice)) {
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
@@ -129,6 +130,27 @@ final class CM_FIDO_Fleet_Web
         echo '</main>';
         CM_FIDO_Page_Layout::footer();
         exit;
+    }
+
+    private static function help(): void
+    {
+        ?>
+        <details class="fleet-help">
+            <summary>How to play Signal Fleet</summary>
+            <h2>Start or join a game</h2>
+            <p>Choose <strong>Play the computer</strong> to start immediately. For two to four callers, start a game and share its number, or join one under <strong>Open games</strong>. Play starts when all seats fill. Return through <strong>Your games</strong> to continue.</p>
+            <h2>Take a shot</h2>
+            <p>Each player gets three ships, placed automatically on a 5×5 board. One covers three squares and the other two cover two each. Hit all seven ship squares to knock out a fleet. The last fleet afloat wins. If all remaining fleets sink together, the game ends in a draw.</p>
+            <p>Choose a dot (·) on an active opponent’s board to fire immediately. For example, B4 is column B, row 4. In a group game, check the player number above the board first.</p>
+            <p>■ marks your ships. A queued shot (?) becomes a hit (×) or miss (○) when the round resolves.</p>
+            <h2>Check the round</h2>
+            <p>In <code>G42 R20261230 P1 2 LEFT</code>, you are player 1 in game 42 with two shots left. The round is the UTC date. You have two shots per game each UTC day, shared across web, terminal and JS8.</p>
+            <p>Shots resolve together when all active players finish or at 00:00 UTC. Unused shots expire. Refresh the board for results. Retrying the same shot in the same round costs no extra turn.</p>
+            <h2>Switch devices</h2>
+            <p>Use the same linked account. At the Node or Doors prompt, enter <code>GAME MINE</code> to find your game, <code>GAME STATUS 42</code> to see game 42, or <code>GAME HELP</code> for commands.</p>
+            <p>If the BBS supports JS8, link an approved callsign and choose <strong>Enable JS8 play</strong> in the lobby. Enter <code>GAME HELP JS8</code> at the terminal for directed message examples. Radio traffic is public and callsigns can be impersonated.</p>
+        </details>
+        <?php
     }
 
     private static function lobby(string $player, int $userId): void

@@ -105,6 +105,19 @@ try {
     $terminalNow = time();
     $terminalGame = CM_FIDO_Fleet::create($a, 1, $token . 'TERM', $terminalNow);
     $games[] = $terminalGame;
+    $help = CM_FIDO_Fleet_Commands::run($a, 'HELP', $now)['text'];
+    foreach (['', '?'] as $alias) {
+        fleet_check(CM_FIDO_Fleet_Commands::run($a, $alias, $now)['text'] === $help, "help alias GAME $alias");
+    }
+    $radioHelp = CM_FIDO_Fleet_Commands::run($a, 'HELP', $now, true)['text'];
+    fleet_check(!str_contains($radioHelp, "\n") && CM_FIDO_JS8_Mail::fitsRadio('GAME-RESULT FLEET ' . $radioHelp),
+        'radio help stays compact');
+    ob_start();
+    (new ReflectionMethod(CM_FIDO_Fleet_Web::class, 'help'))->invoke(null);
+    $guide = ob_get_clean();
+    fleet_check(str_contains($guide, '<summary>How to play Signal Fleet</summary>')
+        && str_contains($guide, '00:00 UTC') && str_contains($guide, 'GAME HELP JS8')
+        && !str_contains($guide, '<form'), 'web help explains play without submitting actions');
     $station = ['bbs_name' => 'Test', 'callsign' => 'TEST1', 'node' => 'TEST'];
     $dispatch = new ReflectionMethod(CM_FIDO_Packet_Terminal_Session::class, 'dispatch');
     foreach (['telnet', 'ssh', 'web', 'axip', 'packet', 'bpq', 'vara'] as $mode) {
@@ -113,6 +126,12 @@ try {
         (new ReflectionProperty($session, 'userId'))->setValue($session, $users[0]);
         (new ReflectionProperty($session, 'loginStage'))->setValue($session, '');
         (new ReflectionProperty($session, 'expert'))->setValue($session, true);
+        foreach (['GAME HELP' => 'GAME NEW SOLO', 'GAME HELP PLAY' => '00:00 UTC',
+            'GAME HELP JS8' => 'MSG GAME FLEET STATUS'] as $command => $expected) {
+            $session->output = '';
+            $dispatch->invoke($session, $command);
+            fleet_check(str_contains($session->output, $expected), "$mode shows $command");
+        }
         $session->output = '';
         $dispatch->invoke($session, "GAME FIRE $terminalGame $terminalRound C2");
         fleet_check(str_contains($session->output, '1 LEFT') && str_contains($session->output, 'C2 ACCEPTED'),

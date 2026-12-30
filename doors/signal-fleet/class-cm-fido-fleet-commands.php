@@ -48,9 +48,11 @@ final class CM_FIDO_Fleet_Commands
         if (strlen($input) > 96) {
             throw new DomainException('Command is too long.');
         }
-        if ($input === '' || $input === 'HELP') {
-            return ['text' => $radio ? 'NEW SOLO OR NEW 2-4 WITH REQUEST ID. OPEN, MINE, JOIN ID, STATUS ID, BOARD ID P2, FIRE ID RYYYYMMDD B4 OR P2 B4.'
-                : "Signal Fleet\nGAME NEW SOLO or GAME NEW 2, 3 or 4\nGAME MINE [before-id] or GAME OPEN [before-id]\nGAME JOIN id or GAME STATUS id\nGAME FIRE id RYYYYMMDD B4 (use P2 B4 to select an opponent)\nGAME RF ON or GAME RF OFF for JS8 play", 'id' => 0];
+        if ($radio && ($input === '' || $input === 'HELP')) {
+            return ['text' => 'NEW SOLO OR NEW 2-4 WITH REQUEST ID. OPEN, MINE, JOIN ID, STATUS ID, BOARD ID P2, FIRE ID RYYYYMMDD B4 OR P2 B4.', 'id' => 0];
+        }
+        if (!$radio && in_array($input, ['', '?', 'HELP', 'HELP PLAY', 'HELP JS8'], true)) {
+            return ['text' => self::help($input), 'id' => 0];
         }
         if (preg_match('/\ANEW (SOLO|[234])(?: ([A-Z0-9]{1,16}))?\z/D', $input, $parts)) {
             if ($radio && !isset($parts[2])) {
@@ -90,7 +92,64 @@ final class CM_FIDO_Fleet_Commands
             $shot = [$parts[2], $parts[3] === '' ? null : (int) $parts[3] - 1, $cell];
             return self::display(CM_FIDO_Fleet::access((int) $parts[1], $player, $now, 'fire', $shot), $radio, $ansi);
         }
-        throw new DomainException('Unknown command. Use HELP.');
+        throw new DomainException($radio ? 'Unknown command. Use HELP.' : 'Unknown command. Use GAME HELP.');
+    }
+
+    private static function help(string $input): string
+    {
+        return match ($input) {
+            'HELP PLAY' => <<<'HELP'
+Signal Fleet - How to play
+Each 5x5 board hides three ships of length 3, 2 and 2.
+Hit all seven ship squares to knock out a fleet. Last fleet wins.
+If all remaining fleets sink together, the game is a draw.
+
+GAME STATUS 42 shows your boards. Example G42 R20261230 P1 2 LEFT
+You are P1 in game 42 with two shots left. Copy the displayed round.
+GAME FIRE 42 R20261230 B4     Aim at column B, row 4.
+GAME FIRE 42 R20261230 P3 B4  Pick a target in a 3 or 4 player game.
+Use your own game number, round and an active opponent's seat.
+. unknown   S your ship   ? queued   X hit   O miss
+
+You get two shots per game per UTC day across all interfaces.
+Shots resolve together when all active players finish or at 00:00 UTC.
+Unused shots expire. Check GAME STATUS 42 for results and the new round.
+Retrying the same round, target and square costs no extra shot.
+GAME HELP for commands. GAME HELP JS8 for radio play.
+HELP,
+            'HELP JS8' => <<<'HELP'
+Signal Fleet - JS8 play
+Use an approved linked callsign on a BBS with JS8 games enabled.
+GAME RF ON opts in. GAME RF OFF revokes access. Use these at the BBS.
+Radio traffic is public and callsigns can be impersonated.
+
+Directed JS8 examples (replace KO4YAW with the BBS callsign)
+KO4YAW MSG GAME FLEET NEW SOLO A17
+KO4YAW MSG GAME FLEET STATUS 42
+KO4YAW MSG GAME FLEET BOARD 42 P2
+KO4YAW MSG GAME FLEET FIRE 42 R20261230 P2 B4
+Use a fresh request ID like A17 per new game. Reuse it on retries.
+Use the game number and round from the GAME-RESULT FLEET reply.
+BOARD returns rows 1-5 separated by / and hides unhit ships.
+Retry the exact shot if a reply is lost. Check GAME MINE on the BBS.
+HELP,
+            default => <<<'HELP'
+Signal Fleet - Sink the other fleets before they sink yours.
+GAME NEW SOLO   Play the computer. Ships are placed for you.
+GAME NEW 2      Start a duel. Use GAME NEW 3 or GAME NEW 4 for groups.
+GAME OPEN       Find games. Play starts when all seats fill.
+GAME JOIN 42    Take a seat in game 42.
+GAME MINE       List your games. Add a game number for older entries.
+GAME STATUS 42  See boards, your seat, the round and shots left.
+GAME FIRE 42 R20261230 B4     Fire at column B, row 4.
+GAME FIRE 42 R20261230 P3 B4  Include the target seat for 3-4 players.
+Replace 42 and R20261230 with your game number and current round.
+Two shots per game per UTC day, shared with web and JS8.
+GAME HELP PLAY  Rules, board symbols, results and retries.
+GAME HELP JS8   Radio examples and GAME RF ON or GAME RF OFF.
+GAME HELP       Show these commands again.
+HELP,
+        };
     }
 
     public static function summary(array $view): string
@@ -140,6 +199,9 @@ final class CM_FIDO_Fleet_Commands
                 }
             }
             $lines[] = 'S ship, X hit, O miss, ? queued';
+        }
+        if (!$radio) {
+            $lines[] = 'GAME HELP for commands or GAME HELP PLAY for rules.';
         }
         return ['text' => implode($radio ? ' / ' : "\n", $lines), 'id' => $view['id']];
     }
