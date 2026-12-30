@@ -71,6 +71,8 @@ $zone = 41023;
 $primary = '1:104/125';
 $local = "$zone:100/999@zonefixture";
 $hub = "$zone:100/100@zonefixture";
+$second_local = '41024:100/999@secondfixture';
+$second_hub = '41024:100/100@secondfixture';
 $fidonet_hub = '1:154/10@fidonet';
 $final = "$zone:100/101@zonefixture";
 $wire_tag = 'FIXTURE.' . $token;
@@ -78,12 +80,13 @@ $local_tag = $zone . '.' . $wire_tag;
 $root = sys_get_temp_dir() . '/cm-fido-networks-' . $token;
 mkdir($root, 0700);
 $settings = array_replace(CM_FIDO_Settings::defaults(), [
-    'primary_aka'=>$primary,'additional_akas'=>$local,'isolated_ftn_akas'=>$local,
+    'primary_aka'=>$primary,'additional_akas'=>"$local\n$second_local",'isolated_ftn_akas'=>"$local\n$second_local",
     'bbs_name'=>'FTN regression','receive_directory'=>$root . '/worker',
 ]);
 $nodes = [
     ['address'=>$fidonet_hub,'enabled'=>1,'endpoint_host'=>'127.0.0.1','endpoint_port'=>9,'binkp_password'=>'test-fido','packet_password'=>'FIXTURE1'],
-    ['address'=>$hub,'enabled'=>1,'endpoint_host'=>'127.0.0.1','endpoint_port'=>9,'binkp_password'=>'test-isolated','packet_password'=>'FIXTURE2'],
+    ['address'=>$hub,'enabled'=>1,'endpoint_host'=>'127.0.0.1','endpoint_port'=>9,'binkp_password'=>'test-isolated','packet_password'=>'FIXTURE2','areafix_password'=>'test-areafix'],
+    ['address'=>$second_hub,'enabled'=>1,'endpoint_host'=>'127.0.0.1','endpoint_port'=>9],
 ];
 $routes = [
     ['id'=>'legacy-test-default','enabled'=>1,'match_type'=>'default','next_hop'=>$fidonet_hub],
@@ -99,18 +102,32 @@ $quarantine_table = $wpdb->prefix . 'cm_fido_echo_quarantine';
 $outbox = $wpdb->prefix . 'cm_fido_outbox';
 $fido_area = $isolation_area = 0;
 $now = current_time('mysql', true);
-$draft = ['address'=>$final,'recipient'=>'Fixture Recipient','subject'=>$token,'body'=>'A private test message.'];
+$draft = ['address'=>CM_FIDO_FTN_Networks::numeric($final),'recipient'=>'Fixture Recipient','subject'=>$token,'body'=>'A private test message.'];
+$areafix_command = '+FIXTURE.' . $token;
+$second_subject = 'Second zone ' . $token;
 try {
-    ftn_check(CM_FIDO_FTN_Networks::validate($settings) === $local, 'arbitrary configured zone selects its assigned AKA');
+    ftn_check(CM_FIDO_FTN_Networks::validate($settings) === "$local\n$second_local", 'each arbitrary configured zone selects its assigned AKA');
     ftn_check(CM_FIDO_FTN_Networks::validate(array_replace($settings, ['additional_akas'=>''])) === null,
         'isolated AKA must be an additional address');
     ftn_check(CM_FIDO_FTN_Networks::validate(array_replace($settings, ['isolated_ftn_akas'=>"$local\n$local"])) === null,
         'ambiguous isolated zone is rejected');
     $system = cm_fido_binkp_load_system(['wp_path'=>$wpRoot,'server_name'=>'localhost','port'=>null]);
-    ftn_check($system['akas'] === [$primary . '@fidonet', $local], 'BinkP startup retains the primary-first AKA list');
+    $expected_akas = [$primary . '@fidonet', $local, $second_local];
+    ftn_check($system['akas'] === $expected_akas, 'BinkP startup retains the primary-first AKA list');
     $isolated_peer = $system['peers'][$hub];
     $other_peer = $system['peers'][$fidonet_hub];
     ftn_check(CM_FIDO_Messages::preview_outbound_route($final)['next_hop_address'] === $hub, 'zone route selects its own hub');
+    ftn_check((CM_FIDO_Messages::preview_outbound_route("$zone:100/100")['next_hop_address'] ?? '') === $hub
+        && (CM_FIDO_Messages::preview_outbound_route('41024:100/100')['next_hop_address'] ?? '') === $second_hub,
+        'bare destinations select the exact peer in each isolated domain');
+    ftn_check(CM_FIDO_Messages::preview_outbound_route('41024:100/100@fidonet') === null,
+        'an explicit domain is kept when resolving an outbound route');
+    $routes[] = ['id'=>'exact-second-zone','enabled'=>1,'match_type'=>'exact','match_value'=>'41024:100/101',
+        'next_hop'=>'41024:100/100','message_address'=>'41024:100/100'];
+    $exact_route = CM_FIDO_Messages::preview_outbound_route('41024:100/101');
+    ftn_check(($exact_route['next_hop_address'] ?? '') === $second_hub && $exact_route['message_address'] === $second_hub,
+        'bare exact-route addresses use the configured domain of their zone');
+    array_pop($routes);
     ftn_check(CM_FIDO_Messages::preview_outbound_route('1:120/123')['next_hop_address'] === $fidonet_hub,
         'existing FidoNet default route is preserved');
     $isolated_route = array_pop($routes);
@@ -120,7 +137,7 @@ try {
     array_pop($routes);
     $routes[] = $isolated_route;
     ftn_check(CM_FIDO_Messages::resolve_direct_peer($final) === null
-        && CM_FIDO_Messages::resolve_direct_peer($hub)['next_hop_address'] === $hub,
+        && CM_FIDO_Messages::resolve_direct_peer("$zone:100/100")['next_hop_address'] === $hub,
         'isolated Crash / Direct requires an exact saved endpoint');
 
     $area = ['area_tag'=>$wire_tag,'display_name'=>$wire_tag,'description'=>'','enabled'=>1,
@@ -175,12 +192,21 @@ try {
         'isolated auto-add uses the source network and a separate local tag');
 
     ftn_check(!is_wp_error(CM_FIDO_Messages::queue_netmail($owner,$draft)), 'isolated netmail queues via the normal entry point');
+    ftn_check(!is_wp_error(CM_FIDO_Messages::queue_netmail($owner, array_replace($draft, [
+        'address'=>'41024:100/100','subject'=>$second_subject,
+    ]), true)), 'a second isolated zone supports Crash / Direct from a bare destination');
+    $second = $wpdb->get_row($wpdb->prepare('SELECT recipient_address,origin_aka,next_hop_address FROM %i WHERE subject=%s',
+        $outbox, $second_subject), ARRAY_A);
+    ftn_check($second === ['recipient_address'=>$second_hub,'origin_aka'=>$second_local,'next_hop_address'=>$second_hub],
+        'a second isolated zone queues its own recipient, sender and next hop');
+    $wpdb->delete($outbox,['subject'=>$second_subject]);
     $draft['address'] = '1:120/123';
     ftn_check(!is_wp_error(CM_FIDO_Messages::queue_netmail($owner,$draft)), 'legacy netmail queues via the normal entry point');
-    $queued = $wpdb->get_results($wpdb->prepare('SELECT origin_aka,msgid FROM %i WHERE subject=%s ORDER BY id', $outbox, $token),ARRAY_A);
-    ftn_check(count($queued) === 2 && $queued[0]['origin_aka'] === $local
+    $queued = $wpdb->get_results($wpdb->prepare('SELECT recipient_address,origin_aka,msgid FROM %i WHERE subject=%s ORDER BY id', $outbox, $token),ARRAY_A);
+    ftn_check(count($queued) === 2 && $queued[0]['recipient_address'] === $final && $queued[0]['origin_aka'] === $local
         && str_starts_with($queued[0]['msgid'],"$zone:100/999 ")
-        && $queued[1]['origin_aka'] === '' && str_starts_with($queued[1]['msgid'], $primary . ' '),
+        && $queued[1]['recipient_address'] === '1:120/123@fidonet' && $queued[1]['origin_aka'] === ''
+        && str_starts_with($queued[1]['msgid'], $primary . ' '),
         'netmail persists the isolated sender and retains the legacy message ID format');
     $pickup = cm_fido_binkp_claim_outbound_packets([$hub,$fidonet_hub],$system,$isolated_peer,true);
     ftn_check(count($pickup) === 1 && $pickup[0]['message_count'] === 1 && $pickup[0]['address'] === $hub
@@ -201,15 +227,26 @@ try {
     $unassigned = $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE status=%s AND subject<>%s', $outbox,'queued',$token));
     ftn_check((int) $unassigned === 0, 'disposable outbox contains only the controlled netmail deliveries');
     [$event,$packet] = ftn_exchange($root,$nodes[1],$local,[CM_FIDO_Messages::class,'process_outbound_queue']);
-    ftn_check($event['remote_akas'] === [$primary . '@fidonet',$local]
+    ftn_check($event['remote_akas'] === $expected_akas
         && str_contains($packet,"\x01INTL $zone:100/101 $zone:100/999\r"),
         'isolated netmail completes normal BinkP with both advertised AKAs and its own packet sender');
     [$event,$packet] = ftn_exchange($root,$nodes[0],$primary,[CM_FIDO_Messages::class,'process_outbound_queue']);
-    ftn_check($event['remote_akas'] === [$primary . '@fidonet',$local]
+    ftn_check($event['remote_akas'] === $expected_akas
         && str_contains($packet,"\x01INTL 1:120/123 $primary\r"),
         'legacy netmail completes normal BinkP with the original sender');
     $statuses = $wpdb->get_col($wpdb->prepare('SELECT status FROM %i WHERE subject=%s ORDER BY id',$outbox,$token));
     ftn_check($statuses === ['sent','sent'], 'the normal M_GOT marks both netmail deliveries sent');
+
+    wp_set_current_user((int) $administrator);
+    ftn_check(CM_FIDO_Messages::queue_areafix_request("$zone:100/100", [$areafix_command])['success'],
+        'AreaFix accepts a bare isolated-zone peer address');
+    $request = $wpdb->get_row($wpdb->prepare('SELECT recipient_address,origin_aka,next_hop_address FROM %i WHERE body=%s',
+        $outbox, $areafix_command), ARRAY_A);
+    ftn_check($request === ['recipient_address'=>$hub,'origin_aka'=>$local,'next_hop_address'=>$hub],
+        'AreaFix queues both the isolated destination and sender');
+    [$event,$packet] = ftn_exchange($root,$nodes[1],$local,[CM_FIDO_Messages::class,'process_outbound_queue']);
+    ftn_check($event['remote_akas'] === $expected_akas && str_contains($packet,"\x01INTL $zone:100/100 $zone:100/999\r")
+        && str_contains($packet, $areafix_command), 'AreaFix completes over BinkP with the isolated sender and recipient');
 
     ftn_check(!is_wp_error(CM_FIDO_EchoMail::nntp_submit((int) $administrator,$isolation_area,'Outbound ' . $token,'A local echomail post.',0)),
         'local echomail composer queues the isolated area');
@@ -223,7 +260,7 @@ try {
             throw new RuntimeException('Echomail delivery did not complete: ' . ($result->last_error ?? 'no queue row'));
         }
     });
-    ftn_check($event['remote_akas'] === [$primary . '@fidonet',$local] && str_contains($packet,"AREA:$wire_tag\r")
+    ftn_check($event['remote_akas'] === $expected_akas && str_contains($packet,"AREA:$wire_tag\r")
         && str_contains($packet,"($zone:100/999)\r") && str_contains($packet,"\x01MSGID: $zone:100/999 ")
         && str_contains($packet,"\x01PATH: 100/999\r"), 'isolated echomail completes normal BinkP with its wire tag, Origin, MSGID and PATH');
     ftn_check($wpdb->get_var($wpdb->prepare('SELECT status FROM %i WHERE area_id=%d',$deliveries_table,$isolation_area)) === 'sent',
@@ -239,6 +276,8 @@ try {
         $wpdb->delete($quarantine_table,['area_tag'=>$tag]);
     }
     $wpdb->delete($outbox,['subject'=>$token]);
+    $wpdb->delete($outbox,['subject'=>$second_subject]);
+    $wpdb->delete($outbox,['body'=>$areafix_command]);
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
         RecursiveIteratorIterator::CHILD_FIRST);
     foreach ($files as $file) {

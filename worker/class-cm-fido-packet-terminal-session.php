@@ -3515,7 +3515,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 break;
             case 'address':
-                $address = CM_FIDO_Messages::canonical_aka($value);
+                $address = CM_FIDO_FTN_Networks::canonical_aka($value, '');
                 if ($address === null) {
                     $this->printLine('Enter a valid FTN address.');
                 } else {

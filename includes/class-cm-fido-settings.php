@@ -889,6 +889,7 @@ final class CM_FIDO_Settings
             }
         }
 
+        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(self::OPTION_NAME, []));
         $enabled_nodes = [];
         $nodes = get_option(self::NODES_OPTION_NAME, []);
         if (is_array($nodes)) {
@@ -896,8 +897,8 @@ final class CM_FIDO_Settings
                 if (!is_array($node) || empty($node['enabled'])) {
                     continue;
                 }
-                $address = self::normalize_aka((string) ($node['address'] ?? ''));
-                if ($address !== null && $address !== '') {
+                $address = CM_FIDO_FTN_Networks::link_aka((string) ($node['address'] ?? ''), $zones);
+                if ($address !== null) {
                     $enabled_nodes[$address] = $node;
                 }
             }
@@ -915,7 +916,7 @@ final class CM_FIDO_Settings
             }
             $type = sanitize_key((string) ($row['match_type'] ?? ''));
             $raw_match = trim(sanitize_text_field((string) ($row['match_value'] ?? '')));
-            $next_hop = self::normalize_aka((string) ($row['next_hop'] ?? ''));
+            $next_hop = CM_FIDO_FTN_Networks::link_aka((string) ($row['next_hop'] ?? ''), $zones);
             $id = sanitize_text_field((string) ($row['id'] ?? ''));
             $previous = $current_by_id[$id] ?? [];
             if ($type === '' && $raw_match === '' && trim((string) ($row['next_hop'] ?? '')) === '') {
@@ -926,13 +927,10 @@ final class CM_FIDO_Settings
                 continue;
             }
             if ($type === 'exact') {
-                $match = self::normalize_aka($raw_match);
-                if ($match === null || $match === '') {
+                $match = CM_FIDO_FTN_Networks::link_aka($raw_match, $zones);
+                if ($match === null) {
                     $messages[] = __('An exact route requires a valid Zone:Net/Node address.', 'anything-goes-bbs');
                     continue;
-                }
-                if (strpos($match, '@') === false) {
-                    $match .= '@fidonet';
                 }
                 $raw_match = $match;
             } elseif ($type === 'net') {
@@ -950,7 +948,7 @@ final class CM_FIDO_Settings
             } else {
                 $raw_match = '';
             }
-            if ($next_hop === null || $next_hop === '' || !isset($enabled_nodes[$next_hop])) {
+            if ($next_hop === null || !isset($enabled_nodes[$next_hop])) {
                 $messages[] = __('Every route must point to an enabled remote node. Configure and enable that BinkP peer first.', 'anything-goes-bbs');
                 continue;
             }
@@ -977,13 +975,10 @@ final class CM_FIDO_Settings
             $message_address = '';
             $raw_message_address = trim(sanitize_text_field((string) ($row['message_address'] ?? '')));
             if ($raw_message_address !== '') {
-                $message_address = self::normalize_aka($raw_message_address);
-                if ($message_address === null || $message_address === '') {
+                $message_address = CM_FIDO_FTN_Networks::link_aka($raw_message_address, $zones);
+                if ($message_address === null) {
                     $messages[] = __('A message routing AKA must be a valid Zone:Net/Node address or left blank.', 'anything-goes-bbs');
                     continue;
-                }
-                if (strpos($message_address, '@') === false) {
-                    $message_address .= '@fidonet';
                 }
             }
             $clean[] = [
@@ -1023,6 +1018,7 @@ final class CM_FIDO_Settings
     {
         $routes = get_option(self::ROUTES_OPTION_NAME, []);
         $routes = is_array($routes) ? array_values(array_filter($routes, 'is_array')) : [];
+        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(self::OPTION_NAME, []));
         $nodes = get_option(self::NODES_OPTION_NAME, []);
         $nodes = is_array($nodes) ? array_values(array_filter($nodes, static function ($node): bool {
             return is_array($node) && !empty($node['enabled']) && !empty($node['address']);
@@ -1072,8 +1068,8 @@ final class CM_FIDO_Settings
                             <td><input type="text" class="regular-text" maxlength="128" name="routes[<?php echo (int) $index; ?>][match_value]" value="<?php echo esc_attr((string) ($route['match_value'] ?? '')); ?>" placeholder="2:451/666, 2:451, or 2" /></td>
                             <td><select name="routes[<?php echo (int) $index; ?>][next_hop]">
                                 <option value=""><?php echo esc_html__('Choose enabled peer', 'anything-goes-bbs'); ?></option>
-                                <?php foreach ($nodes as $node) : $peer = self::normalize_aka((string) $node['address']); if ($peer === null) { continue; } ?>
-                                    <option value="<?php echo esc_attr($peer); ?>" <?php selected((string) ($route['next_hop'] ?? ''), $peer); ?>><?php echo esc_html($peer); ?></option>
+                                <?php foreach ($nodes as $node) : $peer = CM_FIDO_FTN_Networks::link_aka((string) $node['address'], $zones); if ($peer === null) { continue; } ?>
+                                    <option value="<?php echo esc_attr($peer); ?>" <?php selected(CM_FIDO_FTN_Networks::link_aka((string) ($route['next_hop'] ?? ''), $zones), $peer); ?>><?php echo esc_html($peer); ?></option>
                                 <?php endforeach; ?>
                             </select></td>
                             <td><input type="text" class="regular-text" maxlength="128" name="routes[<?php echo (int) $index; ?>][message_address]" value="<?php echo esc_attr((string) ($route['message_address'] ?? '')); ?>" placeholder="Leave blank to address final node" /></td>

@@ -464,7 +464,9 @@ final class CM_FIDO_Messages
         if (!CM_FIDO_Terminal_Callers::verified((int) ($owner['user_id'] ?? 0), (int) ($owner['packet_id'] ?? 0))) {
             return new WP_Error('netmail_verification', __('Verify your BBS account before sending netmail. You can still contact SYSOP.', 'anything-goes-bbs'));
         }
-        $address = self::canonical_aka(sanitize_text_field($draft['address']));
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $zones = CM_FIDO_FTN_Networks::configured($settings);
+        $address = CM_FIDO_FTN_Networks::link_aka(sanitize_text_field($draft['address']), $zones);
         $to_name = self::outbound_field($draft['recipient']);
         $subject = self::outbound_field($draft['subject']);
         $body = str_replace("\0", '', sanitize_textarea_field($draft['body']));
@@ -475,14 +477,13 @@ final class CM_FIDO_Messages
         if ($from_name === '') {
             return new WP_Error('missing_name', __('A sender name is required.', 'anything-goes-bbs'));
         }
-        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
-        $isolated_origin = CM_FIDO_FTN_Networks::configured($settings)[CM_FIDO_FTN_Networks::zone($address)] ?? '';
+        $isolated_origin = $zones[CM_FIDO_FTN_Networks::zone($address)] ?? '';
         $origin = self::canonical_aka($isolated_origin ?: (string) $settings['primary_aka']);
         if ($origin === null) {
             return new WP_Error('missing_origin', __('The site administrator has not configured a valid primary FTN address.', 'anything-goes-bbs'));
         }
         $route = $crash_direct ? self::resolve_direct_peer($address) : self::resolve_outbound_route($address);
-        $reply_msgid = $reply && self::canonical_aka((string) $reply->origin_address) === $address
+        $reply_msgid = $reply && CM_FIDO_FTN_Networks::link_aka((string) $reply->origin_address, $zones) === $address
             && self::normalize_name((string) $reply->from_name) === self::normalize_name($to_name)
             ? self::clean_field((string) $reply->msgid, 255) : '';
         global $wpdb;
@@ -547,7 +548,9 @@ final class CM_FIDO_Messages
         if (!current_user_can('manage_options')) {
             return ['success' => false, 'message' => __('Only an administrator can send AreaFix requests.', 'anything-goes-bbs')];
         }
-        $address = self::canonical_aka($address);
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $zones = CM_FIDO_FTN_Networks::configured($settings);
+        $address = CM_FIDO_FTN_Networks::link_aka($address, $zones);
         $node = $address !== null ? self::find_enabled_node($address) : null;
         if ($node === null) {
             return ['success' => false, 'message' => __('Select an enabled remote node configured for AreaFix.', 'anything-goes-bbs')];
@@ -582,8 +585,7 @@ final class CM_FIDO_Messages
         if (empty($endpoint['host'])) {
             return ['success' => false, 'message' => __('The selected AreaFix peer has no usable BinkP endpoint.', 'anything-goes-bbs')];
         }
-        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
-        $isolated_origin = CM_FIDO_FTN_Networks::configured($settings)[CM_FIDO_FTN_Networks::zone($address)] ?? '';
+        $isolated_origin = $zones[CM_FIDO_FTN_Networks::zone($address)] ?? '';
         $origin = self::canonical_aka($isolated_origin ?: (string) ($settings['primary_aka'] ?? ''));
         if ($origin === null) {
             return ['success' => false, 'message' => __('Configure a valid primary FTN address before sending AreaFix requests.', 'anything-goes-bbs')];
@@ -984,11 +986,11 @@ final class CM_FIDO_Messages
     /** Resolve Crash / Direct using only the exact active recipient nodelist entry. */
     public static function resolve_direct_peer(string $recipient_address): ?array
     {
-        $recipient = self::canonical_aka($recipient_address);
+        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $recipient = CM_FIDO_FTN_Networks::link_aka($recipient_address, $zones);
         if ($recipient === null) {
             return null;
         }
-        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         if (CM_FIDO_FTN_Networks::scope($recipient, $zones) !== 0) {
             $peer = self::find_enabled_node($recipient);
             if ($peer === null) {
@@ -1068,17 +1070,17 @@ final class CM_FIDO_Messages
     /** Resolve a final recipient to an enabled direct peer or explicit route. */
     private static function resolve_outbound_route(string $recipient_address): ?array
     {
-        $recipient = self::canonical_aka($recipient_address);
+        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $zones = CM_FIDO_FTN_Networks::configured($settings);
+        $recipient = CM_FIDO_FTN_Networks::link_aka($recipient_address, $zones);
         if ($recipient === null) {
             return null;
         }
         $peers = [];
-        foreach (self::enabled_nodes() as $node) {
+        foreach (self::enabled_nodes($zones) as $node) {
             $peers[(string) $node['address']] = $node;
         }
         $routes = get_option(CM_FIDO_Settings::ROUTES_OPTION_NAME, []);
-        $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
-        $zones = CM_FIDO_FTN_Networks::configured($settings);
         $scope = CM_FIDO_FTN_Networks::scope($recipient, $zones);
         $matches = [];
         if (is_array($routes)) {
@@ -1091,7 +1093,7 @@ final class CM_FIDO_Messages
                 $value = strtolower((string) ($rule['match_value'] ?? ''));
                 $specificity = 0;
                 $matches_rule = false;
-                if ($type === 'exact' && self::canonical_aka((string) ($rule['match_value'] ?? '')) === $recipient) {
+                if ($type === 'exact' && CM_FIDO_FTN_Networks::link_aka($value, $zones) === $recipient) {
                     $matches_rule = true;
                     $specificity = 4;
                 } elseif ($type === 'net' && $value === $zone . ':' . $net) {
@@ -1101,7 +1103,7 @@ final class CM_FIDO_Messages
                     $matches_rule = true;
                     $specificity = 2;
                 } elseif ($type === 'default') {
-                    $default_peer = self::canonical_aka((string) ($rule['next_hop'] ?? '')) ?? '';
+                    $default_peer = CM_FIDO_FTN_Networks::link_aka((string) ($rule['next_hop'] ?? ''), $zones) ?? '';
                     $matches_rule = CM_FIDO_FTN_Networks::scope($default_peer, $zones) === $scope;
                     $specificity = 1;
                 }
@@ -1120,8 +1122,8 @@ final class CM_FIDO_Messages
                 continue;
             }
             $rule = $match['rule'];
-            $next_hop = self::canonical_aka((string) ($rule['next_hop'] ?? ''));
-            $message_address = self::canonical_aka((string) ($rule['message_address'] ?? '')) ?: '';
+            $next_hop = CM_FIDO_FTN_Networks::link_aka((string) ($rule['next_hop'] ?? ''), $zones);
+            $message_address = CM_FIDO_FTN_Networks::link_aka((string) ($rule['message_address'] ?? ''), $zones) ?? '';
             if ($next_hop === null || !isset($peers[$next_hop]) || !CM_FIDO_FTN_Networks::allows_delivery(
                 $recipient, $next_hop, $message_address, $zones[$scope] ?? '', $zones)) {
                 return null;
@@ -1166,8 +1168,8 @@ final class CM_FIDO_Messages
                 continue;
             }
             $rule = $match['rule'];
-            $next_hop = self::canonical_aka((string) ($rule['next_hop'] ?? ''));
-            $message_address = self::canonical_aka((string) ($rule['message_address'] ?? '')) ?: '';
+            $next_hop = CM_FIDO_FTN_Networks::link_aka((string) ($rule['next_hop'] ?? ''), $zones);
+            $message_address = CM_FIDO_FTN_Networks::link_aka((string) ($rule['message_address'] ?? ''), $zones) ?? '';
             if ($next_hop === null || !isset($peers[$next_hop]) || !CM_FIDO_FTN_Networks::allows_delivery(
                 $recipient, $next_hop, $message_address, $zones[$scope] ?? '', $zones)) {
                 return null;
@@ -1312,7 +1314,8 @@ final class CM_FIDO_Messages
 
     private static function find_enabled_node(string $address): ?array
     {
-        $wanted = self::canonical_aka($address);
+        $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $wanted = CM_FIDO_FTN_Networks::link_aka($address, $zones);
         $nodes = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
         if ($wanted === null || !is_array($nodes)) {
             return null;
@@ -1321,7 +1324,7 @@ final class CM_FIDO_Messages
             if (!is_array($node) || empty($node['enabled'])) {
                 continue;
             }
-            $candidate = self::canonical_aka((string) ($node['address'] ?? ''));
+            $candidate = CM_FIDO_FTN_Networks::link_aka((string) ($node['address'] ?? ''), $zones);
             if ($candidate === $wanted) {
                 $node['address'] = $candidate;
                 return $node;
@@ -2661,7 +2664,7 @@ final class CM_FIDO_Messages
             if ($original) {
                 if ($reply_id > 0) {
                     $to_name = self::truncate_utf8(self::outbound_field((string) $original->from_name), 36);
-                    $selected_address = self::canonical_aka((string) $original->origin_address) ?? '';
+                    $selected_address = CM_FIDO_FTN_Networks::canonical_aka((string) $original->origin_address, '') ?? '';
                     $subject = self::reply_subject((string) $original->subject);
                     $context_notice = __('Replying to the original sender. The quoted text is editable before sending.', 'anything-goes-bbs');
                     if ($selected_address === '') {
@@ -2692,7 +2695,7 @@ final class CM_FIDO_Messages
             <label>
                 <span><?php echo esc_html__('Final recipient FTN address', 'anything-goes-bbs'); ?></span>
                 <input type="text" name="recipient_address" maxlength="128" value="<?php echo esc_attr($selected_address); ?>" placeholder="2:451/666" required autocomplete="off" />
-                <small><?php echo esc_html__('Use Zone:Net/Node, optionally with .Point or @domain. This is the destination user’s node, not necessarily the BinkP connection address.', 'anything-goes-bbs'); ?></small>
+                <small><?php echo esc_html__('Use Zone:Net/Node, optionally with .Point or @domain. If you omit the domain, an isolated zone uses its configured domain. Other zones default to fidonet.', 'anything-goes-bbs'); ?></small>
             </label>
             <label class="cm-fido-crash-direct-option">
                 <span class="cm-fido-check-option"><input type="checkbox" name="crash_direct" value="1" /><?php echo esc_html__('Crash / Direct: connect directly to the recipient node', 'anything-goes-bbs'); ?></span>
@@ -2706,7 +2709,7 @@ final class CM_FIDO_Messages
             <label>
                 <span><?php echo esc_html__('From', 'anything-goes-bbs'); ?></span>
                 <input type="text" value="<?php echo esc_attr($from); ?>" disabled />
-                <small><?php echo esc_html__('The sender name comes from your WordPress profile. The packet uses the site’s primary FTN address.', 'anything-goes-bbs'); ?></small>
+                <small><?php echo esc_html__('The sender name comes from your WordPress profile. Mail to an isolated zone uses that zone’s local AKA. Other mail uses the primary FTN address.', 'anything-goes-bbs'); ?></small>
             </label>
             <label>
                 <span><?php echo esc_html__('Subject', 'anything-goes-bbs'); ?></span>
@@ -2854,7 +2857,7 @@ final class CM_FIDO_Messages
     }
 
     /** Return enabled nodes with a usable endpoint for the composer. */
-    private static function enabled_nodes(): array
+    private static function enabled_nodes(array $zones): array
     {
         $nodes = get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []);
         if (!is_array($nodes)) {
@@ -2865,7 +2868,7 @@ final class CM_FIDO_Messages
             if (!is_array($node) || empty($node['enabled'])) {
                 continue;
             }
-            $address = self::canonical_aka((string) ($node['address'] ?? ''));
+            $address = CM_FIDO_FTN_Networks::link_aka((string) ($node['address'] ?? ''), $zones);
             if ($address === null) {
                 continue;
             }
