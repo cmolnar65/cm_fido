@@ -829,7 +829,9 @@ final class CM_FIDO_Packet_Users
 
     private static function personal_outbox_url(bool $show_all_incoming, bool $show_all_outgoing, int $page = 1): string
     {
-        $args = [];
+        $args = array_map('rawurlencode', CM_FIDO_Mailbox_UI::listParams(false) + CM_FIDO_Mailbox_UI::listParams(true));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only inbox pagination.
+        if (isset($_GET['paged'])) $args['paged'] = max(1, absint($_GET['paged']));
         if ($show_all_incoming) {
             $args['view'] = 'all';
         }
@@ -869,6 +871,20 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::outgoing_table();
         $scope = self::outgoing_personal_scope($show_all);
+        echo '<section class="cm-fido-outbox" id="packet-personal-outbox"><h2>' . esc_html__('Sent and queued messages', 'anything-goes-bbs') . '</h2>';
+        if (current_user_can('manage_options')) {
+            $switch_url = self::personal_outbox_url($show_all_incoming, !$show_all);
+            echo '<p><a class="cm-fido-mail-button" href="' . esc_url($switch_url . '#packet-personal-outbox') . '">'
+                . esc_html($show_all ? __('My outgoing personal mail', 'anything-goes-bbs') : __('See all outgoing personal mail', 'anything-goes-bbs')) . '</a></p>';
+        }
+        $hidden = [];
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only inbox pagination.
+        if (isset($_GET['paged'])) $hidden['paged'] = max(1, absint($_GET['paged']));
+        if ($show_all_incoming) $hidden['view'] = 'all';
+        if ($show_all) $hidden['outbox_view'] = 'all';
+        [$filter, $direction] = CM_FIDO_Mailbox_UI::outboxFilters(true, $hidden);
+        $scope .= $filter;
+        $port = CM_FIDO_Packet_Bulletins::mailboxPortColumn() ? 'mail_port' : '0';
         $per_page = 10;
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Mailbox predicates are prepared or selected from fixed SQL clauses. Use the prepared plugin query against current database state.
         $pages = max(1, (int) ceil((int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE {$scope}", $table)) / $per_page));
@@ -876,37 +892,30 @@ final class CM_FIDO_Packet_Users
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
-            "SELECT id,from_callsign,to_callsign,subject,state,state_detail,created_at,sent_at
-             FROM %i WHERE {$scope} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
+            "SELECT id,from_callsign,to_callsign,subject,state,state_detail,created_at,sent_at,bid_key,{$port} AS port,route_peer,route_target
+             FROM %i WHERE {$scope} ORDER BY COALESCE(sent_at,created_at) {$direction},id {$direction} LIMIT %d OFFSET %d",
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $table, $per_page, ($page - 1) * $per_page
         ));
         $url = self::personal_outbox_url($show_all_incoming, $show_all, $page);
-        echo '<section class="cm-fido-outbox" id="packet-personal-outbox"><h2>' . esc_html__('Sent and queued messages', 'anything-goes-bbs') . '</h2>';
-        if (current_user_can('manage_options')) {
-            $switch_url = self::personal_outbox_url($show_all_incoming, !$show_all);
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url($switch_url . '#packet-personal-outbox') . '">'
-                . esc_html($show_all ? __('My outgoing personal mail', 'anything-goes-bbs') : __('See all outgoing personal mail', 'anything-goes-bbs')) . '</a></p>';
-        }
         if (!$rows) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('No outgoing Personal Mail yet.', 'anything-goes-bbs') . '</div></section>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No matching outgoing Personal Mail.', 'anything-goes-bbs') . '</div></section>';
             return;
         }
-        echo '<ul class="cm-fido-message-list">';
+        $items = [];
         foreach ($rows as $row) {
-            $subject = $row->subject !== '' ? (string) $row->subject : __('(no subject)', 'anything-goes-bbs');
-            $message_url = add_query_arg('outgoing', (int) $row->id, $url);
-            $address = $show_all
-                /* translators: 1: sender callsign. 2: recipient callsign. */
-                ? sprintf(__('From %1$s to %2$s', 'anything-goes-bbs'), $row->from_callsign, $row->to_callsign)
-                /* translators: Recipient callsign. */
-                : sprintf(__('To %s', 'anything-goes-bbs'), $row->to_callsign);
-            echo '<li class="cm-fido-message-row cm-fido-outbox-row"><div class="cm-fido-message-summary">';
-            echo '<span class="cm-fido-field-label">' . esc_html($address) . '</span><a class="cm-fido-message-subject" href="'
-                . esc_url($message_url) . '">' . esc_html($subject) . '</a><p>' . esc_html(self::outgoing_personal_status($row)) . '</p></div>';
-            echo '<div class="cm-fido-message-date">' . esc_html(self::personal_received_date((string) ($row->sent_at ?: $row->created_at))) . '</div></li>';
+            $items[] = [
+                'key'=>'sp'.$row->id, 'mode'=>str_starts_with((string)$row->bid_key, 'JS8-') ? 'JS8' : 'Packet',
+                'port'=>(int)$row->port, 'via'=>$row->route_peer ?: $row->route_target,
+                'peer'=>$row->to_callsign, 'subject'=>$row->subject,
+                /* translators: %s: sender callsign. */
+                'detail'=>$show_all ? sprintf(__('From %s', 'anything-goes-bbs'), $row->from_callsign) : '',
+                'url'=>add_query_arg('outgoing', (int)$row->id, $url),
+                'stamp'=>$row->sent_at ?: $row->created_at, 'seen'=>true,
+                'status'=>$row->state, 'status_label'=>self::outgoing_personal_status($row),
+            ];
         }
-        echo '</ul>';
+        CM_FIDO_Mailbox_UI::renderTable($items, true);
         if ($pages > 1) {
             echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Outgoing Personal Mail pages', 'anything-goes-bbs') . '">';
             if ($page > 1) {

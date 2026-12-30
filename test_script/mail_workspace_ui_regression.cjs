@@ -46,33 +46,60 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         console.log('PASS: First-login tour steps, persistent dismissal and terminal replay');
 
         const headers = ['ID','Mode / route','From','Subject','Date and time','Status'];
+        php('outbox', String(first.id));
+        php('outbox', String(second.id));
         const standalone = async (path, title, route) => {
             const target = new URL(path, first.home).href;
             await page.goto(target);
             await page.addStyleTag({path:resolve(__dirname,'../assets/cm-fido-netmail.css')});
-            const inbox = page.locator('.cm-fido-mailbox .mailbox-list');
+            const inbox = page.locator('.mailbox-list[aria-label=Messages]');
             assert.deepEqual(await inbox.locator('th').allTextContents(), headers);
             assert.equal(await inbox.locator('tbody tr').count(), 1);
             assert.equal(await inbox.locator('td').nth(1).innerText(), route);
             assert.equal(await inbox.locator('.mailbox-unread').count(), 1);
             assert.equal(await inbox.locator('form input[name="_wpnonce"]').count(), 1);
+            const sent = page.locator('.cm-fido-outbox .mailbox-list');
+            const ftn = route === 'FTN';
+            assert.deepEqual(await sent.locator('th').allTextContents(), headers.map(h=>h==='From'?'To':h));
+            assert.equal(await sent.locator('tbody tr').count(),ftn ? 4 : 2);
+            assert.equal(await sent.locator('.mailbox-unread').count(),0);
+            assert.equal(await sent.locator('.success').count(),1);
+            const link = await sent.getByRole('link',{name:'Fixture sent'}).getAttribute('href');
+            assert.match(link,ftn ? /netmail\/outgoing\/\d+/ : /outgoing=\d+/);
+            if (ftn) {
+                assert.match(await sent.innerText(),/FTN via 1:2\/4/);
+                assert.equal(await sent.locator('.cm-fido-retry-form input[name=_wpnonce]').count(),1);
+                assert.equal(await sent.locator('tr').filter({hasText:'Fixture sending'}).locator('form').count(),0);
+            } else {
+                assert.match(await sent.innerText(),/Sent via JS8 \(delivery unconfirmed\)/);
+                assert.match(await sent.innerText(),/Queued for forwarding/);
+            }
             for (const width of [360,1280]) {
                 await page.setViewportSize({width,height:800});
+                assert.equal(await sent.evaluate(el=>el.scrollWidth <= el.clientWidth),true);
+                assert.equal(await sent.locator('td').first().evaluate(el=>getComputedStyle(el).display),width===360?'block':'table-cell');
                 assert.equal(await inbox.evaluate(el=>el.scrollWidth <= el.clientWidth),true);
                 assert.equal(await inbox.locator('td').first().evaluate(el=>getComputedStyle(el).display),width===360?'block':'table-cell');
             }
-            await page.locator('.mailbox-filters input[name=find]').fill('no-such-subject');
-            await page.locator('.mailbox-filters button').click();
+            await page.locator('.mailbox-filters input[name=find]:visible').fill('no-such-subject');
+            await page.locator('.mailbox-filters:has(input[name=find][type=search]) button').click();
             assert.equal(await inbox.count(),0);
-            await page.locator('.mailbox-filters input[name=find]').fill('workspace');
+            await page.locator('.mailbox-filters input[name=find]:visible').fill('workspace');
             await page.locator('.mailbox-filters select[name=sort]').selectOption('Oldest');
-            await page.locator('.mailbox-filters button').click();
+            await page.locator('.mailbox-filters:has(input[name=find][type=search]) button').click();
+            const filters = page.locator('.cm-fido-outbox .mailbox-filters');
+            await filters.locator('input[name=out_find]').fill('Fixture sent');
+            if (!ftn) await filters.locator('select[name=out_mode]').selectOption('JS8');
+            await filters.locator('button').click();
+            assert.equal(new URL(page.url()).hash,ftn ? '#netmail-outbox' : '#packet-personal-outbox');
+            assert.equal(await sent.locator('tbody tr').count(),1);
+            assert.equal(await page.locator('input[name=find]:visible').inputValue(),'workspace');
             await inbox.getByRole('link',{name:title}).click();
             assert.ok(new URL(page.url()).pathname.includes(path));
             await page.goto(target);
             assert.equal(await inbox.locator('tbody tr.is-read').count(),1);
             await page.setViewportSize({width:390,height:800});
-            console.log('PASS: Shared mailbox layout, search, links and read state for',path);
+            console.log('PASS: Inbox and outbox layout, independent filters, status, links and read state for',path);
         };
         await standalone('netmail/', 'Original workspace message','FTN');
         await page.goto(url('mailbox=in'));

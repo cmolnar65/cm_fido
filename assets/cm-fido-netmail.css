@@ -1838,3 +1838,7 @@
     border-color: #dec2c2;
     background: #fff;
 }
+.cm-fido-mailbox .mailbox-list .cm-fido-retry-form .cm-fido-mail-button {
+    color: #104f89;
+    border-color: #b0cbe4;
+}

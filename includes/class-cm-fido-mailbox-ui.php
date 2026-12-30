@@ -147,17 +147,20 @@ final class CM_FIDO_Mailbox_UI
         exit;
     }
 
-    private static function filters(array $hidden, array $modes, string $search, string $mode, string $order): void
+    private static function filters(array $hidden, array $modes, string $search, string $mode, string $order, string $anchor = ''): void
     {
-        echo '<form class="mailbox-filters" method="get">';
+        $prefix = $anchor === '' ? '' : 'out_';
+        echo '<form class="mailbox-filters" method="get"';
+        if ($anchor !== '') echo ' action="#'.esc_attr($anchor).'"';
+        echo '>';
         foreach ($hidden as $name => $value) {
             echo '<input type="hidden" name="'.esc_attr($name).'" value="'.esc_attr((string)$value).'">';
         }
-        echo '<label>Sender, recipient or subject <input type="search" name="find" value="'.esc_attr($search).'"></label>';
-        echo '<label>Mode <select name="mode">';
+        echo '<label>Sender, recipient or subject <input type="search" name="'.esc_attr($prefix).'find" value="'.esc_attr($search).'"></label>';
+        echo '<label>Mode <select name="'.esc_attr($prefix).'mode">';
         if (count($modes) > 1) echo '<option value="">All modes</option>';
         foreach ($modes as $m) echo '<option '.selected($m,$mode,false).'>'.esc_html($m).'</option>';
-        echo '</select></label> <label>Order <select name="sort"><option>Newest</option><option '.selected('Oldest',$order,false).'>Oldest</option></select></label> <button>Filter</button></form>';
+        echo '</select></label> <label>Order <select name="'.esc_attr($prefix).'sort"><option>Newest</option><option '.selected('Oldest',$order,false).'>Oldest</option></select></label> <button>Filter</button></form>';
     }
 
     /** Apply the same controls to each standalone inbox before counting and paging. */
@@ -169,7 +172,7 @@ final class CM_FIDO_Mailbox_UI
         $mode = self::field('mode');
         if (!in_array($mode, $modes, true)) $mode = '';
         $sort = self::field('sort') === 'Oldest' ? 'Oldest' : 'Newest';
-        self::filters($hidden, $modes, $search, $mode, $sort);
+        self::filters($hidden + self::listParams(true), $modes, $search, $mode, $sort);
         $filter = '';
         if ($search !== '') {
             $like = '%' . $wpdb->esc_like($search) . '%';
@@ -180,7 +183,7 @@ final class CM_FIDO_Mailbox_UI
         if ($packet && $mode !== '') {
             $filter .= ' AND (' . CM_FIDO_Mailbox::PACKET_INBOX_MODE . ')' . $wpdb->prepare(' = %s', $mode);
         }
-        return [$filter, $sort === 'Oldest' ? 'ASC' : 'DESC', ['find'=>rawurlencode($search), 'mode'=>$mode, 'sort'=>$sort]];
+        return [$filter, $sort === 'Oldest' ? 'ASC' : 'DESC', ['find'=>rawurlencode($search), 'mode'=>$mode, 'sort'=>$sort] + array_map('rawurlencode', self::listParams(true))];
     }
 
     private static function messageTable(array $rows, bool $sent, array $args): void
@@ -195,11 +198,45 @@ final class CM_FIDO_Mailbox_UI
         self::renderTable($rows, $sent);
     }
 
-    /** Each inbox supplies its own authorized links and optional per-message controls. */
+    /** Keep the two sets of controls independent on pages with both lists. */
+    public static function listParams(bool $sent): array
+    {
+        $params = [];
+        foreach (['find','mode','sort'] as $field) {
+            $key = ($sent ? 'out_' : '').$field;
+            $value = self::field($key);
+            if ($value !== '') $params[$key] = $value;
+        }
+        return $params;
+    }
+
+    public static function outboxFilters(bool $packet, array $hidden): array
+    {
+        global $wpdb;
+        $search = self::field('out_find');
+        $modes = $packet ? ['Packet','JS8'] : ['FTN'];
+        $mode = self::field('out_mode');
+        if (!in_array($mode, $modes, true)) $mode = '';
+        $sort = self::field('out_sort') === 'Oldest' ? 'Oldest' : 'Newest';
+        self::filters($hidden + self::listParams(false), $modes, $search, $mode, $sort, $packet ? 'packet-personal-outbox' : 'netmail-outbox');
+        $filter = '';
+        if ($search !== '') {
+            $like = '%' . $wpdb->esc_like($search) . '%';
+            $filter = $packet
+                ? $wpdb->prepare(' AND (from_callsign LIKE %s OR to_callsign LIKE %s OR subject LIKE %s)', $like, $like, $like)
+                : $wpdb->prepare(' AND (from_name LIKE %s OR to_name LIKE %s OR recipient_address LIKE %s OR subject LIKE %s)', $like, $like, $like, $like);
+        }
+        if ($packet && $mode !== '') {
+            $filter .= $mode === 'JS8' ? " AND LEFT(bid_key,4)='JS8-'" : " AND LEFT(bid_key,4)<>'JS8-'";
+        }
+        return [$filter, $sort === 'Oldest' ? 'ASC' : 'DESC'];
+    }
+
+    /** Each mailbox supplies its own authorized links and optional per-message controls. */
     public static function renderTable(array $rows, bool $sent = false, ?callable $actions = null): void
     {
         $headers = ['ID', 'Mode / route', $sent ? 'To' : 'From', 'Subject', 'Date and time', 'Status'];
-        echo '<table class="mailbox-list" aria-label="Messages"><thead><tr>';
+        echo '<table class="mailbox-list" aria-label="'.($sent ? 'Sent and queued messages' : 'Messages').'"><thead><tr>';
         foreach ($headers as $heading) echo '<th scope="col">'.esc_html($heading).'</th>';
         echo '</tr></thead><tbody>';
         foreach ($rows as $r) {
@@ -208,7 +245,8 @@ final class CM_FIDO_Mailbox_UI
             $status = (string)$r['status'];
             $url = $r['url'] ?? '';
             $tone = match ($status) {
-                'pending', 'queued', 'retry', 'unverified' => 'waiting',
+                'pending', 'queued', 'retry', 'unverified', 'sending', 'awaiting_direct', 'pending_mapping',
+                'ready_local', 'awaiting_route', 'ready_route', 'in_transfer', 'deferred', 'held' => 'waiting',
                 'failed', 'rejected', 'error' => 'error',
                 'delivered', 'delivered_local', 'sent' => 'success',
                 default => 'neutral',
@@ -217,7 +255,11 @@ final class CM_FIDO_Mailbox_UI
             <tr class="<?php echo $r['seen'] ? 'is-read' : 'is-unread'; ?>">
                 <td data-label="ID"><?php echo esc_html($key); ?></td>
                 <td data-label="Mode / route"><?php echo esc_html(self::modeLabel($r)); ?></td>
-                <td data-label="<?php echo $sent ? 'To' : 'From'; ?>"><?php echo esc_html($r['peer']); ?></td>
+                <td data-label="<?php echo $sent ? 'To' : 'From'; ?>"><?php echo esc_html($r['peer']); ?>
+                    <?php if (!empty($r['address'])) : ?>
+                        <small class="mailbox-detail"><?php echo esc_html($r['address']); ?></small>
+                    <?php endif; ?>
+                </td>
                 <td data-label="Subject">
                     <?php if (!$r['seen']) echo '<span class="mailbox-unread">Unread</span> '; ?>
                     <?php if ($url !== '') : ?>
@@ -231,7 +273,7 @@ final class CM_FIDO_Mailbox_UI
                 </td>
                 <td data-label="Date and time"><?php echo esc_html($r['stamp']); ?></td>
                 <td data-label="Status"><span class="mailbox-state <?php echo esc_attr($tone); ?>"><?php
-                    echo esc_html(ucfirst(str_replace('_', ' ', $status))); ?></span>
+                    echo esc_html($r['status_label'] ?? ucfirst(str_replace('_', ' ', $status))); ?></span>
                     <?php if ($actions) $actions($r); ?>
                 </td>
             </tr>
@@ -248,6 +290,7 @@ final class CM_FIDO_Mailbox_UI
             $port.=(int)$r['port']===1?' AX/IP':(['kiss'=>' KISS','agw'=>' BPQtoAGW','vara'=>' VARA HF'][$driver]??'');
         }
         if ($r['mode']==='Packet' && $r['key'][0]==='i' && $r['route']!=='') $port.=' via '.$r['route'];
+        if (!empty($r['via'])) $port .= ' via '.$r['via'];
         return $r['mode'].$port;
     }
 

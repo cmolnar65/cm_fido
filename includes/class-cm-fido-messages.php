@@ -2608,9 +2608,12 @@ final class CM_FIDO_Messages
                 ? __('Administrator view: mail addressed to all WordPress users, including unmatched and unverified Sysop netmail.', 'anything-goes-bbs')
                 : __('Administrator view: mail addressed to your WordPress account. Use All users’ mail to review other users’ and unmatched mail.', 'anything-goes-bbs')) . '</p>';
         }
-        [$filter, $direction, $params] = CM_FIDO_Mailbox_UI::inboxFilters(false, $view_all ? ['cm_fido_inbox_view'=>'all'] : []);
+        $hidden = $view_all ? ['cm_fido_inbox_view'=>'all'] : [];
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only outbox pagination.
+        if (isset($_GET['cm_fido_outbox_page'])) $hidden['cm_fido_outbox_page'] = max(1, absint($_GET['cm_fido_outbox_page']));
+        [$filter, $direction, $params] = CM_FIDO_Mailbox_UI::inboxFilters(false, $hidden);
         $where .= $filter;
-        $inbox_url = add_query_arg($params, $inbox_url);
+        $inbox_url = add_query_arg($params + $hidden, $inbox_url);
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,terminal_read,is_unverified,recipient_status FROM %i WHERE {$where} ORDER BY received_at {$direction},id {$direction} LIMIT %d OFFSET %d", $table, $per_page, ($page - 1) * $per_page));
         $notice = get_transient('cm_fido_mail_notice_' . get_current_user_id());
@@ -2658,7 +2661,7 @@ final class CM_FIDO_Messages
             }
             echo '</nav>';
         }
-        self::render_outbox();
+        self::render_outbox($page);
     }
 
     private static function render_compose(): void
@@ -2751,7 +2754,7 @@ final class CM_FIDO_Messages
     }
 
     /** Render only the current user's outgoing messages; admins can audit all. */
-    private static function render_outbox(): void
+    private static function render_outbox(int $inbox_page = 0): void
     {
         global $wpdb;
         $table = self::outbox_table_name();
@@ -2763,6 +2766,21 @@ final class CM_FIDO_Messages
         if ($inbox_view === 'all') {
             $outbox_url = add_query_arg('cm_fido_inbox_view', 'all', $outbox_url);
         }
+        echo '<section class="cm-fido-outbox cm-fido-mailbox" id="netmail-outbox"><h2>' . esc_html__('Sent and queued messages', 'anything-goes-bbs') . '</h2>';
+        if ($admin) {
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Administrator view: outgoing messages from all WordPress users.', 'anything-goes-bbs') . '</p>';
+        } else {
+            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Only you and site administrators can see your outgoing messages.', 'anything-goes-bbs') . '</p>';
+        }
+        $direction = 'DESC';
+        if ($inbox_page > 0) {
+            $hidden = ['cm_fido_page'=>$inbox_page];
+            if ($inbox_view === 'all') $hidden['cm_fido_inbox_view'] = 'all';
+            [$filter, $direction] = CM_FIDO_Mailbox_UI::outboxFilters(false, $hidden);
+            $where .= $filter;
+            $params = CM_FIDO_Mailbox_UI::listParams(false) + CM_FIDO_Mailbox_UI::listParams(true);
+            $outbox_url = add_query_arg($hidden + array_map('rawurlencode', $params), $outbox_url).'#netmail-outbox';
+        }
         $per_page = 10;
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
         $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE {$where}", $table));
@@ -2772,42 +2790,30 @@ final class CM_FIDO_Messages
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
-            "SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,delivery_mode,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM %i WHERE {$where} ORDER BY COALESCE(sent_at,created_at) DESC,id DESC LIMIT %d OFFSET %d",
+            "SELECT id,sender_user_id,recipient_address,next_hop_address,remote_address,delivery_mode,to_name,subject,status,last_error,created_at,updated_at,sent_at FROM %i WHERE {$where} ORDER BY COALESCE(sent_at,updated_at) {$direction},id {$direction} LIMIT %d OFFSET %d",
             $table, $per_page,
             ($page - 1) * $per_page
         ));
-        echo '<section class="cm-fido-outbox"><h2>' . esc_html__('Sent and queued messages', 'anything-goes-bbs') . '</h2>';
-        if ($admin) {
-            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Administrator view: outgoing messages from all WordPress users.', 'anything-goes-bbs') . '</p>';
-        } else {
-            echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Only you and site administrators can see your outgoing messages.', 'anything-goes-bbs') . '</p>';
-        }
         if (!$rows) {
-            echo '<div class="cm-fido-mail-empty">' . esc_html__('No outgoing messages yet.', 'anything-goes-bbs') . '</div></section>';
+            echo '<div class="cm-fido-mail-empty">' . esc_html__('No matching outgoing messages.', 'anything-goes-bbs') . '</div></section>';
             return;
         }
-        echo '<ul class="cm-fido-message-list">';
+        $items = [];
         foreach ($rows as $row) {
-            $timestamp = $row->status === 'sent' && $row->sent_at ? $row->sent_at : $row->updated_at;
-            $date = get_date_from_gmt($timestamp, get_option('date_format') . ' ' . get_option('time_format'));
-            $status_class = 'cm-fido-outbox-status-' . sanitize_html_class($row->status);
-            echo '<li class="cm-fido-message-row cm-fido-outbox-row">';
-            $next_hop_address = $row->next_hop_address !== '' ? $row->next_hop_address : $row->remote_address;
-            $recipient_address = $row->recipient_address !== '' ? $row->recipient_address : $next_hop_address;
-            echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('To', 'anything-goes-bbs') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->to_name) . '</span><span class="cm-fido-message-address">' . esc_html($recipient_address) . '</span>';
-            if ($next_hop_address !== '' && $next_hop_address !== $recipient_address) {
-                /* translators: Forwarding next-hop address. */
-                echo '<span class="cm-fido-message-address">' . esc_html(sprintf(__('Via %s', 'anything-goes-bbs'), $next_hop_address)) . '</span>';
-            }
-            if ($admin) {
-                $sender = get_userdata((int) $row->sender_user_id);
-                if ($sender) {
-                    echo '<span class="cm-fido-message-address">' . esc_html($sender->display_name . ' (' . $sender->user_login . ')') . '</span>';
-                }
-            }
-            $message_url = CM_FIDO_BBS_URL::url('netmail/outgoing/' . (int) $row->id . '/');
-            $display_subject = self::display_outgoing_subject((string) $row->subject);
-            echo '</div><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'anything-goes-bbs') . '</span><a class="cm-fido-message-subject" href="' . esc_url($message_url) . '">' . esc_html($display_subject !== '' ? $display_subject : __('(no subject)', 'anything-goes-bbs')) . '</a><span class="cm-fido-mail-badge ' . esc_attr($status_class) . '">' . esc_html(ucfirst(str_replace('_', ' ', $row->status))) . '</span>';
+            $hop = $row->next_hop_address !== '' ? $row->next_hop_address : $row->remote_address;
+            $address = $row->recipient_address !== '' ? $row->recipient_address : $hop;
+            $sender = $admin ? get_userdata((int)$row->sender_user_id) : false;
+            $items[] = [
+                'key'=>'sf'.$row->id, 'mode'=>'FTN', 'port'=>0, 'via'=>$hop !== $address ? $hop : '',
+                'peer'=>$row->to_name, 'address'=>$address, 'subject'=>self::display_outgoing_subject((string)$row->subject),
+                'detail'=>$sender ? $sender->display_name.' ('.$sender->user_login.')' : '',
+                'url'=>CM_FIDO_BBS_URL::url('netmail/outgoing/' . (int)$row->id . '/'),
+                'stamp'=>$row->status === 'sent' && $row->sent_at ? $row->sent_at : $row->updated_at,
+                'status'=>$row->status, 'seen'=>true, 'message'=>$row,
+            ];
+        }
+        CM_FIDO_Mailbox_UI::renderTable($items, true, static function (array $item) use ($page, $inbox_view): void {
+            $row = $item['message'];
             if ((string) ($row->delivery_mode ?? 'normal') === 'crash_direct') {
                 echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Crash / Direct', 'anything-goes-bbs') . '</span>';
             }
@@ -2821,10 +2827,7 @@ final class CM_FIDO_Messages
                 // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The form builder escapes its fields and includes a WordPress nonce.
                 echo self::delete_outgoing_form((int) $row->id, $page, $inbox_view);
             }
-            echo '</div><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($timestamp . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html($row->status === 'sent' ? __('Sent', 'anything-goes-bbs') : __('Updated', 'anything-goes-bbs')) . '</span><span>' . esc_html($date) . '</span></time>';
-            echo '</li>';
-        }
-        echo '</ul>';
+        });
         if ($total_pages > 1) {
             echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Sent message pages', 'anything-goes-bbs') . '"><div class="cm-fido-pagination-pages">';
             if ($page > 1) {

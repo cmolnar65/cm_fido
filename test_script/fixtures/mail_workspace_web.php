@@ -53,7 +53,32 @@ if ($mode==='packet') {
     ])) throw new RuntimeException('Could not create packet message.');
     exit;
 }
+if ($mode==='outbox') {
+    $now = gmdate('Y-m-d H:i:s');
+    foreach (['sent','failed','queued','sending'] as $state) {
+        if (!$wpdb->insert($wpdb->prefix.'cm_fido_outbox',[
+            'sender_user_id'=>$id, 'to_name'=>'Example Caller', 'from_name'=>$user->user_login,
+            'recipient_address'=>'1:2/3', 'next_hop_address'=>'1:2/4', 'subject'=>'Fixture '.$state,
+            'msgid'=>'WEBTEST'.$id.'-'.$state, 'body'=>'Test only', 'status'=>$state,
+            'created_at'=>$now, 'updated_at'=>$now, 'sent_at'=>$state==='sent' ? $now : null,
+            'last_error'=>$state==='failed' ? 'Test error' : '',
+        ])) throw new RuntimeException('Could not create outgoing netmail.');
+    }
+    foreach (['sent','ready_route'] as $state) {
+        if (!$wpdb->insert(CM_FIDO_Packet_Bulletins::outgoing_table(),[
+            'from_user_id'=>$id, 'from_callsign'=>'K1ABC', 'to_callsign'=>'N2NOV', 'message_type'=>'P',
+            'bid_key'=>($state==='sent' ? 'JS8-' : 'PKT-').'TEST'.$id, 'subject'=>'Fixture '.$state,
+            'state'=>$state, 'state_detail'=>$state==='sent' ? 'js8_tx_completed' : '',
+            'mail_port'=>$state==='sent' ? 7 : 1, 'route_peer'=>$state==='sent' ? '' : 'N2NOV-7',
+            'route_lines'=>'', 'raw_headers'=>'', 'raw_message'=>'Test only', 'last_error'=>'',
+            'created_at'=>$now, 'updated_at'=>$now, 'sent_at'=>$state==='sent' ? $now : null,
+        ])) throw new RuntimeException('Could not create outgoing packet mail.');
+    }
+    exit;
+}
 if ($mode==='cleanup') {
+    $wpdb->delete($wpdb->prefix.'cm_fido_outbox',['sender_user_id'=>$id]);
+    $wpdb->delete(CM_FIDO_Packet_Bulletins::outgoing_table(),['from_user_id'=>$id]);
     $wpdb->delete(CM_FIDO_Packet_Bulletins::deferred_table(),['recipient_user_id'=>$id,'bid_key'=>'WEBTEST'.$id]);
     wp_set_current_user($admin);
     foreach (['cm_fido_mail_contacts_wp_','cm_fido_mail_drafts_wp_','cm_fido_notice_wp_','cm_fido_tour_done_wp_',
