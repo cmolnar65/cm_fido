@@ -115,6 +115,7 @@ final class CM_FIDO_Browser_Help
 
     private static function link(string $path, string $label): void
     {
-        echo '<a href="' . esc_url(CM_FIDO_BBS_URL::url($path)) . '">' . esc_html($label) . '</a>';
+        $url = $path === 'fleet/' ? CM_FIDO_Fleet_Web::url() : CM_FIDO_BBS_URL::url($path);
+        echo '<a href="' . esc_url($url) . '">' . esc_html($label) . '</a>';
     }
 }

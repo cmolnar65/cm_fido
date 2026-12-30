@@ -1094,6 +1094,13 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->dispatchDoors($command, $argument);
             return;
         }
+        // Connected packet and BPQ sessions bypass the interactive manual below.
+        if ($this->displayTransport === '' && !$this->mail && !$this->fido && $command === 'HELP'
+            && preg_match('/^GAME(?: [0-9]+)?$/iD', $argument) && class_exists('CM_FIDO_Help_Registry')) {
+            $this->printLine(CM_FIDO_Help_Registry::terminal($argument, false));
+            $this->prompt();
+            return;
+        }
         if (!$this->mail && !$this->fido && $command === 'GAME' && class_exists('CM_FIDO_Fleet_Commands')) {
             $this->fleetCommand($argument);
             return;

@@ -30,6 +30,15 @@ const assert = require('node:assert/strict');
         await page.getByRole('link', { name: 'Help index' }).click();
         await page.locator('dt a[href$="/help/mailbox/"]').waitFor();
         assert.equal(await page.locator('a[href$="/help/sysop/"]').count(), 0);
+        await search.fill('Signal Fleet');
+        await search.press('Enter');
+        await page.waitForURL('**/help/?help_search=*');
+        await page.getByRole('link', { name: 'Signal Fleet', exact: true }).click();
+        await page.getByRole('heading', { name: 'Signal Fleet', exact: true }).waitFor();
+        await page.getByText('GAME NEW SOLO', { exact: true }).waitFor();
+        const lobby = await page.getByRole('link', { name: 'Open Signal Fleet' }).getAttribute('href');
+        assert.match(lobby, /\/fleet\/$|[?&]cm_fido_route=fleet$/);
+        console.log('PASS: Signal Fleet search, article, commands and lobby link');
         console.log('PASS: Caller keyword search, related articles and return to public index');
     } finally {
         await browser.close();

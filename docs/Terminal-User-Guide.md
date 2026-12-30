@@ -130,7 +130,7 @@ Plain-text callers use the same numbered squares on an ASCII board.
 
 Play the computer or play with two to four callers on a 5×5 grid with three automatically placed ships. Each player gets two shots per match per UTC day. Results resolve together when everyone has finished or the UTC day ends. Unused shots expire. The computer picks shots from its own shot history. If all surviving fleets go down in one round, the match is a draw.
 
-Expand **How to play Signal Fleet** in the web lobby or any match for instructions. Open **Signal Fleet** from the WordPress BBS home or from **Doors** on Telnet, SSH, or the browser terminal. The following commands also work at the Node prompt over an approved connected AX/IP, AX.25, BPQTermTCP, or VARA HF session. A linked account can switch modes in the same game.
+Find **Signal Fleet** in the BBS User Manual or enter `HELP GAME` at the Node prompt. Use `HELP GAME 2` for multiplayer and firing examples. Expand **How to play Signal Fleet** in the web lobby or any match for instructions. Open **Signal Fleet** from the WordPress BBS home or from **Doors** on Telnet, SSH, or the browser terminal. The following commands also work at the Node prompt over an approved connected AX/IP, AX.25, BPQTermTCP, or VARA HF session. A linked account can switch modes in the same game.
 
 | Command | Action |
 | --- | --- |

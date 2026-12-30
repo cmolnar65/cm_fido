@@ -84,6 +84,12 @@ foreach ([false, true] as $staff) {
             if (str_starts_with($name,'HELP ')) help_check($name==='HELP TOPICS' || isset($topics[substr($name,5)]), "Menu destination $name");
         }
     }
+    $_GET['help_search']='Signal Fleet';
+    help_check(str_contains(help_render(''), 'help/game/') && str_contains(help_render('game'), 'GAME NEW SOLO')
+        && str_contains(help_render('game'), esc_url(CM_FIDO_Fleet_Web::url())), 'Find Signal Fleet and open the lobby');
+    help_check(str_contains(help_render('commands'), '[node] HELP GAME')
+        && str_contains(CM_FIDO_Help_Registry::terminal('topics', $staff, get_current_user_id()), 'game - Signal Fleet'),
+        'Signal Fleet appears in the command index and terminal topics');
     $_GET['help_search']='guide outreview';
     help_check(str_contains(help_render(''),'help/sysop/')===$staff, 'Role-specific web search');
     $_GET['help_search']='@ALLCALL cooldown';

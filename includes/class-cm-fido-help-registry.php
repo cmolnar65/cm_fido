@@ -407,7 +407,29 @@ final class CM_FIDO_Help_Registry
                 'links' => ['terminal/' => __('Open the browser terminal', 'anything-goes-bbs')],
                 'commands' => ['DOORS' => __('List available doors from the Node prompt.', 'anything-goes-bbs'),
                     'LIST / PLAY number / BACK' => __('List available games, start one or return from the door menu.', 'anything-goes-bbs')],
-                'related' => ['terminal', 'getting-started', 'files'],
+                'related' => ['game', 'terminal', 'getting-started', 'files'],
+            ],
+            'game' => [
+                'title' => __('Signal Fleet', 'anything-goes-bbs'),
+                'summary' => __('Play solo or with two to four callers. The same account shares matches across web, terminal and JS8.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('Sign in with an approved account. Open Signal Fleet on the BBS home page or enter GAME at the Node prompt.', 'anything-goes-bbs'),
+                    __('Choose Play the computer or join an open game. Multiplayer games start when all seats fill.', 'anything-goes-bbs'),
+                    __('Fire at a dot on an opponent’s board. The last fleet afloat wins. Each player gets two shots per game per UTC day.', 'anything-goes-bbs'),
+                ],
+                'links' => ['fleet/' => __('Open Signal Fleet', 'anything-goes-bbs')],
+                'commands' => [
+                    'GAME NEW SOLO' => __('Play the computer.', 'anything-goes-bbs'),
+                    'GAME HELP' => __('List commands. Use GAME HELP PLAY for rules and board symbols.', 'anything-goes-bbs'),
+                    'GAME HELP JS8' => __('Check callsign requirements, opt-in and radio examples.', 'anything-goes-bbs'),
+                    'GAME NEW 2' => __('Start a two-player game. Use 3 or 4 for more seats.', 'anything-goes-bbs'),
+                    'GAME OPEN' => __('Find games with open seats.', 'anything-goes-bbs'),
+                    'GAME JOIN 42' => __('Join game 42. Replace 42 with the game number.', 'anything-goes-bbs'),
+                    'GAME MINE' => __('List your saved matches.', 'anything-goes-bbs'),
+                    'GAME STATUS 42' => __('Check the round, boards and shots left.', 'anything-goes-bbs'),
+                    'GAME FIRE 42 R20261230 P2 B4' => __('Use the displayed game and round. Here the target is player 2, column B, row 4. Repeating the same shot costs no extra turn.', 'anything-goes-bbs'),
+                ],
+                'related' => ['doors', 'terminal', 'js8'],
             ],
             'offline-mail' => [
                 'title' => __('Offline Mail (QWK/REP)', 'anything-goes-bbs'),
@@ -458,17 +480,22 @@ final class CM_FIDO_Help_Registry
             'summary' => __('Type BBS at the node for packet mail. Entries marked pending are unavailable.', 'anything-goes-bbs'),
             'browser' => [
                 __('Node commands', 'anything-goes-bbs') . ' — ' . CM_FIDO_Native_Help::NODE_HELP,
+                __('HELP GAME at the Node prompt opens the Signal Fleet guide.', 'anything-goes-bbs'),
                 __('Packet BBS commands', 'anything-goes-bbs'),
                 ...CM_FIDO_Native_Help::MAIL_HELP,
             ],
-            'related' => ['terminal', 'commands', 'packet-personal', 'packet-bulletins'],
+            'related' => ['terminal', 'commands', 'game', 'packet-personal', 'packet-bulletins'],
         ];
-        // Index the bundled menus only. Custom macros can contain private station data.
+        // Index built-in commands and bundled menus only. Custom macros can contain private station data.
         $topics['commands'] = [
             'title' => __('Menu command index', 'anything-goes-bbs'),
             'summary' => __('Use the prompt in brackets. Access depends on your account and enabled services.', 'anything-goes-bbs'),
             'browser' => [__('At the node enter BBS for packet, FIDO for FidoNet or FILES for the file prompt. Use ? or HELP in the active service for its full syntax.', 'anything-goes-bbs')],
-            'related' => ['terminal', 'native', 'mailbox', 'staff'],
+            'commands' => [
+                '[node] HELP GAME' => __('Read the Signal Fleet guide.', 'anything-goes-bbs'),
+                '[node] GAME' => __('Show Signal Fleet commands.', 'anything-goes-bbs'),
+            ],
+            'related' => ['terminal', 'native', 'game', 'mailbox', 'staff'],
         ];
         foreach (CM_FIDO_Terminal_Guide::tree()['menus'] as $menu) {
             foreach ($menu['entries'] as $entry) {
