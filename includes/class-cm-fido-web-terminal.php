@@ -32,7 +32,8 @@ final class CM_FIDO_Web_Terminal
 
     public static function url(): string
     {
-        return CM_FIDO_BBS_URL::url('terminal/', 'https');
+        return get_option('permalink_structure') ? CM_FIDO_BBS_URL::url('terminal/', 'https')
+            : home_url('/?cm_fido_route=web-terminal', 'https');
     }
 
     public static function socketUrl(): string
@@ -63,16 +64,40 @@ final class CM_FIDO_Web_Terminal
             && CM_FIDO_Terminal_Callers::verified($userId);
     }
 
+    public static function requestedDoor(bool $available): string
+    {
+        if (!isset($_POST['game_door'])) return '';
+        $id = is_string($_POST['game_door']) ? sanitize_key(wp_unslash($_POST['game_door'])) : '';
+        check_admin_referer('cm_fido_play_' . $id, '_game_nonce');
+        if (!$available || !self::canPlay($id, get_current_user_id())) {
+            wp_die(esc_html__('This game is unavailable in Web Terminal.', 'anything-goes-bbs'), '', ['response'=>403]);
+        }
+        return $id;
+    }
+
+    private static function canPlay(string $id, int $user): bool
+    {
+        $door = CM_FIDO_Door_Settings::settings()[$id] ?? null;
+        return !empty($door['enabled']) && CM_FIDO_Door_Settings::browser_compatible($door)
+            && CM_FIDO_Terminal_Callers::verified($user);
+    }
+
+    private static function ticketAction(string $door): string
+    {
+        return $door === '' ? self::ACTION : self::ACTION . '_' . $door;
+    }
+
     public static function issueTicket(): void
     {
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Compare the server request method with an exact HTTP verb.
         if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || !is_ssl() || !self::enabled()) {
             wp_send_json_error(__('Web terminal unavailable.', 'anything-goes-bbs'), 403);
         }
-        check_ajax_referer(self::ACTION);
+        $door = is_string($_POST['game_door'] ?? null) ? sanitize_key(wp_unslash($_POST['game_door'])) : '';
+        check_ajax_referer(self::ticketAction($door));
         $user = get_current_user_id();
         $session = wp_get_session_token();
-        if (!$user || $session === '' || !self::callerCanConnect($user)) {
+        if (!$user || $session === '' || !self::callerCanConnect($user) || ($door !== '' && !self::canPlay($door, $user))) {
             wp_send_json_error(__('A BBS caller account is required.', 'anything-goes-bbs'), 403);
         }
 
@@ -87,6 +112,7 @@ final class CM_FIDO_Web_Terminal
         $ticket = bin2hex(random_bytes(32));
         $key = self::TICKET_PREFIX . hash('sha256', $ticket);
         $record = ($now + 30) . '|' . $user . '|' . hash('sha256', $session);
+        if ($door !== '') $record .= '|' . $door;
         // Store outside the Options API cache so the worker can consume the row atomically.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
         if ($wpdb->insert($wpdb->options, ['option_name' => $key, 'option_value' => $record, 'autoload' => 'no']) !== 1) {
@@ -111,8 +137,9 @@ final class CM_FIDO_Web_Terminal
         return self::callerCanConnect($id) ? $id : 0;
     }
 
-    public static function useTicket(string $ticket, string $cookie): int
+    public static function useTicket(string $ticket, string $cookie, ?string &$door = null): int
     {
+        $door = '';
         if (!preg_match('/^[a-f0-9]{64}$/D', $ticket) || !self::enabled()) {
             return 0;
         }
@@ -125,7 +152,7 @@ final class CM_FIDO_Web_Terminal
         }
         $fields = explode('|', $record);
         $cookieParts = wp_parse_auth_cookie($cookie, 'logged_in');
-        if (count($fields) !== 3 || (int) $fields[0] < time() || !$cookieParts
+        if (!in_array(count($fields), [3, 4], true) || (int) $fields[0] < time() || !$cookieParts
             || !hash_equals($fields[2], hash('sha256', $cookieParts['token']))) {
             return 0;
         }
@@ -134,6 +161,10 @@ final class CM_FIDO_Web_Terminal
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             || $wpdb->delete($wpdb->options, ['option_name' => $key, 'option_value' => $record], ['%s', '%s']) !== 1) {
             return 0;
+        }
+        if (isset($fields[3])) {
+            if (!self::canPlay($fields[3], $user)) return 0;
+            $door = $fields[3];
         }
         return $user;
     }
@@ -151,17 +182,22 @@ final class CM_FIDO_Web_Terminal
         }
     }
 
-    public static function render(bool $available): void
+    public static function render(bool $available, string $door = ''): void
     {
+        $title = $door !== '' ? (CM_FIDO_Door_Settings::settings()[$door]['title'] ?? '') : '';
         $socket = preg_replace('/^https:/i', 'wss:', self::socketUrl());
         ?>
         <main class="cm-fido-web-terminal">
-            <h1><?php esc_html_e('Packet Terminal', 'anything-goes-bbs'); ?></h1>
+            <h1><?php echo $title === '' ? esc_html__('Packet Terminal', 'anything-goes-bbs') : esc_html($title); ?></h1>
+            <?php if ($door !== '') : ?>
+                <a href="<?php echo esc_url(CM_FIDO_Web_Games::url()); ?>"><?php esc_html_e('Games', 'anything-goes-bbs'); ?></a> ·
+            <?php endif; ?>
             <a target="_blank" rel="noopener" href="<?php echo esc_url(CM_FIDO_BBS_URL::url('help/terminal/')); ?>"><?php esc_html_e('Terminal help (new tab)', 'anything-goes-bbs'); ?></a>
             <?php if ($available): ?>
                 <section data-web-terminal data-endpoint="<?php echo esc_url(admin_url('admin-ajax.php', 'https')); ?>"
                     data-socket="<?php echo esc_attr($socket); ?>"
-                    data-nonce="<?php echo esc_attr(wp_create_nonce(self::ACTION)); ?>">
+                    data-game-door="<?php echo esc_attr($door); ?>"
+                    data-nonce="<?php echo esc_attr(wp_create_nonce(self::ticketAction($door))); ?>">
                     <div class="cm-fido-web-terminal-actions">
                         <p role="status" data-terminal-status></p>
                         <button type="button" data-terminal-connect><?php esc_html_e('Connect', 'anything-goes-bbs'); ?></button>

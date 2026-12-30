@@ -1771,6 +1771,10 @@ final class CM_FIDO_Messages
         if ($route === 'bbs-home' && isset($_GET['caller_files'])) {
             CM_FIDO_Files::dispatch();
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only catalog. Launching a door requires a separate POST.
+        if ($route === 'bbs-home' && isset($_GET['games'])) {
+            CM_FIDO_Web_Games::dispatch();
+        }
         if ($route === 'web-terminal') {
             if (!is_ssl()) {
                 wp_safe_redirect(CM_FIDO_Web_Terminal::url());
@@ -1780,13 +1784,14 @@ final class CM_FIDO_Messages
                 auth_redirect();
             }
             $available = CM_FIDO_Web_Terminal::enabled() && CM_FIDO_Web_Terminal::callerCanConnect(get_current_user_id());
+            $door = CM_FIDO_Web_Terminal::requestedDoor($available);
             status_header($available ? 200 : 403);
             nocache_headers();
             if ($available) {
                 CM_FIDO_Web_Terminal::enqueue();
             }
             CM_FIDO_Page_Layout::header();
-            CM_FIDO_Web_Terminal::render($available);
+            CM_FIDO_Web_Terminal::render($available, $door);
             CM_FIDO_Page_Layout::footer();
             exit;
         }
@@ -1951,7 +1956,7 @@ final class CM_FIDO_Messages
             echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'anything-goes-bbs') . '">';
             self::render_mail_scan_tiles();
             self::render_caller_settings_tile();
-            CM_FIDO_Fleet_Web::tile();
+            CM_FIDO_Web_Games::tile();
             self::render_help_tile();
             echo '</nav></main>';
             wp_reset_postdata();
@@ -1985,7 +1990,7 @@ final class CM_FIDO_Messages
             echo '<a class="cm-fido-bbs-card" target="_blank" rel="noopener" href="' . esc_url(CM_FIDO_Web_Terminal::url()) . '"><span class="cm-fido-bbs-card-title">' . esc_html__('Terminal', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Open a local packet session in a new tab.', 'anything-goes-bbs') . '</span></a>';
         }
         self::render_caller_settings_tile();
-        CM_FIDO_Fleet_Web::tile();
+        CM_FIDO_Web_Games::tile();
         self::render_help_tile();
         echo '</nav>';
         echo '</div>';

@@ -23,14 +23,6 @@ final class CM_FIDO_Fleet_Web
         return $id > 0 ? add_query_arg('game', $id, $url) : $url;
     }
 
-    public static function tile(): void
-    {
-        if (CM_FIDO_Fleet::player(get_current_user_id()) !== null) {
-            echo '<a class="cm-fido-bbs-card" href="' . esc_url(self::url()) . '"><span class="cm-fido-bbs-card-title">Signal Fleet</span>'
-                . '<span class="cm-fido-bbs-card-description">Play the computer or join other callers.</span></a>';
-        }
-    }
-
     public static function submit(): void
     {
         $player = CM_FIDO_Fleet::player(get_current_user_id());
@@ -114,6 +106,7 @@ final class CM_FIDO_Fleet_Web
         }
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-fleet"><nav><a href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">BBS home</a>';
+        echo ' / <a href="' . esc_url(CM_FIDO_Web_Games::url()) . '">Games</a>';
         if ($id) {
             echo ' / <a href="' . esc_url(self::url()) . '">Signal Fleet</a>';
         }

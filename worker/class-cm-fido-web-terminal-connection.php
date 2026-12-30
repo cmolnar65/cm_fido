@@ -305,12 +305,13 @@ final class CM_FIDO_Web_Terminal_Connection
             return;
         }
         if ($this->session === null) {
-            $this->user = CM_FIDO_Web_Terminal::useTicket($message, $this->cookie);
+            $this->user = CM_FIDO_Web_Terminal::useTicket($message, $this->cookie, $door);
             if ($this->user === 0) {
                 $this->close(1008, 'Web terminal sign-in expired or refused', $now);
                 return;
             }
             $this->session = new CM_FIDO_Packet_Terminal_Session($this->station, false, '', false, false, '', $this->user, 'web');
+            if ($door !== '') $this->session->startBrowserDoor($door);
             $this->queue(0x1, 'ready', $now);
             $this->nextAuth = $now + 30;
             $this->nextPing = $now + 20;

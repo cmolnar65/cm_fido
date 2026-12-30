@@ -5487,6 +5487,23 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->showDoors(false);
     }
 
+    /** A web game ticket selects a catalog ID, never a line of terminal input. */
+    public function startBrowserDoor(string $id): void
+    {
+        if (!$this->web || $this->displayTransport !== 'web' || $this->closing || $this->door !== null) return;
+        $door = CM_FIDO_Door_Settings::settings()[$id] ?? null;
+        if (!$door || !$door['enabled'] || !CM_FIDO_Door_Settings::browser_compatible($door) || !$this->canUseDoors()) {
+            $this->printLine('Game unavailable.');
+            return;
+        }
+        // Match a single-mode game without changing the saved caller preference.
+        if ($door['mode'] !== 'both') $this->display = $door['mode'] === 'text' ? 'ASCII' : 'UTF8';
+        $this->doorsMenu = true;
+        $this->menu = $this->displayLines = $this->doorsShown = [];
+        $this->output = '';
+        $this->launchDoor($id);
+    }
+
     private function launchDoor(string $id): void
     {
         if ($id === 'fleet' && $this->canUseDoors() && $this->fleetPlayer() !== null) {

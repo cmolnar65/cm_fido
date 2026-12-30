@@ -1673,3 +1673,27 @@
 .cm-fido-nodes-tx dl { margin: .75rem 0 0; min-width: 15rem; font-variant-numeric: tabular-nums; }
 .cm-fido-nodes-tx dt { font-size: .85em; color: #496474; }
 .cm-fido-nodes-tx dd { margin: 0 0 .5rem; font-weight: 600; }
+
+.cm-fido-games .cm-fido-bbs-links { margin-top: 2rem; }
+.cm-fido-games .cm-fido-bbs-card { min-width: 0; overflow-wrap: anywhere; align-content: normal; grid-template-rows: auto 1fr auto; }
+.cm-fido-games h2 { margin: 0; font-size: 1.4rem; color: #fff; }
+.cm-fido-games a { color: #a8eadb; }
+.cm-fido-games form { margin: 0; }
+.cm-fido-games .game-play {
+    display: inline-block;
+    max-width: 100%;
+    box-sizing: border-box;
+    margin: .25rem .7rem .25rem 0;
+    padding: .6rem .9rem;
+    background: #93d5c2;
+    color: #10283b;
+    font: inherit;
+    font-weight: 700;
+    white-space: normal;
+    border: 0;
+    border-radius: .4rem;
+    text-decoration: none;
+    cursor: pointer;
+}
+.cm-fido-games .game-play:hover { background: #c1f4e7; }
+.cm-fido-games :focus-visible { outline: 2px solid white; outline-offset: 3px; }

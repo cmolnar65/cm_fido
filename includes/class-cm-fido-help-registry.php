@@ -413,7 +413,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Games', 'anything-goes-bbs'),
                 'summary' => __('Choose a game for instructions. At the Node prompt, use the HELP GAME command shown for that title.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('This directory covers the station. Enter GAME to list games for your account, connection and display mode. Select a number in Doors or type GAME followed by the short name, such as GAME FLEET.', 'anything-goes-bbs'),
+                    __('On the BBS home page choose Games, then Play beside a title. Browser-enabled doors open in Web Terminal. At the Node prompt enter GAME for the current list or GAME followed by a short name.', 'anything-goes-bbs'),
                 ],
                 'related' => ['doors', 'terminal'],
             ],
@@ -421,7 +421,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Signal Fleet', 'anything-goes-bbs'),
                 'summary' => __('Play solo or with two to four callers. The same account shares matches across web, terminal and JS8.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('Sign in with an approved account. Open Signal Fleet on the BBS home page or enter GAME FLEET at the Node prompt.', 'anything-goes-bbs'),
+                    __('Sign in with an approved account. Choose Games then Play Signal Fleet on the BBS home page or enter GAME FLEET at the Node prompt.', 'anything-goes-bbs'),
                     __('Choose Play the computer or join an open game. Multiplayer games start when all seats fill.', 'anything-goes-bbs'),
                     __('Fire at a dot on an opponent’s board. The last fleet afloat wins. Each player gets two shots per game per UTC day.', 'anything-goes-bbs'),
                 ],

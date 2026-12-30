@@ -257,6 +257,7 @@
                 body: new URLSearchParams({
                     action: 'cm_fido_web_terminal_ticket',
                     _ajax_nonce: terminal.dataset.nonce,
+                    game_door: terminal.dataset.gameDoor || '',
                 }),
                 credentials: 'same-origin',
                 signal: pending.signal,
