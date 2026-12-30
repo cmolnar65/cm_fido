@@ -86,8 +86,14 @@ final class CM_FIDO_Door_Settings
                 return null;
             }
         }
+        $help = is_string($door['help'] ?? null) ? trim($door['help']) : '';
+        if ($help !== '') {
+            $help = preg_replace('/[\x00-\x1f\x7f]+/', ' ', sanitize_text_field($help));
+            $help = wp_html_excerpt($help, 500);
+        }
         return ['title' => $title, 'program' => $program, 'mode' => $mode, 'driver' => $driver, 'encoding' => $encoding,
             'arguments' => $arguments, 'minutes' => $minutes, 'enabled' => !empty($door['enabled'])]
+            + ($help !== '' ? ['help' => $help] : [])
             + (!empty($door['browser_access']) ? ['browser_access' => true] : [])
             + (!empty($door['browser_verified']) ? ['browser_verified' => true] : []);
     }
@@ -138,6 +144,8 @@ final class CM_FIDO_Door_Settings
             . '> Confirm this native door is suitable for browser keyboard/ANSI operation</label><br>Only enable for a trusted native executable that has been checked for safe exit, no shell escape, and browser compatibility.</p>';
         echo '<p><label>Display name<br><input class="regular-text" name="title" maxlength="80" required value="'
             . esc_attr($door['title']) . '"></label></p>';
+        echo '<p><label>Public game help (optional)<br><textarea name="help" rows="3" maxlength="500" class="large-text">'
+            . esc_textarea($door['help'] ?? '') . '</textarea></label><br>Published in the Games manual and HELP GAME. Include rules and controls only. Leave out private server details.</p>';
         echo '<p><label>Executable path relative to the doors directory<br><input class="regular-text" name="program"'
             . ' maxlength="255" required value="' . esc_attr($door['program']) . '"></label></p>';
         foreach ([

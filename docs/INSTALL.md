@@ -562,6 +562,8 @@ Removing a card removes it from the terminal menu and keeps the game's saved
 data. An empty catalog stays empty. Existing Usurper settings become the
 first card and retain the existing game database.
 
+Enabled doors appear under **Games** in the web manual and in `HELP GAME` at the Node prompt. Use **Public game help** to add up to 500 characters of plain-text rules or controls to an individual guide. Anyone who can read the manual can see this text. Keep credentials, server paths and private details out of it. The BBS generates a command from the display name for custom doors and adds a suffix if needed. Check the directory after renaming a door. Signal Fleet remains available independently of the external door catalog.
+
 For additional games, install a native program or a launcher for a standard-I/O
 game in its own subdirectory under `/opt/cm-fido/doors`. The executable and
 its parent directories must be root-owned and must not be writable by the

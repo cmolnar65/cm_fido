@@ -126,7 +126,7 @@ try {
         (new ReflectionProperty($session, 'userId'))->setValue($session, $users[0]);
         (new ReflectionProperty($session, 'loginStage'))->setValue($session, '');
         (new ReflectionProperty($session, 'expert'))->setValue($session, true);
-        foreach (['HELP GAME' => 'Signal Fleet', 'help game 2' => 'GAME FIRE', 'GAME HELP' => 'GAME NEW SOLO', 'GAME HELP PLAY' => '00:00 UTC',
+        foreach (['HELP GAME' => 'HELP GAME FLEET', 'HELP GAME FLEET' => 'GAME NEW SOLO', 'help game fleet 2' => 'GAME FIRE', 'GAME HELP' => 'GAME NEW SOLO', 'GAME HELP PLAY' => '00:00 UTC',
             'GAME HELP JS8' => 'MSG GAME FLEET STATUS'] as $command => $expected) {
             $session->output = '';
             $dispatch->invoke($session, $command);

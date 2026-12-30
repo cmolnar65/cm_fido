@@ -410,6 +410,14 @@ final class CM_FIDO_Help_Registry
                 'related' => ['game', 'terminal', 'getting-started', 'files'],
             ],
             'game' => [
+                'title' => __('Games', 'anything-goes-bbs'),
+                'summary' => __('Choose a game for instructions. At the Node prompt, use the HELP GAME command shown for that title.', 'anything-goes-bbs'),
+                'browser' => [
+                    __('This directory covers the station. Enter DOORS to see which games your account, connection and display mode can launch now.', 'anything-goes-bbs'),
+                ],
+                'related' => ['doors', 'terminal'],
+            ],
+            'game-fleet' => [
                 'title' => __('Signal Fleet', 'anything-goes-bbs'),
                 'summary' => __('Play solo or with two to four callers. The same account shares matches across web, terminal and JS8.', 'anything-goes-bbs'),
                 'browser' => [
@@ -429,7 +437,7 @@ final class CM_FIDO_Help_Registry
                     'GAME STATUS 42' => __('Check the round, boards and shots left.', 'anything-goes-bbs'),
                     'GAME FIRE 42 R20261230 P2 B4' => __('Use the displayed game and round. Here the target is player 2, column B, row 4. Repeating the same shot costs no extra turn.', 'anything-goes-bbs'),
                 ],
-                'related' => ['doors', 'terminal', 'js8'],
+                'related' => ['game', 'doors', 'terminal', 'js8'],
             ],
             'offline-mail' => [
                 'title' => __('Offline Mail (QWK/REP)', 'anything-goes-bbs'),
@@ -480,7 +488,7 @@ final class CM_FIDO_Help_Registry
             'summary' => __('Type BBS at the node for packet mail. Entries marked pending are unavailable.', 'anything-goes-bbs'),
             'browser' => [
                 __('Node commands', 'anything-goes-bbs') . ' — ' . CM_FIDO_Native_Help::NODE_HELP,
-                __('HELP GAME at the Node prompt opens the Signal Fleet guide.', 'anything-goes-bbs'),
+                __('HELP GAME at the Node prompt lists games and their guides.', 'anything-goes-bbs'),
                 __('Packet BBS commands', 'anything-goes-bbs'),
                 ...CM_FIDO_Native_Help::MAIL_HELP,
             ],
@@ -492,7 +500,7 @@ final class CM_FIDO_Help_Registry
             'summary' => __('Use the prompt in brackets. Access depends on your account and enabled services.', 'anything-goes-bbs'),
             'browser' => [__('At the node enter BBS for packet, FIDO for FidoNet or FILES for the file prompt. Use ? or HELP in the active service for its full syntax.', 'anything-goes-bbs')],
             'commands' => [
-                '[node] HELP GAME' => __('Read the Signal Fleet guide.', 'anything-goes-bbs'),
+                '[node] HELP GAME' => __('List games and their help commands.', 'anything-goes-bbs'),
                 '[node] GAME' => __('Show Signal Fleet commands.', 'anything-goes-bbs'),
             ],
             'related' => ['terminal', 'native', 'game', 'mailbox', 'staff'],
@@ -504,7 +512,64 @@ final class CM_FIDO_Help_Registry
                 $topics['commands']['commands'][$command] = $menu['title'] . ' / ' . $entry['label'];
             }
         }
+        self::addGames($topics);
         return $topics;
+    }
+
+    private static function addGames(array &$topics): void
+    {
+        $games = ['fleet' => $topics['game-fleet']['title']];
+        foreach (CM_FIDO_Door_Settings::settings() as $door) {
+            if (!$door['enabled']) continue;
+            $tic = $door['program'] === 'tic-tac-toe/play.php';
+            $usurper = $door['driver'] === 'usurper';
+            $title = $door['title'];
+            // Use public names only. Reserve built-in keys even when their cards are disabled.
+            if ($tic || $usurper) {
+                $base = $tic ? 'tictactoe' : 'usurper';
+            } else {
+                $base = substr(preg_replace('/[^a-z0-9]/', '', strtolower(remove_accents($title))), 0, 24);
+                if ($base === '' || ctype_digit($base) || in_array($base, ['fleet', 'tictactoe', 'usurper'], true)) {
+                    $base = 'door' . $base;
+                }
+            }
+            $key = $base;
+            for ($n = 2; isset($games[$key]); ++$n) $key = $base . '-' . $n;
+            $games[$key] = $title;
+            $mode = match ($door['mode']) {
+                'ansi' => __('ANSI only', 'anything-goes-bbs'),
+                'text' => __('plain text only', 'anything-goes-bbs'),
+                default => __('ANSI or plain text', 'anything-goes-bbs'),
+            };
+            $browser = CM_FIDO_Door_Settings::browser_compatible($door);
+            $access = $browser ? __('Telnet, SSH or Web Terminal', 'anything-goes-bbs') : __('Telnet or SSH', 'anything-goes-bbs');
+            $steps = [
+                __('Sign in with an approved account. Enter DOORS at the Node prompt, then LIST. Enter PLAY followed by the number beside this title.', 'anything-goes-bbs'),
+            ];
+            if ($tic) {
+                $steps[] = __('In Tic-Tac-Toe, press 1 for the computer or 2 to wait for another caller.', 'anything-goes-bbs');
+                $steps[] = __('Pick squares with 1-9. Complete a row, column or diagonal to win.', 'anything-goes-bbs');
+                $steps[] = __('Press M for the game menu or Q to return to Doors.', 'anything-goes-bbs');
+            } elseif ($usurper) {
+                $steps[] = __('Usurper Reborn: follow the character prompts to create or resume your adventurer. Use the town menu to equip your character, explore the dungeon and return to town to recover.', 'anything-goes-bbs');
+                $steps[] = __('Follow the displayed menu keys. Password input stays hidden. Use the in-game exit option to return to Doors.', 'anything-goes-bbs');
+            } else {
+                $steps[] = __('Follow the program’s menu for controls. Use its own Quit or Exit option to return to Doors.', 'anything-goes-bbs');
+            }
+            if (!empty($door['help'])) $steps[] = $door['help'];
+            $topics['game-' . $key] = [
+                'title' => $title,
+                /* translators: 1: connections, 2: display mode, 3: time limit. */
+                'summary' => sprintf(__('%1$s, %2$s. Session limit in minutes: %3$d.', 'anything-goes-bbs'), $access, $mode, $door['minutes']),
+                'browser' => $steps,
+                'links' => $browser ? ['terminal/' => __('Open the browser terminal', 'anything-goes-bbs')] : [],
+                'related' => ['game', 'doors', 'terminal'],
+            ];
+        }
+        foreach ($games as $key => $title) {
+            $command = 'HELP GAME ' . strtoupper($key);
+            $topics['game']['links']["help/game-$key/"] = "$title - $command";
+        }
     }
 
     public static function search(array $topics, string $query): array
@@ -637,11 +702,16 @@ final class CM_FIDO_Help_Registry
     {
         $topics = $user === null ? self::topics($sysop) : self::forCaller($sysop,$user,$packet);
         [$slug, $rest] = array_pad(explode(' ', strtolower(trim($argument)), 2), 2, '');
+        if ($slug === 'game' && trim($rest) !== '' && !ctype_digit(trim($rest))) {
+            [$key, $rest] = array_pad(preg_split('/\s+/', trim($rest), 2), 2, '');
+            $slug = 'game-' . $key;
+            if (!isset($topics[$slug])) return 'Game not listed. Use HELP GAME.';
+        }
         if ($slug === 'topics' || $slug === 'search') {
             $matches = self::search($topics, $slug === 'search' ? $rest : '');
             $lines = ['HELP topic | HELP SEARCH words | HELP MENU'];
             foreach ($matches as $id => $entry) {
-                $lines[] = $id . ' - ' . $entry['title'] . (empty($entry['unavailable']) ? '' : ' (unavailable)');
+                $lines[] = preg_replace('/^game-/', 'game ', $id) . ' - ' . $entry['title'] . (empty($entry['unavailable']) ? '' : ' (unavailable)');
             }
             if (!$matches) $lines[] = 'No matches. Try HELP TOPICS.';
             return implode("\n", $lines);
@@ -656,6 +726,7 @@ final class CM_FIDO_Help_Registry
             return implode("\n", $lines);
         }
         $lines = $topic['browser'];
+        if ($slug === 'game') $lines = array_merge($lines, array_values($topic['links']));
         foreach (['commands', 'radio'] as $group) {
             foreach ($topic[$group] ?? [] as $command => $description) {
                 $lines[] = ($group === 'radio' ? 'RF: ' : '') . $command . ' - ' . $description;
@@ -664,7 +735,8 @@ final class CM_FIDO_Help_Registry
         // Bound each response even on text-only connections without a screen pager.
         $pages = array_chunk($lines, 6);
         $page = max(1, min(count($pages), (int)$rest));
-        $next = $page < count($pages) ? "HELP $slug " . ($page + 1) . ' for more. ' : '';
+        $topicName = $slug === 'game' || str_starts_with($slug, 'game-') ? strtoupper(preg_replace('/^game-/', 'game ', $slug)) : $slug;
+        $next = $page < count($pages) ? "HELP $topicName " . ($page + 1) . ' for more. ' : '';
         return $topic['title'] . ' (' . $page . '/' . count($pages) . ")\n" . $topic['summary']
             . "\n" . implode("\n", $pages[$page - 1]) . "\n" . $next . 'Related: HELP ' . implode(', HELP ', $topic['related']);
     }

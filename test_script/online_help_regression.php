@@ -85,10 +85,10 @@ foreach ([false, true] as $staff) {
         }
     }
     $_GET['help_search']='Signal Fleet';
-    help_check(str_contains(help_render(''), 'help/game/') && str_contains(help_render('game'), 'GAME NEW SOLO')
-        && str_contains(help_render('game'), esc_url(CM_FIDO_Fleet_Web::url())), 'Find Signal Fleet and open the lobby');
+    help_check(str_contains(help_render(''), 'help/game/') && str_contains(help_render('game'), 'help/game-fleet/') && str_contains(help_render('game-fleet'), 'GAME NEW SOLO')
+        && str_contains(help_render('game-fleet'), esc_url(CM_FIDO_Fleet_Web::url())), 'Find Signal Fleet and open the lobby');
     help_check(str_contains(help_render('commands'), '[node] HELP GAME')
-        && str_contains(CM_FIDO_Help_Registry::terminal('topics', $staff, get_current_user_id()), 'game - Signal Fleet'),
+        && str_contains(CM_FIDO_Help_Registry::terminal('topics', $staff, get_current_user_id()), 'game fleet - Signal Fleet'),
         'Signal Fleet appears in the command index and terminal topics');
     $_GET['help_search']='guide outreview';
     help_check(str_contains(help_render(''),'help/sysop/')===$staff, 'Role-specific web search');
@@ -99,6 +99,38 @@ foreach ([false, true] as $staff) {
     help_check(!str_contains($html,'<script>') && str_contains($html,'No matches'), 'Escaped empty result');
     unset($_GET['help_search']);
 }
+$base = ['enabled'=>true, 'mode'=>'ansi', 'minutes'=>17, 'driver'=>'stdio', 'encoding'=>'UTF8',
+    'program'=>'private/launcher', 'arguments'=>['PRIVATE_ARG']];
+$cards = [
+    'door-0000000000000001'=>['title'=>'Tic-Tac-Toe', 'program'=>'tic-tac-toe/play.php', 'browser_access'=>true] + $base,
+    'usurper-reborn'=>['title'=>'Usurper Reborn', 'driver'=>'usurper'] + $base,
+    'door-0000000000000002'=>['title'=>'Star Run', 'help'=>'Press Z to jump.'] + $base,
+    'door-0000000000000003'=>['title'=>'Star-Run', 'mode'=>'text'] + $base,
+    'door-0000000000000004'=>['title'=>'Hidden title', 'enabled'=>false] + $base,
+    'door-0000000000000005'=>['title'=>'Fleet'] + $base,
+];
+CM_FIDO_Door_Settings::reload(['doors'=>$cards]);
+wp_set_current_user(0);
+$directory = help_render('game');
+$first = CM_FIDO_Help_Registry::terminal('GAME', false, 0);
+$second = CM_FIDO_Help_Registry::terminal('GAME 2', false, 0);
+help_check(str_contains($first,'HELP GAME 2 for more') && str_contains($second,'HELP GAME DOORFLEET'), 'Directory pagination and reserved keys');
+foreach (['fleet'=>'GAME NEW SOLO','tictactoe'=>'squares','usurper'=>'character','starrun'=>'Press Z to jump.',
+    'starrun-2'=>'plain text only','doorfleet'=>'ANSI only'] as $key=>$expected) {
+    $command = 'HELP GAME '.strtoupper($key);
+    $article = help_render('game-'.$key);
+    $terminal = CM_FIDO_Help_Registry::terminal('GAME '.$key, false, 0);
+    help_check(str_contains($directory, 'help/game-'.$key.'/') && str_contains($directory, $command)
+        && str_contains($first.$second, $command) && str_contains($terminal, $expected)
+        && str_contains($article, $expected), "Directory and guide $key");
+    help_check(!preg_match('/private\/launcher|PRIVATE_ARG|Hidden title/', $article.$terminal.$directory.$first.$second), "Private settings excluded for $key");
+}
+help_check(str_contains(help_render('game-tictactoe'), 'Web Terminal') && !str_contains(help_render('game-usurper'), 'Web Terminal'),
+    'Browser compatibility follows door settings');
+CM_FIDO_Door_Settings::reload(['doors'=>[]]);
+help_check(!str_contains(help_render('game'), 'Tic-Tac-Toe') && str_contains(help_render('game'), 'Signal Fleet')
+    && str_contains(CM_FIDO_Help_Registry::terminal('game usurper', false), 'Game not listed')
+    && str_contains(help_render('game-starrun'), 'Help topic not found'), 'Disabled or removed games leave no stale guides');
 $packetEnabled=false;
 wp_set_current_user(0);
 help_check(str_contains(help_render('js8-status'),'JS8 is disabled') && !str_contains(help_render('js8-status'),'RIG.GET_HEALTH')

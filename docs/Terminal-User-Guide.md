@@ -98,6 +98,16 @@ If your sysop assigns a custom menu tree, the Node prompt shows its starting men
 
 ## Doors and active games
 
+Open **Games** in the BBS User Manual or type `HELP GAME` at the Node prompt. The directory lists Signal Fleet and the station’s enabled doors. Select a title on the web or type the command printed beside it. Use the page number shown for more entries.
+
+| Node command | Guide |
+| --- | --- |
+| `HELP GAME FLEET` | Signal Fleet, including solo and multiplayer commands |
+| `HELP GAME TICTACTOE` | Tic-Tac-Toe controls when enabled |
+| `HELP GAME USURPER` | Usurper Reborn character and menu help when enabled |
+
+Other doors have their own help commands. Check the individual guide for connection, display mode and time limits. The station directory can include games that require a different connection or display. Use `DOORS` on Telnet, SSH or the Web Terminal to check your current choices.
+
 **Without a graphical menu:** At the Node prompt in Telnet or SSH, type `DOORS` (plural) and press Enter. The station displays a numbered list of available games. At the `DOORS>` prompt, type `LIST` or `L` and press Enter to show the list again. Type a game number from that list to play.
 
 Games and their numbers vary by station and by display mode. Use the number in your current list. If you have an ANSI Node menu, you can also choose **Doors**.
@@ -130,7 +140,7 @@ Plain-text callers use the same numbered squares on an ASCII board.
 
 Play the computer or play with two to four callers on a 5×5 grid with three automatically placed ships. Each player gets two shots per match per UTC day. Results resolve together when everyone has finished or the UTC day ends. Unused shots expire. The computer picks shots from its own shot history. If all surviving fleets go down in one round, the match is a draw.
 
-Find **Signal Fleet** in the BBS User Manual or enter `HELP GAME` at the Node prompt. Use `HELP GAME 2` for multiplayer and firing examples. Expand **How to play Signal Fleet** in the web lobby or any match for instructions. Open **Signal Fleet** from the WordPress BBS home or from **Doors** on Telnet, SSH, or the browser terminal. The following commands also work at the Node prompt over an approved connected AX/IP, AX.25, BPQTermTCP, or VARA HF session. A linked account can switch modes in the same game.
+Choose **Games → Signal Fleet** in the BBS User Manual or enter `HELP GAME FLEET` at the Node prompt. Use `HELP GAME FLEET 2` for multiplayer and firing examples. Expand **How to play Signal Fleet** in the web lobby or any match for instructions. Open **Signal Fleet** from the WordPress BBS home or from **Doors** on Telnet, SSH, or the browser terminal. The following commands also work at the Node prompt over an approved connected AX/IP, AX.25, BPQTermTCP, or VARA HF session. A linked account can switch modes in the same game.
 
 | Command | Action |
 | --- | --- |

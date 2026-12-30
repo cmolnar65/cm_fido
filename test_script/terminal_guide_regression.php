@@ -26,6 +26,11 @@ add_filter('pre_option_cm_fido_terminal_guide',static fn()=>['staff'=>[]]);
 add_filter('pre_option_cm_fido_caller_settings_wp_'.$id,static fn()=>['help'=>'normal','menus'=>'menu']);
 add_filter('update_user_metadata',static fn($check,$user,$key)=>$key==='cm_fido_terminal_last'?true:$check,10,3);
 CM_FIDO_Terminal_Screens::reload([]);
+$gameCard = ['mode'=>'both', 'enabled'=>true, 'minutes'=>20, 'encoding'=>'UTF8', 'arguments'=>[]];
+CM_FIDO_Door_Settings::reload(['doors'=>[
+    'door-1234567890abcdef'=>['title'=>'Tic-Tac-Toe','program'=>'tic-tac-toe/play.php','driver'=>'stdio'] + $gameCard,
+    'usurper-reborn'=>['title'=>'Usurper Reborn','program'=>'usurper-reborn/UsurperReborn','driver'=>'usurper'] + $gameCard,
+]]);
 foreach (['',...CM_FIDO_Terminal_Guide::PROFILES] as $role) {
     $tree = CM_FIDO_Terminal_Guide::tree($role);
     guide_check(CM_FIDO_Menu_Trees::validate($tree)!==null,'Navigation validation '.$role);
@@ -102,7 +107,8 @@ foreach (['web','ssh','telnet'] as $transport) {
     guide_check(str_contains(typed($x,'SYSOP MENU'),'Forwarding and mail'),"$transport sysop dashboard");
     guide_check(str_contains(typed($x,'BACK'),'Personal mail'),"$transport BACK");
     foreach (['VERSION'=>CM_FIDO_Build::display(), 'HELP TOPICS'=>'HELP SEARCH', 'HELP SEARCH @ALLCALL'=>'js8-status', 'HELP mailbox'=>'GUIDE IN',
-        'HELP GAME'=>'GAME NEW SOLO', 'HELP GAME 2'=>'GAME FIRE', 'HELP SEARCH Signal Fleet'=>'game - Signal Fleet',
+        'HELP GAME'=>'HELP GAME FLEET', 'HELP GAME TICTACTOE'=>'squares', 'HELP GAME USURPER'=>'character',
+         'HELP GAME FLEET'=>'GAME NEW SOLO', 'HELP GAME FLEET 2'=>'GAME FIRE', 'HELP SEARCH Signal Fleet'=>'game fleet - Signal Fleet',
         'HELP access'=>'Service and mail access', 'HELP operations'=>'Forwarding, RF and spool diagnostics',
         'MAIL HELP'=>'MAIL MODES', 'HELP sysop'=>'GUIDE USER', 'HELP js8-status'=>'RIG.GET_HEALTH'] as $request=>$match) {
         guide_check(str_contains(typed($x,$request),$match),"$transport $request");

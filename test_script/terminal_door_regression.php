@@ -13,6 +13,8 @@ function check_admin_referer(string $action): void
         throw new RuntimeException('Invalid nonce.');
     }
 }
+function sanitize_text_field(string $value): string { return trim(strip_tags($value)); }
+function wp_html_excerpt(string $value, int $length): string { return substr($value, 0, $length); }
 function wp_unslash(array $value): array { return $value; }
 function get_option(string $key, $default = false)
 {
@@ -35,9 +37,10 @@ $storeDoor = static function (array $post): void {
 };
 $option = CM_FIDO_Door_Settings::OPTION;
 $doorTestOptions[$option] = ['enabled' => true, 'minutes' => 45];
-$storeDoor(['id' => '', 'title' => 'Example', 'mode' => 'text', 'minutes' => '30', 'driver' => 'stdio',
+$storeDoor(['id' => '', 'title' => 'Example', 'help' => "Play <b>solo</b>\x1b now", 'mode' => 'text', 'minutes' => '30', 'driver' => 'stdio',
     'program' => 'example/play', 'encoding' => 'UTF8', 'arguments' => '["{dropfile}"]', 'enabled' => '1']);
 $created = array_keys($doorTestOptions[$option]['doors'])[1];
+check($doorTestOptions[$option]['doors'][$created]['help'] === 'Play solo  now', 'Public help strips markup and terminal escapes');
 check($doorTestOptions[$option]['doors']['usurper-reborn']['minutes'] === 45
     && $doorTestOptions[$option]['doors'][$created]['title'] === 'Example',
     'Adding a door retains the migrated Usurper card');
