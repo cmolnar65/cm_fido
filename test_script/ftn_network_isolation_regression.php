@@ -265,6 +265,23 @@ try {
         && str_contains($packet,"\x01PATH: 100/999\r"), 'isolated echomail completes normal BinkP with its wire tag, Origin, MSGID and PATH');
     ftn_check($wpdb->get_var($wpdb->prepare('SELECT status FROM %i WHERE area_id=%d',$deliveries_table,$isolation_area)) === 'sent',
         'the normal M_GOT marks the isolated echomail delivery sent');
+    $controls = "\x01TZUTC: 0000\r\x01TID: Anything Goes BBS " . CM_FIDO_VERSION . "\r";
+    ftn_check(str_contains($packet, $controls) && str_contains($packet, "SEEN-BY: 100/999 100/100\r")
+        && !str_contains($packet, $primary), 'isolated export has UTC and TID, unchanged SEEN-BY and no primary address');
+
+    ftn_check(!is_wp_error(CM_FIDO_EchoMail::nntp_submit((int) $administrator,$fido_area,'Primary ' . $token,'Primary post.',0)),
+        'local echomail composer queues the primary area');
+    [$event,$packet] = ftn_exchange($root,$nodes[0],$primary,[CM_FIDO_EchoMail::class,'process_outbound_queue']);
+    ftn_check(str_contains($packet, $controls) && str_contains($packet, "AREA:$wire_tag\r\x01MSGID: $primary ")
+        && str_contains($packet, "($primary)\rSEEN-BY: 104/125 154/10\r\x01PATH: 104/125\r")
+        && !str_contains($packet, "$zone:100/999"), 'same wire tag on FidoNet uses primary identity, UTC and TID');
+
+    ftn_check(!is_wp_error(CM_FIDO_EchoMail::nntp_submit((int) $administrator,$fido_area,'Before change ' . $token,'Queued before AKA change.',0)),
+        'queue a primary post before changing the local address');
+    $settings['primary_aka'] = '1:104/126';
+    CM_FIDO_EchoMail::process_outbound_queue();
+    ftn_check((int)$wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE area_id=%d AND status='failed' AND attempts=0",
+        $deliveries_table,$fido_area)) === 1, 'stale primary origin is blocked before a connection attempt');
 } finally {
     $auto_area = (int) $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE area_tag=%s', $areas_table,$zone . '.NEW.' . $token));
     foreach (array_filter([$auto_area,$fido_area,$isolation_area]) as $area_id) {

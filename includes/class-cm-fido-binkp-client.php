@@ -569,6 +569,9 @@ final class CM_FIDO_BinkP_Client
                 $text .= "\x01REPLY: " . $reply . "\r";
             }
             $text .= "\x01PID: Anything Goes BBS " . CM_FIDO_VERSION . "\r";
+            // Local echomail dates (including packed_date's fallback) are UTC. FTS-4008 omits '+'.
+            $text .= "\x01TZUTC: 0000\r";
+            $text .= "\x01TID: Anything Goes BBS " . CM_FIDO_VERSION . "\r";
             $text .= "\x01CHRS: UTF-8 4\r";
             $body = str_replace(["\r\n", "\n"], "\r", $body);
             // Rebuild only the final generated footer, including footers in older queued posts.

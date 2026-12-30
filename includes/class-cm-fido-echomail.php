@@ -2045,10 +2045,14 @@ final class CM_FIDO_EchoMail
         $settings = array_merge(CM_FIDO_Settings::defaults(), (array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         $zones = CM_FIDO_FTN_Networks::configured($settings);
         $zone = CM_FIDO_FTN_Networks::scope($peer_address, $zones);
+        // Use the same network identity as submit_local_post, even if settings changed while queued.
+        $origin = $zone === 0 ? CM_FIDO_FTN_Networks::canonical_aka((string) $settings['primary_aka']) : $zones[$zone];
         $claimed = [];
         foreach ($rows as $row) {
             if ((int) $row->network_zone !== $zone
-                || ($zone !== 0 && CM_FIDO_FTN_Networks::canonical_aka((string) $row->origin_address) !== $zones[$zone])) {
+                || $origin === null
+                || CM_FIDO_FTN_Networks::canonical_aka((string) $row->origin_address) !== $origin
+                || !str_starts_with((string) $row->msgid, CM_FIDO_FTN_Networks::numeric($origin) . ' ')) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Hold this delivery before claiming it for BinkP.
                 $wpdb->update($deliveries, [
                     'status' => 'failed',
@@ -2083,9 +2087,7 @@ final class CM_FIDO_EchoMail
 
         $nodes = self::configured_uplink_nodes(false);
         $node = $nodes[$peer_address] ?? null;
-        if ($zone !== 0) {
-            $settings['packet_origin_aka'] = $zones[$zone];
-        }
+        $settings['packet_origin_aka'] = $origin;
         try {
             if (!is_array($node) || empty($node['enabled'])) {
                 throw new RuntimeException('The selected echomail uplink is missing or disabled in remote-node settings.');

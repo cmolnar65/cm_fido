@@ -383,10 +383,25 @@ $point_netmail = [
 $echo_packet = CM_FIDO_BinkP_Client::build_echomail_packet($node, $system, [
     $point_echo, array_replace($point_echo, ['msgid' => '1:2/3.5 ABCD1235']),
 ]);
+$health_packet = CM_FIDO_BinkP_Client::build_echomail_packet(
+    ['address' => '999:300/2@health'], $system + ['packet_origin_aka' => '999:300/3@health'],
+    [['area_tag' => 'HN_TEST', 'author_name' => 'Fixture', 'subject' => 'Reply',
+      'msgid' => '999:300/3 ABCD1234', 'reply_msgid' => '999:300/2 ABCD1235',
+      'body' => "Reply\n--- Anything Goes BBS\n * Origin: Fixture (999:300/3)"]]
+);
+expect(substr($health_packet, 0, 4) === pack('v2', 3, 2) && substr($health_packet, 20, 4) === pack('v2', 300, 300)
+    && substr($health_packet, 46, 4) === pack('v2', 999, 999)
+    && str_contains($health_packet, "AREA:HN_TEST\r\x01MSGID: 999:300/3 ABCD1234\r\x01REPLY: 999:300/2 ABCD1235\r")
+    && str_contains($health_packet, "\x01TZUTC: 0000\r\x01TID: Anything Goes BBS " . CM_FIDO_VERSION . "\r")
+    && str_contains($health_packet, "(999:300/3)\rSEEN-BY: 300/3 300/2\r\x01PATH: 300/3\r"),
+    'Health replies keep their own packet and message addresses and the original uncompressed SEEN-BY order');
+
 $legacy_echo = array_replace($point_echo, ['body' => str_replace('Anything Goes BBS', 'Fido For WordPress', $point_echo['body'])]);
 $legacy_packet = CM_FIDO_BinkP_Client::build_echomail_packet($node, $system, [$legacy_echo]);
-expect(str_replace('Fido For WordPress', 'Anything Goes BBS', $legacy_packet) ===
-    CM_FIDO_BinkP_Client::build_echomail_packet($node, $system, [$point_echo]),
+// Two builds can straddle a second. Exclude only the six packet timestamp words.
+$without_time = static fn(string $bytes): string => substr_replace($bytes, '', 4, 12);
+expect(str_replace('Fido For WordPress', 'Anything Goes BBS', $without_time($legacy_packet)) ===
+    $without_time(CM_FIDO_BinkP_Client::build_echomail_packet($node, $system, [$point_echo])),
     'Queued echomail with a legacy tearline still receives the same normalized origin footer');
 
 $netmail_packet = CM_FIDO_BinkP_Client::build_packet($node, $system, [
@@ -399,6 +414,13 @@ foreach ([$echo_packet, $netmail_packet] as $packet) {
         'Type-2+ point packet advertises capability, validation, boss net and point numbers');
 }
 $records = $wire_records($echo_packet);
+foreach ($records as $record) {
+    expect(substr_count($record[4], "\x01TZUTC:") === 1 && substr_count($record[4], "\x01TID:") === 1
+        && str_contains($record[4], "\x01TZUTC: 0000\r\x01TID: Anything Goes BBS " . CM_FIDO_VERSION . "\r\x01CHRS: UTF-8 4\r"),
+        'Each batched echomail record carries one UTC offset and versioned tosser ID before the body');
+}
+expect(!str_contains($netmail_packet, "\x01TZUTC:") && !str_contains($netmail_packet, "\x01TID:"),
+    'Echomail export controls do not change private netmail');
 expect(count($records) === 2 && $records[0][0] === "01 Jan 26  12:00:00\0" && $records[1][0] === $records[0][0]
     && $records[0][1] === 'All' && preg_match('//u', $records[0][2]) === 1 && preg_match('//u', $records[0][3]) === 1
     && strpos($records[0][4], "AREA:FIDO.TEST\r\x01MSGID: 1:2/3.5 ABCD1234\r") === 0,
