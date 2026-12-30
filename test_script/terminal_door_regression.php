@@ -81,9 +81,9 @@ $generic = ['title' => 'Dungeon Test', 'driver' => 'stdio', 'arguments' => ['--d
 $id = 'door-0123456789abcdef';
 CM_FIDO_Door_Settings::reload(['doors' => [$id => $generic, 'usurper-reborn' => $preset]]);
 $doors->output = '';
-$doors->receive("DISPLAY ASCII\rDOORS\r");
+$doors->receive("DISPLAY ASCII\rGAME\r");
 check(str_contains($doors->output, '1  Dungeon Test') && str_contains($doors->output, '2  Usurper Reborn'),
-    'A plain caller sees all enabled doors that accept text');
+    'GAME lists all enabled doors that accept text');
 $doors->output = '';
 $doors->receive("DISPLAY UTF8\r");
 check(!str_contains($doors->output, 'Dungeon Test') && str_contains($doors->output, '1 Usurper Reborn'),

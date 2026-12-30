@@ -1090,19 +1090,34 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->prompt();
             return;
         }
-        if ($this->doorsMenu) {
-            $this->dispatchDoors($command, $argument);
-            return;
-        }
-        // Connected packet and BPQ sessions bypass the interactive manual below.
-        if ($this->displayTransport === '' && !$this->mail && !$this->fido && $command === 'HELP'
+        // Packet, BPQ and the Doors prompt bypass the interactive manual below.
+        if (($this->displayTransport === '' || $this->doorsMenu) && !$this->mail && !$this->fido && $command === 'HELP'
             && preg_match('/^GAME(?: +[A-Z0-9-]+)?(?: +[0-9]+)?$/iD', $argument) && class_exists('CM_FIDO_Help_Registry')) {
             $this->printLine(CM_FIDO_Help_Registry::terminal($argument, false));
             $this->prompt();
             return;
         }
-        if (!$this->mail && !$this->fido && $command === 'GAME' && class_exists('CM_FIDO_Fleet_Commands')) {
-            $this->fleetCommand($argument);
+        if (!$this->mail && !$this->fido && $command === 'GAME') {
+            if ($argument === '') {
+                if ($this->canUseDoors()) {
+                    $this->doorsMenu = true;
+                    $this->showDoors(true);
+                } else {
+                    $this->printLine($this->fleetPlayer() !== null
+                        ? 'Available games: Signal Fleet - GAME FLEET'
+                        : 'No games available for this account and connection.');
+                    $this->prompt();
+                }
+                return;
+            }
+            if (class_exists('CM_FIDO_Fleet_Commands')) {
+                // An optional game name leaves legacy GAME NEW, GAME FIRE, etc. intact.
+                $this->fleetCommand(preg_replace('/^FLEET(?: +|$)/iD', '', $argument));
+                return;
+            }
+        }
+        if ($this->doorsMenu) {
+            $this->dispatchDoors($command, $argument);
             return;
         }
         if (!$this->mail && !$this->fido && $command === 'DOORS' && $this->canUseDoors()) {
@@ -2145,7 +2160,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->showNodeScreen();
                 } else {
                     $this->printLine(CM_FIDO_Native_Help::NODE_HELP . ($this->fileCaller() ? ' FILES' : '')
-                        . ($this->canUseDoors() ? ' DOORS' : '') . ($this->fleetPlayer() !== null ? ' GAME' : ''));
+                        . ($this->canUseDoors() ? ' DOORS GAME' : ($this->fleetPlayer() !== null ? ' GAME' : '')));
                 }
                 if (CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
                     $this->printLine('SYSOP - Show node maintenance commands');
@@ -5388,7 +5403,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->menu[] = [$door['title'], 'RUN-DOOR ' . $id];
             }
             if ($fleet) {
-                $this->menu[] = ['Signal Fleet', 'RUN-DOOR fleet'];
+                $this->menu[] = ['Signal Fleet (GAME FLEET)', 'RUN-DOOR fleet'];
             }
             $this->menu[] = ['Return to node', 'NODE'];
             $this->menu[] = ['Text commands', 'MENU OFF'];
@@ -5398,7 +5413,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine(($index + 1) . '  ' . $door['title']);
             }
             if ($fleet) {
-                $this->printLine((count($doors) + 1) . '  Signal Fleet');
+                $this->printLine((count($doors) + 1) . '  Signal Fleet (GAME FLEET)');
             }
             $this->printLine('L or LIST lists doors. Enter a door number to play, or NODE to return. HELP shows door controls.');
         }
@@ -5436,12 +5451,6 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'RUN-DOOR':
                 $this->launchDoor($argument);
                 return;
-            case 'GAME':
-                if (class_exists('CM_FIDO_Fleet_Commands')) {
-                    $this->fleetCommand($argument);
-                    return;
-                }
-                break;
             case 'PLAY':
                 $number = $argument === '' ? '1' : $argument;
                 $this->launchDoor(ctype_digit($number) ? ($this->doorsShown[(int) $number - 1] ?? '') : '');

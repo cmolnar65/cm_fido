@@ -118,7 +118,7 @@ try {
     fleet_check(str_contains($guide, '<summary>How to play Signal Fleet</summary>')
         && str_contains($guide, '00:00 UTC') && str_contains($guide, 'GAME HELP JS8')
         && !str_contains($guide, '<form'), 'web help explains play without submitting actions');
-    $station = ['bbs_name' => 'Test', 'callsign' => 'TEST1', 'node' => 'TEST'];
+    $station = ['bbs' => 'TEST1', 'bbs_name' => 'Test', 'callsign' => 'TEST1', 'node' => 'TEST'];
     $dispatch = new ReflectionMethod(CM_FIDO_Packet_Terminal_Session::class, 'dispatch');
     foreach (['telnet', 'ssh', 'web', 'axip', 'packet', 'bpq', 'vara'] as $mode) {
         $session = new CM_FIDO_Packet_Terminal_Session($station, $mode === 'telnet', '',
@@ -126,7 +126,17 @@ try {
         (new ReflectionProperty($session, 'userId'))->setValue($session, $users[0]);
         (new ReflectionProperty($session, 'loginStage'))->setValue($session, '');
         (new ReflectionProperty($session, 'expert'))->setValue($session, true);
-        foreach (['HELP GAME' => 'HELP GAME FLEET', 'HELP GAME FLEET' => 'GAME NEW SOLO', 'help game fleet 2' => 'GAME FIRE', 'GAME HELP' => 'GAME NEW SOLO', 'GAME HELP PLAY' => '00:00 UTC',
+        $session->output = '';
+        $dispatch->invoke($session, 'GAME');
+        fleet_check(str_contains($session->output, 'Signal Fleet') && str_contains($session->output, 'GAME FLEET')
+            && !str_contains($session->output, 'GAME NEW SOLO'), "$mode lists games without opening Fleet");
+        $session->output = '';
+        $dispatch->invoke($session, 'game fleet');
+        fleet_check(str_contains($session->output, 'GAME NEW SOLO'), "$mode opens Fleet from the games list");
+        if (in_array($mode, ['telnet', 'ssh', 'web'], true)) {
+            $dispatch->invoke($session, 'NODE');
+        }
+        foreach (['GAME FLEET' => 'GAME NEW SOLO', 'GAME ?' => 'GAME NEW SOLO', 'HELP GAME' => 'HELP GAME FLEET', 'HELP GAME FLEET' => 'GAME NEW SOLO', 'help game fleet 2' => 'GAME FIRE', 'GAME HELP' => 'GAME NEW SOLO', 'GAME HELP PLAY' => '00:00 UTC',
             'GAME HELP JS8' => 'MSG GAME FLEET STATUS'] as $command => $expected) {
             $session->output = '';
             $dispatch->invoke($session, $command);
@@ -136,6 +146,9 @@ try {
         $dispatch->invoke($session, "GAME FIRE $terminalGame $terminalRound C2");
         fleet_check(str_contains($session->output, '1 LEFT') && str_contains($session->output, 'C2 ACCEPTED'),
             "$mode terminal routes to the same saved shot");
+        $session->output = '';
+        $dispatch->invoke($session, "GAME FLEET FIRE $terminalGame $terminalRound C2");
+        fleet_check(str_contains($session->output, '1 LEFT'), "$mode prefixed retry shares the legacy shot");
     }
     fleet_check(CM_FIDO_Fleet::access($terminalGame, $a, $terminalNow)['left'] === 1, 'all terminal entries shared one allowance');
 

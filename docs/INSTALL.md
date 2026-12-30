@@ -595,7 +595,7 @@ With the browser terminal enabled, select **Enabled**, **Browser Door Access** a
 
 ### Signal Fleet door
 
-The plugin ZIP installs the game, command handlers, web interface and stylesheet together in `wp-content/plugins/anything-goes-bbs/doors/signal-fleet/`. WordPress loads this built-in door directly. No separate launcher or copy under `/opt/cm-fido/doors` is needed. Matches remain in the WordPress database. After an update, check that the BBS home tile opens a styled lobby and that `GAME` shows the same matches for the same caller. See the [Signal Fleet caller guide](Terminal-User-Guide.md#signal-fleet) for play and JS8 opt-in.
+The plugin ZIP installs the game, command handlers, web interface and stylesheet together in `wp-content/plugins/anything-goes-bbs/doors/signal-fleet/`. WordPress loads this built-in door directly. No separate launcher or copy under `/opt/cm-fido/doors` is needed. Matches remain in the WordPress database. After an update, check that the BBS home tile opens a styled lobby and that `GAME MINE` shows the same matches for the same caller. See the [Signal Fleet caller guide](Terminal-User-Guide.md#signal-fleet) for play and JS8 opt-in.
 
 ### Tic-Tac-Toe door
 

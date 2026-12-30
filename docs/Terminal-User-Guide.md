@@ -98,6 +98,8 @@ If your sysop assigns a custom menu tree, the Node prompt shows its starting men
 
 ## Doors and active games
 
+At the Node prompt, type `GAME` to list games available on your connection. On Telnet, SSH and Web Terminal this opens the numbered Doors menu. Choose a number, or type `NODE` to return. On connected packet and VARA sessions the list stays at the Node prompt. Type `GAME FLEET` to open Signal Fleet directly without starting a match.
+
 Open **Games** in the BBS User Manual or type `HELP GAME` at the Node prompt. The directory lists Signal Fleet and the station’s enabled doors. Select a title on the web or type the command printed beside it. Use the page number shown for more entries.
 
 | Node command | Guide |
@@ -144,7 +146,7 @@ Choose **Games → Signal Fleet** in the BBS User Manual or enter `HELP GAME FLE
 
 | Command | Action |
 | --- | --- |
-| `GAME`, `GAME ?` or `GAME HELP` | Show commands and examples. |
+| `GAME FLEET`, `GAME ?` or `GAME HELP` | Show commands and examples. |
 | `GAME HELP PLAY` | Explain the board, shot limits, round timing and retries. |
 | `GAME HELP JS8` | Show opt-in instructions and directed radio examples. |
 | `GAME NEW SOLO` | Start a game against the computer. |

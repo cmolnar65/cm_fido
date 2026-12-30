@@ -28,7 +28,7 @@ add_filter('update_user_metadata',static fn($check,$user,$key)=>$key==='cm_fido_
 CM_FIDO_Terminal_Screens::reload([]);
 $gameCard = ['mode'=>'both', 'enabled'=>true, 'minutes'=>20, 'encoding'=>'UTF8', 'arguments'=>[]];
 CM_FIDO_Door_Settings::reload(['doors'=>[
-    'door-1234567890abcdef'=>['title'=>'Tic-Tac-Toe','program'=>'tic-tac-toe/play.php','driver'=>'stdio'] + $gameCard,
+    'door-1234567890abcdef'=>['title'=>'Tic-Tac-Toe','browser_access'=>true,'program'=>'tic-tac-toe/play.php','driver'=>'stdio'] + $gameCard,
     'usurper-reborn'=>['title'=>'Usurper Reborn','program'=>'usurper-reborn/UsurperReborn','driver'=>'usurper'] + $gameCard,
 ]]);
 foreach (['',...CM_FIDO_Terminal_Guide::PROFILES] as $role) {
@@ -78,6 +78,13 @@ foreach (['web','ssh','telnet'] as $transport) {
     guide_check(in_array('Personal mail',$labels,true) && in_array('Station operations',$labels,true),"$transport shows caller and sysop menus");
     $expected ??= $labels;
     guide_check($expected===$labels,"$transport identical actions");
+    $games = typed($x, 'GAME');
+    guide_check(str_contains($games, 'Tic-Tac-Toe') && str_contains($games, 'Signal Fleet')
+        && str_contains($games, 'Usurper Reborn') === ($transport !== 'web'), "$transport GAME respects browser permissions");
+    guide_check(str_contains(typed($x, 'HELP GAME'), 'HELP GAME FLEET'), "$transport help from game list");
+    guide_check(str_contains(typed($x, 'GAME FLEET'), 'GAME NEW SOLO'), "$transport opens Fleet from game list");
+    typed($x, 'NODE');
+    guide_check(str_contains(typed($x, 'GAME FLEET'), 'GAME NEW SOLO'), "$transport opens Fleet from Node");
     $settings=typed($x,'SETTINGS');
     guide_check($prop('menu')->getValue($x)[0][0]==='Back to previous menu' && str_contains($settings,'Back to previous menu'),
         "$transport Caller Settings shows Back immediately");
