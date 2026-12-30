@@ -22,7 +22,7 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
             const url = new URL(request.url());
             assert.equal(url.hostname, 'fixture.invalid');
             const payload = Buffer.from(JSON.stringify({
-                query: url.search.slice(1), method: request.method(), body: request.postData() || '',
+                path: url.pathname, query: url.search.slice(1), method: request.method(), body: request.postData() || '',
             })).toString('base64');
             const html = php('request', String(caller.id), payload);
             if (html.startsWith('FIXTURE_REDIRECT ')) {
@@ -45,6 +45,36 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         assert.doesNotMatch(php('terminal', String(second.id)), /GUIDE TOUR covers/);
         console.log('PASS: First-login tour steps, persistent dismissal and terminal replay');
 
+        const headers = ['ID','Mode / route','From','Subject','Date and time','Status'];
+        const standalone = async (path, title, route) => {
+            const target = new URL(path, first.home).href;
+            await page.goto(target);
+            await page.addStyleTag({path:resolve(__dirname,'../assets/cm-fido-netmail.css')});
+            const inbox = page.locator('.cm-fido-mailbox .mailbox-list');
+            assert.deepEqual(await inbox.locator('th').allTextContents(), headers);
+            assert.equal(await inbox.locator('tbody tr').count(), 1);
+            assert.equal(await inbox.locator('td').nth(1).innerText(), route);
+            assert.equal(await inbox.locator('.mailbox-unread').count(), 1);
+            assert.equal(await inbox.locator('form input[name="_wpnonce"]').count(), 1);
+            for (const width of [360,1280]) {
+                await page.setViewportSize({width,height:800});
+                assert.equal(await inbox.evaluate(el=>el.scrollWidth <= el.clientWidth),true);
+                assert.equal(await inbox.locator('td').first().evaluate(el=>getComputedStyle(el).display),width===360?'block':'table-cell');
+            }
+            await page.locator('.mailbox-filters input[name=find]').fill('no-such-subject');
+            await page.locator('.mailbox-filters button').click();
+            assert.equal(await inbox.count(),0);
+            await page.locator('.mailbox-filters input[name=find]').fill('workspace');
+            await page.locator('.mailbox-filters select[name=sort]').selectOption('Oldest');
+            await page.locator('.mailbox-filters button').click();
+            await inbox.getByRole('link',{name:title}).click();
+            assert.ok(new URL(page.url()).pathname.includes(path));
+            await page.goto(target);
+            assert.equal(await inbox.locator('tbody tr.is-read').count(),1);
+            await page.setViewportSize({width:390,height:800});
+            console.log('PASS: Shared mailbox layout, search, links and read state for',path);
+        };
+        await standalone('netmail/', 'Original workspace message','FTN');
         await page.goto(url('mailbox=in'));
         await page.addStyleTag({path:resolve(__dirname,'../assets/cm-fido-netmail.css')});
         const list = page.locator('.mailbox-list');
@@ -60,6 +90,9 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         await page.setViewportSize({width:390,height:800});
         console.log('PASS: Combined mailbox columns, mobile layout, search and opening a message');
 
+        php('packet', String(first.id));
+        php('packet', String(second.id));
+        await standalone('packet/personal/', 'Packet workspace message','Packet #1 AX/IP via N2NOV-7');
         await page.goto(url('mailbox=drafts'));
         await page.getByRole('link', { name: 'Numeric draft' }).click();
         await page.getByLabel('Message', { exact: true }).waitFor();

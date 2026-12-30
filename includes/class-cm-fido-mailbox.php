@@ -5,6 +5,7 @@ defined('ABSPATH') || exit;
 /** Shared reader. Source IDs are locators only. Every operation resolves the owner again. */
 final class CM_FIDO_Mailbox
 {
+    public const PACKET_INBOX_MODE = "CASE WHEN js8_port>0 THEN 'JS8' WHEN source_bbs='ISP' AND LEFT(bid_key,4)='ISP-' THEN 'Internet' ELSE 'Packet' END";
     public const PAGE = 20;
     private int $caller;
     private array $settings;
@@ -77,7 +78,7 @@ final class CM_FIDO_Mailbox
                 ? [CM_FIDO_Packet_Bulletins::outgoing_table(),$wpdb->prepare("message_type='P' AND from_user_id=%d",$u),
                    "IF(LEFT(bid_key,4)='JS8-','JS8','Packet'),to_callsign,subject,created_at,state,$mailPort,route_target,1",'raw_message']
                 : [CM_FIDO_Packet_Bulletins::deferred_table(),$wpdb->prepare("message_type='P' AND recipient_user_id=%d AND recipient_status='approved'",$u),
-                   "CASE WHEN js8_port>0 THEN 'JS8' WHEN source_bbs='ISP' AND LEFT(bid_key,4)='ISP-' THEN 'Internet' ELSE 'Packet' END,from_field,subject,received_at,state,IF(js8_port>0,js8_port,$mailPort),source_map_peer,0",'raw_message,bid_key'];
+                   self::PACKET_INBOX_MODE.",from_field,subject,received_at,state,IF(js8_port>0,js8_port,$mailPort),source_map_peer,0",'raw_message,bid_key'];
         }
         if ($sent && in_array(get_option('cm_fido_isp_version'),['1','2'],true)) {
             $sources['i'] = [CM_FIDO_ISP_Mail::table(),$wpdb->prepare('user_id=%d',$u),

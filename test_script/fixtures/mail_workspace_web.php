@@ -44,7 +44,17 @@ if ($mode==='setup') {
 }
 $user=get_userdata($id);
 if (!$user || !str_starts_with($user->user_login,'mail_workspace_')) exit(2);
+if ($mode==='packet') {
+    if (!$wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(),[
+        'bid_key'=>'WEBTEST'.$id, 'message_type'=>'P', 'from_field'=>'N2NOV', 'to_field'=>'K1ABC',
+        'subject'=>'Packet workspace message', 'raw_headers'=>'', 'raw_message'=>'Packet fixture body',
+        'mail_port'=>1, 'source_map_peer'=>'N2NOV-7', 'state'=>'delivered_local',
+        'received_at'=>gmdate('Y-m-d H:i:s'), 'recipient_user_id'=>$id, 'recipient_status'=>'approved',
+    ])) throw new RuntimeException('Could not create packet message.');
+    exit;
+}
 if ($mode==='cleanup') {
+    $wpdb->delete(CM_FIDO_Packet_Bulletins::deferred_table(),['recipient_user_id'=>$id,'bid_key'=>'WEBTEST'.$id]);
     wp_set_current_user($admin);
     foreach (['cm_fido_mail_contacts_wp_','cm_fido_mail_drafts_wp_','cm_fido_notice_wp_','cm_fido_tour_done_wp_',
         'cm_fido_tour_seen_web_wp_','cm_fido_tour_seen_terminal_wp_','cm_fido_caller_settings_wp_'] as $prefix) {
@@ -84,6 +94,14 @@ add_filter('wp_redirect',static function (string $location,int $status): string 
     echo 'FIXTURE_REDIRECT '.json_encode([$location,$status]);
     exit;
 },10,2);
+if (preg_match('~/(netmail|packet/personal)/(?:([0-9]+)/)?$~', $request['path'] ?? '', $match)) {
+    $ftn = $match[1] === 'netmail';
+    set_query_var('cm_fido_route', ($ftn ? 'netmail' : 'packet-personal').(isset($match[2]) ? '-message' : ''));
+    set_query_var($ftn ? 'cm_fido_message_id' : 'cm_fido_packet_personal_id', (int)($match[2] ?? 0));
+    if ($ftn) CM_FIDO_Messages::dispatch_route();
+    else CM_FIDO_Packet_Users::dispatch_route();
+    exit(2);
+}
 if (isset($_GET['mailbox'])) CM_FIDO_Mailbox_UI::web();
 if (isset($_GET['caller_tour'])) CM_FIDO_First_Login::web();
 if (isset($_GET['caller_settings'])) CM_FIDO_Caller_Settings::web();

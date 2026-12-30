@@ -1816,3 +1816,25 @@
         font-weight: 600;
     }
 }
+
+.cm-fido-mailbox .mailbox-detail {
+    display: block;
+    margin-top: .25rem;
+    font-size: .82rem;
+    color: #435c75;
+    font-weight: 400;
+}
+.cm-fido-mailbox .mailbox-list form {
+    display: block;
+    margin: .25rem 0 0;
+}
+.cm-fido-mailbox .mailbox-list form .cm-fido-mail-button {
+    font-size: .8rem;
+    min-height: 1.6rem;
+    padding: .15rem .45rem;
+    white-space: normal;
+    max-width: 100%;
+    color: #8c2525;
+    border-color: #dec2c2;
+    background: #fff;
+}

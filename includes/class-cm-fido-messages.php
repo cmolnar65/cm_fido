@@ -1811,6 +1811,11 @@ final class CM_FIDO_Messages
         $outgoing_message = null;
         if ($route === 'netmail-message') {
             $message = self::find_message((int) get_query_var('cm_fido_message_id'));
+            if ($message && empty($message->terminal_read) && isset($_GET['view_token'])
+                && wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['view_token'])), 'cm-netmail-view-' . $message->id)) {
+                // The reader checks ownership again, including for administrators.
+                self::terminal_reader_message(['user_id'=>get_current_user_id(), 'packet_id'=>0], (int)$message->id);
+            }
             status_header($message ? 200 : 404);
         } elseif ($route === 'netmail-outgoing-message') {
             $outgoing_message = self::find_outgoing_message((int) get_query_var('cm_fido_outgoing_id'));
@@ -1878,7 +1883,7 @@ final class CM_FIDO_Messages
         } elseif ($route === 'bbs-home') {
             self::render_bbs_home();
         } else {
-            echo '<div class="cm-fido-netmail">';
+            echo $route === 'netmail' ? '<div class="cm-fido-netmail cm-fido-mailbox">' : '<div class="cm-fido-netmail">';
             if ($route === 'netmail-compose') {
                 self::render_compose();
             } elseif ($route === 'netmail') {
@@ -2590,22 +2595,24 @@ final class CM_FIDO_Messages
         if ($view_all) {
             $inbox_url = add_query_arg('cm_fido_inbox_view', 'all', $inbox_url);
         }
-        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,is_unverified,recipient_status FROM %i WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d", $table, $per_page, ($page - 1) * $per_page));
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html__('BBS home', 'anything-goes-bbs') . '</a><div class="cm-fido-mail-title-row"><h1>' . esc_html__('Netmail inbox', 'anything-goes-bbs') . '</h1><a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/compose/')) . '">' . esc_html__('Compose netmail', 'anything-goes-bbs') . '</a></div>';
+        echo '<a href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">BBS home</a><h1>Netmail inbox</h1>';
+        echo '<nav aria-label="Inbox view"><a class="cm-fido-mail-button" ' . (!$view_all ? 'aria-current="page" ' : '')
+            . 'href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '">' . esc_html__('My inbox', 'anything-goes-bbs') . '</a>';
+        if ($admin) {
+            echo '<a class="cm-fido-mail-button" ' . ($view_all ? 'aria-current="page" ' : '')
+                . 'href="' . esc_url(add_query_arg('cm_fido_inbox_view', 'all', CM_FIDO_BBS_URL::url('netmail/'))) . '">' . esc_html__('All users’ mail', 'anything-goes-bbs') . '</a>';
+        }
+        echo '<a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/compose/')) . '">' . esc_html__('Compose netmail', 'anything-goes-bbs') . '</a></nav>';
         if ($admin) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html($view_all
                 ? __('Administrator view: mail addressed to all WordPress users, including unmatched and unverified Sysop netmail.', 'anything-goes-bbs')
                 : __('Administrator view: mail addressed to your WordPress account. Use All users’ mail to review other users’ and unmatched mail.', 'anything-goes-bbs')) . '</p>';
-            echo '<nav class="cm-fido-inbox-view" aria-label="' . esc_attr__('Inbox view', 'anything-goes-bbs') . '">';
-            if ($view_all) {
-                echo '<a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '">' . esc_html__('My inbox', 'anything-goes-bbs') . '</a>';
-            } else {
-                echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('cm_fido_inbox_view', 'all', CM_FIDO_BBS_URL::url('netmail/'))) . '">' . esc_html__('All users’ mail', 'anything-goes-bbs') . '</a>';
-            }
-            echo '</nav>';
         }
-        echo '</header>';
+        [$filter, $direction, $params] = CM_FIDO_Mailbox_UI::inboxFilters(false, $view_all ? ['cm_fido_inbox_view'=>'all'] : []);
+        $where .= $filter;
+        $inbox_url = add_query_arg($params, $inbox_url);
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,terminal_read,is_unverified,recipient_status FROM %i WHERE {$where} ORDER BY received_at {$direction},id {$direction} LIMIT %d OFFSET %d", $table, $per_page, ($page - 1) * $per_page));
         $notice = get_transient('cm_fido_mail_notice_' . get_current_user_id());
         if (is_array($notice) && isset($notice['message'])) {
             $notice_class = ($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error';
@@ -2615,33 +2622,39 @@ final class CM_FIDO_Messages
         if (!$rows) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No netmail messages are available.', 'anything-goes-bbs') . '</div>';
         } else {
-            echo '<ul class="cm-fido-message-list">';
+            $items = [];
             foreach ($rows as $row) {
-                $url = CM_FIDO_BBS_URL::url('netmail/' . (int) $row->id . '/');
-                $received = get_date_from_gmt($row->received_at, get_option('date_format') . ' ' . get_option('time_format'));
-                echo '<li class="cm-fido-message-row">';
-                echo '<div class="cm-fido-message-sender"><span class="cm-fido-field-label">' . esc_html__('From', 'anything-goes-bbs') . '</span><span class="cm-fido-message-sender-name">' . esc_html($row->from_name !== '' ? $row->from_name : __('Unknown sender', 'anything-goes-bbs')) . '</span></div>';
-                echo '<div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html__('Subject', 'anything-goes-bbs') . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'anything-goes-bbs')) . '</a>';
-                /* translators: 1: recipient name. 2: recipient delivery status. */
-                if ($admin && in_array($row->recipient_status, ['unmatched', 'ambiguous'], true)) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-neutral">' . esc_html(sprintf(__('To: %1$s · %2$s', 'anything-goes-bbs'), $row->to_name, $row->recipient_status)) . '</span>'; }
-                if ($row->is_unverified) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Unverified', 'anything-goes-bbs') . '</span>'; }
-                // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The form builder escapes its fields and includes a WordPress nonce.
-                echo self::delete_form((int) $row->id, true);
-                echo '</div>';
-                echo '<time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($row->received_at . ' UTC'))) . '"><span class="cm-fido-field-label">' . esc_html__('Received', 'anything-goes-bbs') . '</span><span>' . esc_html($received) . '</span></time>';
-                echo '</li>';
+                $id = (int)$row->id;
+                $url = CM_FIDO_BBS_URL::url('netmail/' . $id . '/');
+                $detail = '';
+                if (!$view_all) {
+                    $url = add_query_arg('view_token', wp_create_nonce('cm-netmail-view-' . $id), $url);
+                }
+                if ($admin && ($view_all || in_array($row->recipient_status, ['unmatched','ambiguous'], true))) {
+                    $detail = sprintf(__('To: %1$s · %2$s', 'anything-goes-bbs'), $row->to_name, $row->recipient_status);
+                }
+                $items[] = [
+                    'id'=>$id, 'key'=>'if'.$id, 'mode'=>'FTN', 'port'=>0, 'url'=>$url,
+                    'peer'=>$row->from_name !== '' ? $row->from_name : __('Unknown sender', 'anything-goes-bbs'),
+                    'subject'=>$row->subject, 'stamp'=>$row->received_at, 'detail'=>$detail,
+                    'seen'=>$view_all || $row->terminal_read || get_user_meta(get_current_user_id(), '_cm_fido_box_read_if'.$id, true),
+                    'status'=>$row->is_unverified ? 'unverified' : 'received',
+                ];
             }
-            echo '</ul>';
+            CM_FIDO_Mailbox_UI::renderTable($items, false, static function (array $item): void {
+                // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- The form builder escapes its fields and includes a WordPress nonce.
+                echo self::delete_form($item['id'], true);
+            });
         }
         if ($page > 1 || count($rows) === $per_page) {
             echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Netmail pages', 'anything-goes-bbs') . '">';
             if ($page > 1) {
                 $previous = add_query_arg('cm_fido_page', $page - 1, $inbox_url);
-                echo '<a class="cm-fido-mail-button" href="' . esc_url($previous) . '">' . esc_html__('Newer messages', 'anything-goes-bbs') . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url($previous) . '">' . esc_html__('Previous', 'anything-goes-bbs') . '</a>';
             }
             if (count($rows) === $per_page) {
                 $next = add_query_arg('cm_fido_page', $page + 1, $inbox_url);
-                echo '<a class="cm-fido-mail-button" href="' . esc_url($next) . '">' . esc_html__('Older messages', 'anything-goes-bbs') . '</a>';
+                echo '<a class="cm-fido-mail-button" href="' . esc_url($next) . '">' . esc_html__('Next', 'anything-goes-bbs') . '</a>';
             }
             echo '</nav>';
         }

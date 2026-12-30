@@ -713,6 +713,33 @@ final class CM_FIDO_Packet_Users
             ? $wpdb->prepare('message_type=%s', 'P')
             : $wpdb->prepare('message_type=%s AND recipient_user_id=%d AND recipient_status=%s', 'P', $user_id, 'approved');
         $where .= ' AND ' . self::without_personal_flag($user_id, 'deleted');
+        echo '<main class="cm-fido-netmail cm-fido-packet-personal cm-fido-mailbox">';
+        echo '<a href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'anything-goes-bbs') : __('Personal Mail', 'anything-goes-bbs')) . '</h1><p>' . esc_html($show_all
+            ? __('Administrator review of all received Personal messages, including unmapped or pending messages. NTS messages remain private and are not shown here.', 'anything-goes-bbs')
+            : __('Private packet messages addressed to your approved callsign.', 'anything-goes-bbs')) . '</p>';
+        $view_url = CM_FIDO_BBS_URL::url('packet/personal/');
+        echo '<nav aria-label="Personal Mail"><a class="cm-fido-mail-button" ' . (!$show_all ? 'aria-current="page" ' : '')
+            . 'href="' . esc_url($view_url) . '">' . esc_html__('My Personal Mail', 'anything-goes-bbs') . '</a>';
+        if (current_user_can('manage_options')) {
+            echo '<a class="cm-fido-mail-button" ' . ($show_all ? 'aria-current="page" ' : '')
+                . 'href="' . esc_url(add_query_arg('view', 'all', $view_url)) . '">' . esc_html__('All Personal Messages', 'anything-goes-bbs') . '</a>';
+        }
+        $sender = self::approved_sender_for_user($user_id);
+        if ($sender && !empty($sender['profile']->permit_email)) {
+            echo '<a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'anything-goes-bbs') . '</a>';
+        }
+        echo '</nav>';
+        if (!$sender || empty($sender['profile']->permit_email)) {
+            echo '<p class="cm-fido-compose-context">' . esc_html__('To send packet Personal Mail, complete your packet profile and wait for administrator approval.', 'anything-goes-bbs') . ' <a href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('Packet profile', 'anything-goes-bbs') . '</a></p>';
+        }
+        $hidden = [];
+        if ($show_all) $hidden['view'] = 'all';
+        if ($show_all_outgoing) $hidden['outbox_view'] = 'all';
+        if ($outgoing_page > 1) $hidden['outbox_page'] = $outgoing_page;
+        [$filter, $direction, $params] = CM_FIDO_Mailbox_UI::inboxFilters(true, $hidden);
+        $where .= $filter;
+        $mode = CM_FIDO_Mailbox::PACKET_INBOX_MODE;
+        $port = CM_FIDO_Packet_Bulletins::mailboxPortColumn() ? 'mail_port' : '0';
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Mailbox predicates are prepared or selected from fixed SQL clauses. Use the prepared plugin query against current database state.
         $total = (int) $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE {$where}", $table));
         $pages = max(1, (int) ceil($total / $per_page));
@@ -720,44 +747,23 @@ final class CM_FIDO_Packet_Users
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
-            "SELECT id,from_field,to_field,subject,message_date,received_at,recipient_user_id,recipient_status FROM %i WHERE {$where} ORDER BY received_at DESC,id DESC LIMIT %d OFFSET %d",
+            "SELECT id,{$mode} AS mail_mode,IF(js8_port>0,js8_port,{$port}) AS port,source_map_peer,state,from_field,to_field,subject,message_date,received_at,recipient_user_id,recipient_status FROM %i WHERE {$where} ORDER BY received_at {$direction},id {$direction} LIMIT %d OFFSET %d",
             $table, $per_page, ($page - 1) * $per_page
         ));
-        echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'anything-goes-bbs') : __('Personal Mail', 'anything-goes-bbs')) . '</h1><p>' . esc_html($show_all
-            ? __('Administrator review of all received Personal messages, including unmapped or pending messages. NTS messages remain private and are not shown here.', 'anything-goes-bbs')
-            : __('Private packet messages addressed to your approved callsign.', 'anything-goes-bbs')) . '</p></header>';
-        if (current_user_can('manage_options')) {
-            $view_url = CM_FIDO_BBS_URL::url('packet/personal/');
-            if ($show_all) {
-                echo '<p><a class="cm-fido-mail-button" href="' . esc_url($view_url) . '">' . esc_html__('My Personal Mail', 'anything-goes-bbs') . '</a></p>';
-            } else {
-                echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('view', 'all', $view_url)) . '">' . esc_html__('All Personal Messages', 'anything-goes-bbs') . '</a></p>';
-            }
-        }
-        $sender = self::approved_sender_for_user($user_id);
-        if ($sender && !$show_all) {
-            CM_FIDO_JS8_Mail::renderPreference($user_id);
-            CM_FIDO_JS8_Web::outbox($user_id);
-        }
-        if ($sender && !empty($sender['profile']->permit_email)) {
-            echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'anything-goes-bbs') . '</a></p>';
-        } elseif (!$sender || empty($sender['profile']->permit_email)) {
-            echo '<p class="cm-fido-compose-context">' . esc_html__('To send packet Personal Mail, complete your packet profile and wait for administrator approval.', 'anything-goes-bbs') . ' <a href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('Packet profile', 'anything-goes-bbs') . '</a></p>';
-        }
         if (!$rows) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No Personal Mail is available in your inbox.', 'anything-goes-bbs') . '</div>';
         } else {
-            echo '<ul class="cm-fido-message-list">';
+            $items = [];
             foreach ($rows as $row) {
                 $subject = self::display_personal_subject((string) $row->subject);
-                $received = self::personal_received_date((string) $row->received_at);
+                $id = (int)$row->id;
                 $url = CM_FIDO_BBS_URL::url('packet/personal/' . (int) $row->id . '/');
                 if ($show_all) {
                     $url = add_query_arg('view', 'all', $url);
                 }
-                /* translators: 1: packet message recipient. 2: message date. */
-                $summary = sprintf(__('To %1$s · %2$s', 'anything-goes-bbs'), (string) $row->to_field, (string) $row->message_date);
+                /* translators: %s: packet message recipient. */
+                $summary = sprintf(__('To %s', 'anything-goes-bbs'), (string) $row->to_field);
+                if (!empty($row->message_date)) $summary .= ' · ' . $row->message_date;
                 if ($show_all) {
                     $recipient_id = (int) ($row->recipient_user_id ?? 0);
                     $recipient = $recipient_id > 0 ? get_userdata($recipient_id) : false;
@@ -766,25 +772,35 @@ final class CM_FIDO_Packet_Users
                     /* translators: 1: account mapping. 2: mapping status. */
                     $summary .= ' · ' . sprintf(__('Account: %1$s (%2$s)', 'anything-goes-bbs'), $mapping, $status);
                 }
-                echo '<li class="cm-fido-message-row"><div class="cm-fido-message-summary"><span class="cm-fido-field-label">' . esc_html((string) $row->from_field) . '</span><a class="cm-fido-message-subject" href="' . esc_url($url) . '">' . esc_html($subject) . '</a><p>' . esc_html($summary) . '</p></div><div class="cm-fido-message-date">' . esc_html($received);
-                if (self::owns_personal_message($row, $user_id)) {
-                    self::render_personal_delete((int) $row->id, false, $show_all, $page);
-                }
-                echo '</div></li>';
+                $owned = self::owns_personal_message($row, $user_id);
+                $items[] = [
+                    'id'=>$id, 'key'=>'ip'.$id, 'mode'=>$row->mail_mode, 'port'=>(int)$row->port,
+                    'route'=>(string)$row->source_map_peer, 'peer'=>$row->from_field, 'url'=>$url,
+                    'subject'=>$subject, 'stamp'=>$row->received_at, 'status'=>$row->state,
+                    'detail'=>$summary, 'owned'=>$owned,
+                    'seen'=>!$owned || get_user_meta($user_id, '_cm_fido_personal_read_'.$id, true),
+                ];
             }
-            echo '</ul>';
+            CM_FIDO_Mailbox_UI::renderTable($items, false, static function (array $item) use ($show_all, $page): void {
+                if ($item['owned']) self::render_personal_delete($item['id'], false, $show_all, $page);
+            });
             if ($pages > 1) {
+                $base = add_query_arg($params + $hidden, $view_url);
                 echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Personal Mail pages', 'anything-goes-bbs') . '">';
                 if ($page > 1) {
-                    $newer_url = add_query_arg('paged', $page - 1, self::personal_outbox_url($show_all, $show_all_outgoing, $outgoing_page));
-                    echo '<a class="cm-fido-mail-button" href="' . esc_url($newer_url) . '">' . esc_html__('← Newer messages', 'anything-goes-bbs') . '</a>';
+                    $newer_url = add_query_arg('paged', $page - 1, $base);
+                    echo '<a class="cm-fido-mail-button" href="' . esc_url($newer_url) . '">' . esc_html__('Previous', 'anything-goes-bbs') . '</a>';
                 }
                 if ($page < $pages) {
-                    $older_url = add_query_arg('paged', $page + 1, self::personal_outbox_url($show_all, $show_all_outgoing, $outgoing_page));
-                    echo '<a class="cm-fido-mail-button" href="' . esc_url($older_url) . '">' . esc_html__('Older messages →', 'anything-goes-bbs') . '</a>';
+                    $older_url = add_query_arg('paged', $page + 1, $base);
+                    echo '<a class="cm-fido-mail-button" href="' . esc_url($older_url) . '">' . esc_html__('Next', 'anything-goes-bbs') . '</a>';
                 }
                 echo '</nav>';
             }
+        }
+        if ($sender && !$show_all) {
+            CM_FIDO_JS8_Mail::renderPreference($user_id);
+            CM_FIDO_JS8_Web::outbox($user_id);
         }
         self::render_personal_outbox($show_all, $show_all_outgoing, $outgoing_page);
         echo '</main>';

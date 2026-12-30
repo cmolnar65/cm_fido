@@ -126,11 +126,8 @@ final class CM_FIDO_Mailbox_UI
                     }
                 }
             } else {
-                echo '<form class="mailbox-filters" method="get"><input type="hidden" name="mailbox" value="'.esc_attr($folder).'"><input type="hidden" name="owner" value="'.esc_attr((string)$owner).'">';
-                echo '<input type="hidden" name="caller" value="'.esc_attr((string)$packet).'"><input type="hidden" name="guest" value="'.esc_attr($guest).'">';
-                echo '<label>Sender, recipient or subject <input type="search" name="find" value="'.esc_attr($search).'"></label> <label>Mode <select name="mode"><option value="">All modes</option>';
-                foreach (CM_FIDO_Mail_Policy::MODES as $m) echo '<option '.selected($m,$mode,false).'>'.esc_html($m).'</option>';
-                echo '</select></label> <label>Order <select name="sort"><option>Newest</option><option '.selected('Oldest',$order,false).'>Oldest</option></select></label> <button>Filter</button></form>';
+                self::filters(['mailbox'=>$folder, 'owner'=>$owner, 'caller'=>$packet, 'guest'=>$guest],
+                    CM_FIDO_Mail_Policy::MODES, $search, $mode, $order);
                 echo '<p role="status">'.esc_html(self::indicatorLine($box)).'</p>';
                 $rows=$box->listing($sent,$page,$mode,$search,$order==='Oldest',$trash);
                 if (!$rows) echo '<p>No matching messages.</p>';
@@ -150,7 +147,56 @@ final class CM_FIDO_Mailbox_UI
         exit;
     }
 
+    private static function filters(array $hidden, array $modes, string $search, string $mode, string $order): void
+    {
+        echo '<form class="mailbox-filters" method="get">';
+        foreach ($hidden as $name => $value) {
+            echo '<input type="hidden" name="'.esc_attr($name).'" value="'.esc_attr((string)$value).'">';
+        }
+        echo '<label>Sender, recipient or subject <input type="search" name="find" value="'.esc_attr($search).'"></label>';
+        echo '<label>Mode <select name="mode">';
+        if (count($modes) > 1) echo '<option value="">All modes</option>';
+        foreach ($modes as $m) echo '<option '.selected($m,$mode,false).'>'.esc_html($m).'</option>';
+        echo '</select></label> <label>Order <select name="sort"><option>Newest</option><option '.selected('Oldest',$order,false).'>Oldest</option></select></label> <button>Filter</button></form>';
+    }
+
+    /** Apply the same controls to each standalone inbox before counting and paging. */
+    public static function inboxFilters(bool $packet, array $hidden): array
+    {
+        global $wpdb;
+        $modes = $packet ? ['Packet', 'JS8', 'Internet'] : ['FTN'];
+        $search = self::field('find');
+        $mode = self::field('mode');
+        if (!in_array($mode, $modes, true)) $mode = '';
+        $sort = self::field('sort') === 'Oldest' ? 'Oldest' : 'Newest';
+        self::filters($hidden, $modes, $search, $mode, $sort);
+        $filter = '';
+        if ($search !== '') {
+            $like = '%' . $wpdb->esc_like($search) . '%';
+            $filter = $wpdb->prepare($packet
+                ? ' AND (from_field LIKE %s OR to_field LIKE %s OR subject LIKE %s)'
+                : ' AND (from_name LIKE %s OR to_name LIKE %s OR subject LIKE %s)', $like, $like, $like);
+        }
+        if ($packet && $mode !== '') {
+            $filter .= ' AND (' . CM_FIDO_Mailbox::PACKET_INBOX_MODE . ')' . $wpdb->prepare(' = %s', $mode);
+        }
+        return [$filter, $sort === 'Oldest' ? 'ASC' : 'DESC', ['find'=>rawurlencode($search), 'mode'=>$mode, 'sort'=>$sort]];
+    }
+
     private static function messageTable(array $rows, bool $sent, array $args): void
+    {
+        foreach ($rows as $index => $row) {
+            $key = $row['key'];
+            if ($key[0] !== '#') {
+                $token = wp_create_nonce("cm-mail-view-{$args['owner']}-{$args['caller']}-{$args['guest']}-$key");
+                $rows[$index]['url'] = self::url(['item'=>$key, 'view_token'=>$token] + $args);
+            }
+        }
+        self::renderTable($rows, $sent);
+    }
+
+    /** Each inbox supplies its own authorized links and optional per-message controls. */
+    public static function renderTable(array $rows, bool $sent = false, ?callable $actions = null): void
     {
         $headers = ['ID', 'Mode / route', $sent ? 'To' : 'From', 'Subject', 'Date and time', 'Status'];
         echo '<table class="mailbox-list" aria-label="Messages"><thead><tr>';
@@ -160,13 +206,9 @@ final class CM_FIDO_Mailbox_UI
             $key = $r['key'];
             $subject = trim((string)$r['subject']) !== '' ? $r['subject'] : '(No subject)';
             $status = (string)$r['status'];
-            $url = '';
-            if ($key[0] !== '#') {
-                $token = wp_create_nonce("cm-mail-view-{$args['owner']}-{$args['caller']}-{$args['guest']}-$key");
-                $url = self::url(['item'=>$key, 'view_token'=>$token] + $args);
-            }
+            $url = $r['url'] ?? '';
             $tone = match ($status) {
-                'pending', 'queued', 'retry' => 'waiting',
+                'pending', 'queued', 'retry', 'unverified' => 'waiting',
                 'failed', 'rejected', 'error' => 'error',
                 'delivered', 'delivered_local', 'sent' => 'success',
                 default => 'neutral',
@@ -183,10 +225,15 @@ final class CM_FIDO_Mailbox_UI
                     <?php else : ?>
                         <?php echo esc_html($subject); ?>
                     <?php endif; ?>
+                    <?php if (!empty($r['detail'])) : ?>
+                        <small class="mailbox-detail"><?php echo esc_html($r['detail']); ?></small>
+                    <?php endif; ?>
                 </td>
                 <td data-label="Date and time"><?php echo esc_html($r['stamp']); ?></td>
                 <td data-label="Status"><span class="mailbox-state <?php echo esc_attr($tone); ?>"><?php
-                    echo esc_html(ucfirst(str_replace('_', ' ', $status))); ?></span></td>
+                    echo esc_html(ucfirst(str_replace('_', ' ', $status))); ?></span>
+                    <?php if ($actions) $actions($r); ?>
+                </td>
             </tr>
             <?php
         }
