@@ -1,6 +1,6 @@
 # Anything Goes BBS documentation
 
-These guides describe the [Anything Goes BBS 0.6.0 release](https://github.com/cmolnar65/cm_fido/tree/0.6.0). Compare the installed Git revision in the BBS footer or with terminal `VERSION`.
+These guides cover the [Anything Goes BBS 0.6.0 release](https://github.com/cmolnar65/cm_fido/tree/0.6.0). Some pages also cover features on `develop`. Compare the installed Git revision in the BBS footer or with terminal `VERSION`.
 
 For help inside the BBS, open **Help** on the home page or type `HELP TOPICS` at the interactive terminal node. The [terminal help reference](Terminal-User-Guide.md#find-help) lists the commands for each prompt.
 
@@ -12,6 +12,7 @@ For help inside the BBS, open **Help** on the home page or type `HELP TOPICS` at
 | Read, reply to or forward messages | [Personal Mail](Unified-Mail.md) |
 | Find a BBS by callsign or country | [World BBS Directory and terminal command](Terminal-User-Guide.md#world-bbs-directory) |
 | Use JS8 on a configured port | [JS8 Console command reference, Word](Anything_Goes_BBS_JS8_Console_Command_Reference.docx) |
+| Play Signal Fleet on web, terminal or JS8 | [Signal Fleet](Terminal-User-Guide.md#signal-fleet) |
 | Set up Winlink or check delivery | [Winlink user and sysop guide](Winlink-User-and-Sysop-Guide.md) |
 
 ## Station operators
@@ -24,6 +25,6 @@ For help inside the BBS, open **Help** on the home page or type `HELP TOPICS` at
 
 ## Development and historical records
 
-Use the [development handoff](development/Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) for the current `develop` checkpoint, tagged package status and installed-station evidence. The [TODO](development/TODO.md) and [deferred roadmap](deferred-roadmap.md) track open work. The [Word acceptance checklist](development/Anything_Goes_BBS_0.5.3_Test_Checklist.docx) opens with 0.6.0 and post-tag checks and retains the historical filename. Use the [Plugin Check runbook](development/Plugin_Check.md) for package audits.
+Use the [development handoff](development/Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) for the current `develop` checkpoint, tagged package status and installed-station evidence. The [TODO](development/TODO.md) and [deferred roadmap](deferred-roadmap.md) track open work. The [Word acceptance checklist](development/Anything_Goes_BBS_0.5.3_Test_Checklist.docx) opens with current Signal Fleet, Health FTN and forwarding checks and retains the historical filename. Use the [Plugin Check runbook](development/Plugin_Check.md) for package audits.
 
 For design comparisons see [LinBPQ](MissingBPQ.md) and [Wildcat!](Wildcat-3x-Gap-Analysis.md). The [0.5.3 draft release notes](Release-Notes-0.5.3.md) and [independent distribution review](Independent-Distribution-Cleanup.md) preserve earlier decisions.

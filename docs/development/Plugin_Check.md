@@ -32,7 +32,7 @@ The 0.6.0 development package at `9c79a0b106d1` had 127 errors and 143 warnings 
 
 The remediation package at `82124c352102` returned zero findings across all three check sets. The verified release ZIP `anything-goes-bbs-0.6.0.zip` from tag commit `991a3fafece6` passed the static, runtime and focused package runs. The package also passed fresh installation, upgrade from `0.5.8` and a browser export and selective restore round trip on PHP 8.0.30 with WordPress 6.2. [Package and backup verification](Anything_Goes_BBS_Development_Handoff_058.md#060-plugin-check-remediation)
 
-The post-tag `af2f6d6` AX/IP checkpoint has off-air regression and capture replay results. A Plugin Check report for the tagged package applies only to that package. [Current development verification](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification)
+The post-tag `af2f6d6` AX/IP checkpoint and `5fa4587` Signal Fleet checkpoint have separate off-air regression records. The `5fa4587` development ZIP passed integrity verification. Its Plugin Check status remains pending if a new audit is requested. The zero-finding 0.6.0 result applies to the preserved tagged package. [Current development verification](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification)
 
 Worker entry points retain standalone CLI access. Web entry points require WordPress. Use literal SQL templates with bound identifiers and values, unslash and validate request fields at input, escape output for its destination and document translation placeholders. The offline mail regression checks recipient boundaries and immediate visibility of message flags in MariaDB.
 

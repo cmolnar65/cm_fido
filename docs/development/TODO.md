@@ -2,6 +2,9 @@
 
 ## Development after the 0.6.0 tag
 
+- [ ] **Signal Fleet installed verification.** On `5fa4587` or a descendant, verify shared solo and multiplayer state through web, terminal and the agreed connected packet/VARA modes. With separate operator authorization for RF, verify JS8 opt-in, one committed shot, matching remaining allowance on the web, and duplicate retry. [Acceptance procedure](Anything_Goes_BBS_Development_Handoff_058.md#signal-fleet)
+- [ ] **Health AreaFix response and installed credential editor.** Chris emailed the upstream operator after authenticated delivery of AreaFix requests 27–29 produced no observed reply. Follow up when Chris supplies the response. Confirm whether the upstream processed the packet, provisioned `999:300/3` for AreaFix and queued a reply. On `f77cb29` or a descendant, save the existing peer as bare `999:300/2` with the password fields blank, verify it reloads as `999:300/2@health` and authenticates. [Health evidence](Anything_Goes_BBS_Development_Handoff_058.md#health-ftn-network-and-areafix)
+
 - [ ] **Intermittent AX/IP mailbox prompt timeout.** KE0GB-7 and K0WL-7 acknowledged `BBS` with `remote_busy:false` on PID `3949977`, then timed out in `waiting_prompt` at 21:29:54 and 21:36:19 UTC with no mailbox SID. Capture a failing exchange and compare it with the successful December 29 manual B1 wire traces for KE0GB-7 (22:21:20 UTC) and K0WL-7 (22:21:21 UTC). The manual traces show the mailbox greeting, SID, prompt, `FF` and `FQ`. The manual journal excerpt omits the worker PID.
 - [ ] **Remaining live FBB forwarding checks.** Verify B1/FA and B2/FC payload forwarding and durable receipt with actual traffic. On KC2NJV-8, verify Receiver Not Ready recovery, continuation after a duplicate-only B2 block, and the corrected handoff when a matching padded or fragmented reverse exchange occurs. On N2NOV-7, verify that overlapping sign-ons leave the forwarding turn active if they recur. Confirm that an interrupted inbound transfer can be accepted when the peer reoffers it, and that an eligible outbound BID retries on the next poll. [Station evidence and criteria](Anything_Goes_BBS_Development_Handoff_058.md#installed-station-forwarding-checkpoint)
 - [ ] **N2MH-7 unanswered AX.25 connection attempts.** The peer exhausted one set of link attempts on December 29 under PID `3949977` before `BBS`. Confirm link establishment and ordinary forwarding when the peer is available.
@@ -12,13 +15,13 @@ Chris owns production installation. RF tests, a new tag and any merge to `main` 
 
 ## Release 0.6.0
 
-- [ ] Confirm installed behavior using the [phases 7–13 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-713-follow-up-and-local-acceptance). Keep the operator's overnight run separate.
+- [ ] Confirm installed behavior using the [phases 7–13 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-713-follow-up-and-local-acceptance).
 - [ ] Confirm installed behavior using the [phases 14–17 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-1417-local-acceptance).
 - [ ] Confirm installed behavior using the [phases 18–23 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-1823-local-acceptance).
 - [ ] Confirm installed behavior using the [phases 24–30 local acceptance checklist](Anything_Goes_BBS_Development_Handoff_058.md#phases-2430-local-acceptance).
 - [ ] Chris will publish the existing `0.6.0` draft and attach the verified ZIP. GitHub showed no asset on the draft as of December 29 UTC. The [handoff](Anything_Goes_BBS_Development_Handoff_058.md#current-source-and-verification) records the package checksum.
 - [ ] Verify a real Web Terminal, SSH client and ANSI Telnet client with the same user. Test normal, Expert and BBS profiles separately. Record port, terminal type, build and UTC time.
-- [ ] Confirm real partner sign-on and forwarding on the intended HF and AX/IP links. Verify airtime estimates, AX.25 YAPP and sysop traces using the [radio link acceptance checks](Anything_Goes_BBS_Development_Handoff_058.md#radio-link-tools-local-acceptance). Keep the operator’s overnight run separate from automated tests.
+- [ ] Confirm real partner sign-on and forwarding on the intended HF and AX/IP links. Verify airtime estimates, AX.25 YAPP and sysop traces using the [radio link acceptance checks](Anything_Goes_BBS_Development_Handoff_058.md#radio-link-tools-local-acceptance).
 
 See the [handoff](Anything_Goes_BBS_Development_Handoff_058.md) and [deferred roadmap](../deferred-roadmap.md).
 
