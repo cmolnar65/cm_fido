@@ -156,13 +156,14 @@ final class CM_FIDO_BinkP_Client
     /** Zero means contact is allowed now. Null means no ZMH window is known. */
     public static function next_contact_time(string $address): ?int
     {
-        $address = self::normalize_address($address);
+        $isolated = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
+        $address = CM_FIDO_FTN_Networks::link_aka($address, $isolated);
         if ($address === null) {
             return 0;
         }
         $restricted = self::nodelist_requires_zmh($address);
         foreach ((array) get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []) as $node) {
-            if (is_array($node) && !empty($node['zmh_only']) && self::normalize_address((string) ($node['address'] ?? '')) === $address) {
+            if (is_array($node) && !empty($node['zmh_only']) && CM_FIDO_FTN_Networks::link_aka((string) ($node['address'] ?? ''), $isolated) === $address) {
                 $restricted = true;
                 break;
             }
@@ -172,7 +173,6 @@ final class CM_FIDO_BinkP_Client
         }
         $zones = [1 => 540, 2 => 150, 3 => 1080, 4 => 480, 5 => 60, 6 => 1200];
         $zone = (int) explode(':', $address, 2)[0];
-        $isolated = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         if (substr($address, -8) !== '@fidonet' || !isset($zones[$zone]) || isset($isolated[$zone])) {
             return null;
         }

@@ -240,6 +240,7 @@ function cm_fido_binkp_load_system(array $options): array
     if (!is_array($settings)) {
         $settings = [];
     }
+    $zones = CM_FIDO_FTN_Networks::configured($settings);
     $primary = trim((string) ($settings['primary_aka'] ?? ''));
     $akas = [];
     foreach (array_merge([$primary], preg_split('/\r\n|\n|\r/', (string) ($settings['additional_akas'] ?? ''))) as $aka) {
@@ -270,7 +271,7 @@ function cm_fido_binkp_load_system(array $options): array
         if (!is_array($node) || !isset($node['address'])) {
             continue;
         }
-        $address = cm_fido_binkp_canonical_address((string) $node['address']);
+        $address = CM_FIDO_FTN_Networks::link_aka((string) $node['address'], $zones);
         if ($address === null) {
             continue;
         }
@@ -310,7 +311,7 @@ function cm_fido_binkp_load_system(array $options): array
         'sysop_name' => cm_fido_binkp_clean_text((string) ($settings['sysop_name'] ?? ''), 200) ?: 'Sysop',
         'location' => $location_parts ? implode(', ', $location_parts) : 'Unknown',
         'akas' => $akas,
-        'isolated_ftn_zones' => CM_FIDO_FTN_Networks::configured($settings),
+        'isolated_ftn_zones' => $zones,
         'peers' => $peers,
         'receive_directory' => $receive_directory,
         'accept_unauthenticated_netmail' => !empty($settings['accept_unauthenticated_netmail']),
@@ -344,11 +345,11 @@ function cm_fido_binkp_canonical_address(string $address): ?string
 }
 
 /** Find configured peer records matching any address announced by the caller. */
-function cm_fido_binkp_match_peers(array $remote_akas, array $peers): array
+function cm_fido_binkp_match_peers(array $remote_akas, array $peers, array $zones = []): array
 {
     $matches = [];
     foreach ($remote_akas as $aka) {
-        $canonical = cm_fido_binkp_canonical_address((string) $aka);
+        $canonical = CM_FIDO_FTN_Networks::link_aka((string) $aka, $zones);
         if ($canonical !== null && isset($peers[$canonical])) {
             $matches[$canonical] = $peers[$canonical];
         }
@@ -545,9 +546,10 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
         $expected_packet_password = strtoupper(trim((string) ($peer['packet_password'] ?? '')));
         $packet_password_matches = $expected_packet_password === '' || hash_equals($expected_packet_password, $password);
         $packet_password_missing = $expected_packet_password !== '' && $password === '';
+        $zones = $system['isolated_ftn_zones'] ?? [];
         $remote_addresses = [];
         foreach ($remote_akas as $aka) {
-            $canonical = cm_fido_binkp_canonical_address((string) $aka);
+            $canonical = CM_FIDO_FTN_Networks::link_aka((string) $aka, $zones);
             if ($canonical !== null) {
                 $remote_addresses[] = $canonical;
             }
@@ -561,7 +563,6 @@ function cm_fido_binkp_inspect_packet(string $path, array $system, array $remote
             }
         }
         $destination_is_local = in_array($destination, $local_addresses, true);
-        $zones = $system['isolated_ftn_zones'] ?? [];
         $peer_address = cm_fido_binkp_canonical_address((string) ($peer['address'] ?? '')) ?? '';
         $zone = CM_FIDO_FTN_Networks::scope($peer_address, $zones);
         $source_zone = CM_FIDO_FTN_Networks::scope($source, $zones);
@@ -1039,9 +1040,10 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
     if (!class_exists('CM_FIDO_BinkP_Client') || !class_exists('CM_FIDO_Messages')) {
         return [];
     }
+    $zones = $system['isolated_ftn_zones'] ?? [];
     $canonical_akas = [];
     foreach ($remote_akas as $aka) {
-        $canonical = cm_fido_binkp_canonical_address((string) $aka);
+        $canonical = CM_FIDO_FTN_Networks::link_aka((string) $aka, $zones);
         if ($canonical !== null) {
             $canonical_akas[$canonical] = true;
         }
@@ -1059,7 +1061,6 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         return [];
     }
     $groups = [];
-    $zones = $system['isolated_ftn_zones'] ?? [];
     $peer_address = cm_fido_binkp_canonical_address((string) ($peer['address'] ?? '')) ?? '';
     $session_zone = CM_FIDO_FTN_Networks::scope($peer_address, $zones);
     foreach ($rows as $row) {
@@ -1446,9 +1447,15 @@ function cm_fido_binkp_poll_nodelist_node(string $address, bool $scheduled = fal
     if (!class_exists('CM_FIDO_Nodelist') || !class_exists('CM_FIDO_BinkP_Client')) {
         cm_fido_binkp_fail('The Anything Goes BBS plugin classes are not loaded.');
     }
-    $canonical = cm_fido_binkp_canonical_address($address);
+    $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
+    $zones = CM_FIDO_FTN_Networks::configured($settings);
+    $canonical = CM_FIDO_FTN_Networks::link_aka($address, $zones);
     if ($canonical === null) {
         cm_fido_binkp_fail('Enter a valid FTN node address in Zone:Net/Node format.');
+    }
+    $zone = CM_FIDO_FTN_Networks::scope($canonical, $zones);
+    if ($zone !== 0 && $canonical !== CM_FIDO_FTN_Networks::link_aka(CM_FIDO_FTN_Networks::numeric($canonical), $zones)) {
+        cm_fido_binkp_fail('The requested peer domain differs from the local AKA domain for this isolated zone.');
     }
     CM_FIDO_BinkP_Client::assert_contact_allowed($canonical);
     $entry = CM_FIDO_Nodelist::find_by_address($canonical);
@@ -1473,6 +1480,9 @@ function cm_fido_binkp_poll_nodelist_node(string $address, bool $scheduled = fal
         'help' => false,
     ];
     $system = cm_fido_binkp_load_system($options);
+    if ($zone !== 0) {
+        $system['akas'] = [CM_FIDO_FTN_Networks::configured($settings, '')[$zone]];
+    }
     $options['timeout'] = 20;
     $peer = $system['peers'][$canonical] ?? [
         'address' => $canonical,
@@ -1489,7 +1499,7 @@ function cm_fido_binkp_poll_nodelist_node(string $address, bool $scheduled = fal
             cm_fido_binkp_fail('Scheduled polling requires an enabled saved peer.');
         }
         foreach ((array) get_option(CM_FIDO_Settings::NODES_OPTION_NAME, []) as $configured) {
-            if (is_array($configured) && cm_fido_binkp_canonical_address((string) ($configured['address'] ?? '')) === $canonical) {
+            if (is_array($configured) && CM_FIDO_FTN_Networks::link_aka((string) ($configured['address'] ?? ''), $zones) === $canonical) {
                 $details = CM_FIDO_BinkP_Client::resolve_endpoint($configured, $canonical);
                 break;
             }
@@ -1606,13 +1616,14 @@ function cm_fido_binkp_poll_nodelist_node(string $address, bool $scheduled = fal
         }
         $remote_match = false;
         foreach ($event['remote_akas'] as $remote_aka) {
-            if (cm_fido_binkp_canonical_address((string) $remote_aka) === $canonical) {
+            if (CM_FIDO_FTN_Networks::link_aka((string) $remote_aka, $zones) === $canonical) {
                 $remote_match = true;
                 break;
             }
         }
         if (!$remote_match) {
-            cm_fido_binkp_fail('The remote did not announce the exact nodelist node being polled.');
+            cm_fido_binkp_fail('The remote did not announce the exact nodelist node being polled. Expected ' . $canonical
+                . '; received ' . implode(', ', array_slice($event['remote_akas'], 0, 3)) . '.');
         }
         if (!empty($peer['binkp_password'])) {
             if ($challenge_hex === '' || strlen((string) $peer['binkp_password']) > 255) {
@@ -1954,7 +1965,7 @@ function cm_fido_binkp_handle_client($client, array $system, array $options): vo
             }
 
             if ($address_seen && $password_seen) {
-                $peer = cm_fido_binkp_match_peers($event['remote_akas'], $system['peers']);
+                $peer = cm_fido_binkp_match_peers($event['remote_akas'], $system['peers'], $system['isolated_ftn_zones'] ?? []);
                 $event['remote_node'] = $peer['address'] ?? '';
                 if ($peer && !$peer['enabled']) {
                     $event['result'] = 'rejected';

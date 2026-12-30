@@ -384,6 +384,18 @@ final class CM_FIDO_Settings
             return array_replace($clean, $previous_identity);
         }
         $clean['isolated_ftn_akas'] = $isolated_akas;
+        foreach (explode("\n", $isolated_akas) as $aka) {
+            if ($aka === '' || in_array($aka, $additional, true)) {
+                continue;
+            }
+            foreach ($additional as $index => $extra) {
+                if (CM_FIDO_FTN_Networks::numeric($extra) === CM_FIDO_FTN_Networks::numeric($aka)) {
+                    $additional[$index] = $aka;
+                    break;
+                }
+            }
+        }
+        $clean['additional_akas'] = implode("\n", $additional);
         return $clean;
     }
 
@@ -562,7 +574,7 @@ final class CM_FIDO_Settings
                 ? __('One remote IPv4 address and enabled raw AX/IP MAP callsign per line, separated by whitespace. Restart the AX/IP worker to apply changes.', 'anything-goes-bbs')
                 : __('One complete FTN address per line. Leave blank if this system has only one AKA.', 'anything-goes-bbs');
             if ($key === 'isolated_ftn_akas') {
-                $description = __('Enter one of your additional local AKAs per separate zone. Peers in that zone use this address. Restart the BinkP listener after changing FTN identities.', 'anything-goes-bbs');
+                $description = __('Enter one of your additional local AKAs per separate zone. Set the agreed @domain here or on the matching additional AKA. The zone number selects the nodelist. Restart the BinkP listener after changing FTN identities.', 'anything-goes-bbs');
             }
             echo '<p id="' . esc_attr($id) . '-description" class="description">' . esc_html($description) . '</p>';
             return;
@@ -1489,7 +1501,7 @@ final class CM_FIDO_Settings
         }
         ?>
         <section class="cm-fido-nodelist-poll">
-            <p><?php echo esc_html__('Connect to an exact active node using its current nodelist IBN and INA values. The session announces the primary AKA and every additional local AKA, receives and validates offered packets, and sends the node any matching queued netmail. The connection uses IPv4.', 'anything-goes-bbs'); ?></p>
+            <p><?php echo esc_html__('Connect to an exact active node using its current nodelist IBN and INA values. An isolated-zone poll uses the local AKA for that zone. Other polls announce the primary and additional AKAs. The connection uses IPv4.', 'anything-goes-bbs'); ?></p>
             <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
                 <input type="hidden" name="action" value="cm_fido_poll_node" />
                 <?php wp_nonce_field('cm_fido_poll_node'); ?>

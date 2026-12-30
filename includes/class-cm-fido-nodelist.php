@@ -110,7 +110,7 @@ final class CM_FIDO_Nodelist
         return CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
     }
 
-    /** Select the directory by zone and reject a conflicting explicit domain. */
+    /** Select an isolated directory by numeric zone, regardless of the address suffix. */
     private static function directory_for_address(string $address, array $zones): ?int
     {
         $aka = CM_FIDO_FTN_Networks::canonical_aka($address);
@@ -118,8 +118,7 @@ final class CM_FIDO_Nodelist
             return null;
         }
         $directory = CM_FIDO_FTN_Networks::scope($aka, $zones);
-        $domain = $directory === 0 ? 'fidonet' : explode('@', $zones[$directory], 2)[1];
-        return !str_contains($address, '@') || str_ends_with($aka, '@' . $domain) ? $directory : null;
+        return $directory !== 0 || !str_contains($address, '@') || str_ends_with($aka, '@fidonet') ? $directory : null;
     }
 
     private static function directory_address(string $numeric, int $directory, array $zones): string

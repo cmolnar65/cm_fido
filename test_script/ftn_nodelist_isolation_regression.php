@@ -7,6 +7,8 @@ if (!$wpRoot || !is_file($wpRoot . '/wp-load.php')) {
     throw new RuntimeException('Set CM_FIDO_TEST_WP_ROOT to a disposable WordPress installation.');
 }
 require $wpRoot . '/wp-load.php';
+defined('CM_FIDO_BINKP_LIBRARY_ONLY') || define('CM_FIDO_BINKP_LIBRARY_ONLY', true);
+require_once dirname(__DIR__) . '/worker/cm-fido-binkp-worker.php';
 
 function nodelist_check(bool $ok, string $label): void
 {
@@ -48,6 +50,7 @@ $normal = [
     'Zone,1,FidoNet,City,Sysop,-Unpublished-,300,CM',
     'Host,104,FidoNet_Host,City,Sysop,-Unpublished-,300,CM',
     ',2,Original_Node,City,Sysop,-Unpublished-,300,INA:fido.example.invalid,IBN,CM',
+    ',3,ZMH_Node,City,Sysop,-Unpublished-,300,INA:fido.example.invalid,IBN,ZMH',
 ];
 $isolated = [
     'Zone,999,Isolated,City,Sysop,-Unpublished-,300,CM',
@@ -79,7 +82,7 @@ add_filter('pre_http_request', static function ($preempt, $args, $url) use (&$do
 }, 10, 3);
 try {
     $first = $primary->invoke(null);
-    nodelist_check(!is_wp_error($first) && $first['count'] === 6, 'existing FidoNet import path still accepts the distribution list');
+    nodelist_check(!is_wp_error($first) && $first['count'] === 7, 'existing FidoNet import path still accepts the distribution list');
     $fido_state = get_option($state_key);
     nodelist_check(CM_FIDO_Nodelist::find_by_address('1:104/2@fidonet')['system_name'] === 'Original_Node',
         'legacy address resolves from the FidoNet directory');
@@ -98,9 +101,23 @@ try {
     nodelist_check(CM_FIDO_Nodelist::import_zone(999, str_replace('Isolated_Node','Edited_Node',$upload))->get_error_code() === 'nodelist_crc_invalid',
         'corrupt upload is rejected before replacing any rows');
     nodelist_check(CM_FIDO_Nodelist::find_by_address('999:100/101@fixture')['system_name'] === 'Isolated_Node'
-        && CM_FIDO_Nodelist::find_by_address('999:100/101@fidonet') === null
+        && CM_FIDO_Nodelist::find_by_address('999:100/101@fidonet')['system_name'] === 'Isolated_Node'
         && CM_FIDO_Nodelist::find_by_address('41023:1/2@fidonet')['system_name'] === 'Other_Node',
-        'directory lookup scopes addresses and respects an explicit domain');
+        'numeric zone selects the isolated directory even when the address has a different suffix');
+    $saved_identity = CM_FIDO_Settings::sanitize([
+        '_card'=>'identity','primary_aka'=>'1:104/125','additional_akas'=>"999:100/999\n41023:100/999",
+        'isolated_ftn_akas'=>"999:100/999@FIXTURE\n41023:100/999",
+    ]);
+    nodelist_check($saved_identity['isolated_ftn_akas'] === "999:100/999@fixture\n41023:100/999"
+        && $saved_identity['additional_akas'] === $saved_identity['isolated_ftn_akas'],
+        'saving the isolated domain updates the matching additional AKA and preserves an omitted domain');
+    $zones = CM_FIDO_FTN_Networks::configured($identity);
+    $peer = $nodes[1];
+    $link = [$peer['address'] => $peer];
+    nodelist_check(CM_FIDO_FTN_Networks::link_aka('999:100/101', $zones) === $peer['address']
+        && cm_fido_binkp_match_peers(['999:100/101'], $link, $zones) === $peer
+        && cm_fido_binkp_match_peers(['999:100/101@other', '999:100/101.1@fixture'], $link, $zones) === [],
+        'link matching infers only omitted domains and still requires the exact domain and numeric address');
     nodelist_check(count($search->invoke(null,'Isolated_Node',999)) === 1
         && $search->invoke(null,'Isolated_Node',0) === []
         && $search->invoke(null,'Isolated_Node',41023) === [], 'node search is scoped to the chosen network');
@@ -118,6 +135,10 @@ try {
         'isolated netmail can use an enabled same-network hub from its nodelist');
     nodelist_check(CM_FIDO_BinkP_Client::next_contact_time('41023:1/2') === 0,
         'isolated nodelist flags do not infer a FidoNet Zone Mail Hour restriction');
+    nodelist_check(!CM_FIDO_BinkP_Client::nodelist_requires_zmh('999:100/101@fidonet')
+        && !CM_FIDO_BinkP_Client::nodelist_requires_zmh('1:104/2')
+        && CM_FIDO_BinkP_Client::nodelist_requires_zmh('1:104/3'),
+        'isolated directory lookups preserve the normal FidoNet Zone Mail Hour policy');
 
     $refreshed = $isolated;
     $refreshed[3] = str_replace('25001','25006',$refreshed[3]);
