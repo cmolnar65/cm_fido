@@ -4,7 +4,7 @@ Tags: bbs, fidonet, packet radio, aprs, amateur radio
 Requires at least: 6.2
 Tested up to: 7.2
 Requires PHP: 8.0
-Stable tag: 0.6.0
+Stable tag: 0.6.1
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -12,7 +12,7 @@ Run a FidoNet and amateur radio packet BBS with mail, file areas, chat, and APRS
 
 == Description ==
 
-Anything Goes BBS 0.6.0 organizes WordPress administration into
+Anything Goes BBS 0.6.1 organizes WordPress administration into
 eight task sections and adds shared, searchable help for the web and terminals.
 Personal Mail provides one Inbox and Sent view with address book, drafts,
 cross-mode permissions and delivery indicators. Web Terminal, SSH and ANSI
@@ -144,6 +144,14 @@ are private downloads or POP3S MIME parts. Terminal SP SMTP: remains text-only.
 See docs/INSTALL.md for configuration, transport limits and upgrade notes.
 
 == Changelog ==
+
+= 0.6.1 =
+* Add Signal Fleet and a shared Games directory with short names, per-game help and direct launch from the web and terminal.
+* Use responsive web mail lists and unread navigation. Show original FTN message times and preserve inbound Netmail control lines.
+* Preserve ANSI message art and render supported formatting safely in web, terminal and offline readers.
+* Support isolated FTN zones and nodelists, network-specific Echomail origins, AreaFix %HELP and per-uplink ZIP bundles, short filenames and timed outbound diagnostics.
+* Let sysops edit approved terminal users and reset passwords. Enable Packet Personal Mail for authorized terminal users with callsigns without requiring WordPress accounts.
+* Improve JNOS NET/ROM reverse transfers, AX/IP polling and FBB recovery for interrupted sessions.
 
 = 0.6.0 =
 * Organize WordPress administration into eight task areas with guided setup, station health, opt-in alert digests, delivery views, settings checks, support ZIPs and selective configuration restore.

@@ -2,7 +2,7 @@
 
 This directory holds the packaging notes for the planned standalone C++ AX/IP
 service. The service source, CMake project and native tests are on hold. The
-Anything Goes BBS 0.6.0 plugin uses the existing PHP AX/IP worker, and
+Anything Goes BBS 0.6.1 plugin uses the existing PHP AX/IP worker, and
 `scripts/build-plugin.sh` packages the PHP runtime.
 
 The Debian build scaffold is `scripts/build-axip-deb.sh`. It requires the future CMake project to produce a package. The script fast-forwards

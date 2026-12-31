@@ -1,6 +1,6 @@
 # Anything Goes BBS documentation
 
-These guides cover the [Anything Goes BBS 0.6.0 release](https://github.com/cmolnar65/cm_fido/tree/0.6.0). Some pages also cover features on `develop`. Compare the installed Git revision in the BBS footer or with terminal `VERSION`.
+These guides cover the [Anything Goes BBS 0.6.1 release](https://github.com/cmolnar65/cm_fido/tree/0.6.1). Some pages also cover features on `develop`. Compare the installed Git revision in the BBS footer or with terminal `VERSION`.
 
 For help inside the BBS, open **Help** on the home page or type `HELP TOPICS` at the interactive terminal node. The [terminal help reference](Terminal-User-Guide.md#find-help) lists the commands for each prompt.
 

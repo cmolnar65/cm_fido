@@ -4,7 +4,7 @@
 
 BBS home links to a searchable manual under `help/` on the configured BBS URL. The public articles are available before sign-in. Web Terminal, SSH and ANSI Telnet use the same topics through `HELP TOPICS` and `HELP SEARCH words`. The command index follows the bundled menus. Each WordPress admin section links to relevant topics and sysop guidance.
 
-## Where to start in 0.6.0
+## Where to start in 0.6.1
 
 | Task | Entry point | What to expect |
 | --- | --- | --- |
@@ -16,7 +16,7 @@ BBS home links to a searchable manual under `help/` on the configured BBS URL. T
 | Find a BBS | Packet Station → World BBS Directory or `BBSLIST` | Browse one row per callsign and country with its advertised route and access details. |
 | Investigate JS8 | Ports & Radio → JS8 diagnostics | Port-specific AUTO, @ALLCALL and JS8Modem rig health. The port number comes from station configuration. |
 
-These instructions cover the 0.6.0 release. See the [handoff](development/Anything_Goes_BBS_Development_Handoff_058.md) for installed-station checks and the [changelog](../readme.txt) for changes since 0.5.8.
+These instructions cover the 0.6.1 release. See the [handoff](development/Anything_Goes_BBS_Development_Handoff_058.md) for installed-station checks and the [changelog](../readme.txt) for changes since 0.5.8.
 
 Anything Goes BBS adds a bulletin board system (BBS), amateur radio packet networking, and FidoNet mail to WordPress. Sysops can enable the services they need, including a packet-only setup. Radio and network services use host-side workers.
 

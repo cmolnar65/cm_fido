@@ -1,17 +1,21 @@
-# Anything Goes BBS 0.6.0 development handoff
+# Anything Goes BBS 0.6.1 development handoff
 
 ## Current source and verification
 
-Chris Molnar (KO4YAW) owns production at `cmolnar.com`. Continue in [`cmolnar65/cm_fido` on `develop`](https://github.com/cmolnar65/cm_fido/tree/develop). The last tested code checkpoint is [`5fa45871338f`](https://github.com/cmolnar65/cm_fido/commit/5fa45871338f7156281d59b2ee115881d1bc395a), Signal Fleet. Later handoff edits are documentation. Verify the GitHub head and the working tree when resuming. Preserve existing changes and use normal fast-forward pushes.
+Chris Molnar (KO4YAW) owns production at `cmolnar.com`. Continue in [`cmolnar65/cm_fido` on `develop`](https://github.com/cmolnar65/cm_fido/tree/develop). The [0.6.1 tag](https://github.com/cmolnar65/cm_fido/tree/0.6.1) marks the rollback point before the menu redesign. It includes all development through `c3761ab` plus release metadata and documentation. Verify the GitHub head and working tree when resuming. Preserve local changes and use normal fast-forward pushes.
+
+The 0.6.1 source passed 424 PHP syntax checks and 30 off-air scripts, including JNOS NET/ROM, B1/FA and B2/FC regressions. The tag preserves source only. Back up the database, private spools, settings and worker configuration separately before upgrades. Package checks and installed acceptance remain separate.
+
+### Historical evidence through the December 30 handoff
 
 | Evidence | Revision and result |
 | --- | --- |
-| Current development code | `5fa4587` passed 414 PHP lints and 133 off-air scripts, including AX/IP and FBB, FTN isolation and remote-node credentials, Signal Fleet, and packaged installation and upgrade from 0.5.8. The final Fleet-specific run also checked an RF board query, parallel requests, the common two-turn limit, and JS8Call and JS8Modem message handling. A disposable browser test passed for both pretty and plain permalinks. Both supplied AX/IP captures replayed successfully on this source (24 and 21 assertions), as did the supplemental RF/FBB schedule and terminal sysop probes (34 and 56 checks). |
+| Signal Fleet checkpoint | `5fa4587` passed 414 PHP lints and 133 off-air scripts, including AX/IP and FBB, FTN isolation and remote-node credentials, Signal Fleet, and packaged installation and upgrade from 0.5.8. The final Fleet-specific run also checked an RF board query, parallel requests, the common two-turn limit, and JS8Call and JS8Modem message handling. A disposable browser test passed for both pretty and plain permalinks. Both supplied AX/IP captures replayed successfully on this source (24 and 21 assertions), as did the supplemental RF/FBB schedule and terminal sysop probes (34 and 56 checks). |
 | Earlier forwarding baseline | `af2f6d6` passed 406 PHP lints, 129 off-air scripts, both supplied AX/IP capture replays, 34 RF/FBB schedule checks and 56 terminal sysop checks. The main suite started at `504a39e` with the sign-on fix in the working tree. Targeted JNOS and B2 tests and both capture replays were rerun on the final code. |
-| Tagged release | The [0.6.0 tag](https://github.com/cmolnar65/cm_fido/tree/0.6.0) and `main` resolve to `991a3fafece6ed457ba4006d4d356d939ed423ed`. The preserved `anything-goes-bbs-0.6.0.zip` has SHA-256 `8b6448e428291ef7ef6635cf28f9bc95117759acee2a53f271585fca90fd62a3`. [Plugin Check](Plugin_Check.md) documents the separate tagged package audit. |
+| Tagged release | The [0.6.0 tag](https://github.com/cmolnar65/cm_fido/tree/0.6.0) resolves to `991a3fafece6ed457ba4006d4d356d939ed423ed`. The preserved `anything-goes-bbs-0.6.0.zip` has SHA-256 `8b6448e428291ef7ef6635cf28f9bc95117759acee2a53f271585fca90fd62a3`. [Plugin Check](Plugin_Check.md) documents the separate tagged package audit. |
 | Development install candidate | `anything-goes-bbs-5fa45871338f.zip` was built from the clean tested code checkpoint and passed ZIP integrity. Its package ID is `43c1c810e2bd9f99844c4adcc281a95417ea691b966b38342579c739786f3150` and ZIP SHA-256 is `f3d5e0ce9ba559023b2c2f893cf77a09d19a32de4b8d2e84e97d4429bf9f162f`. Production installation and live Signal Fleet testing are pending. |
 
-The plugin header, `CM_FIDO_VERSION` and WordPress `Stable tag` still read `0.6.0`. Verify the exact installed Git revision, installed file digest and running worker startup record before attributing production observations to a build. GitHub still showed the 0.6.0 Release as a draft with no assets at this handoff. Chris owns publication. The 0.6.0 code is already live on his site and has received development updates separately.
+The plugin header, `CM_FIDO_VERSION` and WordPress `Stable tag` read `0.6.1` for this release. Verify the exact installed Git revision, installed file digest and running worker startup record before attributing production observations to a build. GitHub still showed the 0.6.0 Release as a draft with no assets at this handoff. Chris owns publication. The 0.6.0 code is already live on his site and has received development updates separately.
 
 | Area | Current implementation | Installed-station acceptance |
 | --- | --- | --- |
@@ -542,7 +546,7 @@ Anything Goes BBS station and reference handoff. Wait for the checklist in Promp
 
 Carry the cumulative Word testing checklist into future handoffs. It preserves historical results and lists remaining checks. Record Pass, Fail, or Blocked for each item, with dates, UTC log timestamps, build revision, worker invocation and pickup IDs where relevant. Mark results as offline, production or on-air. A local TX request, TX.START/TX.END and a remote decode are separate observations. Use controlled stations and unique test bodies. Replace XX9XXX with the remote or test recipient callsign.
 
-The current `0.6.0` tag, draft release and `develop` verification are recorded at the top of this handoff. Confirm the deployed revision and each running worker separately when troubleshooting. Keep production observations separate from offline results.
+The historical `0.6.0` tag, draft release and `develop` verification are recorded at the top of this handoff. Confirm the deployed revision and each running worker separately when troubleshooting. Keep production observations separate from offline results.
 
 ## Outstanding tests — pending, partial, blocked or deferred
 

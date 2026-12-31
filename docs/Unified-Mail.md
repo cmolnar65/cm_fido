@@ -1,6 +1,6 @@
 # Personal Mail
 
-Use this guide with the 0.6.0 release. Compare the installed Git revision in the BBS footer or with `VERSION` at the terminal before using the menus below.
+Use this guide with the 0.6.1 release. Compare the installed Git revision in the BBS footer or with `VERSION` at the terminal before using the menus below.
 
 BBS home, Personal Mail, interactive terminal sign-in, direct `MAIL` commands, and guided mail use the same mailbox summary. **Unread Inbox** shows unread items out of the caller's visible Inbox total. **Pending delivery** counts queued, active, and deferred sent records. The counters refresh when the view opens or a message is read. Local SYSOP replies share read state between their authorized readers. Expert and automated BBS sign-in use their existing prompts.
 
