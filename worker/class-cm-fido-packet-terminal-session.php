@@ -310,13 +310,24 @@ final class CM_FIDO_Packet_Terminal_Session
             && $this->rows >= CM_FIDO_Telnet_Login_Screen::ROWS;
     }
 
-    private function drawAnsiLogin(bool $failed = false): void
+    private function drawAnsiLogin(bool $failed = false, string $notice = ''): void
     {
         $screen = $this->station['ansi_login'];
         $art = $this->screenText($screen['artwork']);
         $art = $this->display === 'UTF8' ? self::convertDisplayText($art, 'CP437', 'UTF-8') : $art;
         $this->output .= "\x1b[0m\x1b[2J\x1b[H" . str_replace(["\n", "\xff"], ["\r\n", "\xff\xff"], $art) . "\x1b[0m";
-        if ($failed || ($this->displayTransport==='telnet' && class_exists(CM_FIDO_Accounts::class))) {
+        if ($notice !== '') {
+            // Use the recovery hint row and work upwards for multi-line validation errors.
+            $rows = array_column($screen['positions'], 'row');
+            $row = CM_FIDO_Telnet_Login_Screen::ROWS;
+            foreach (array_reverse(explode("\n", wordwrap($notice, CM_FIDO_Telnet_Login_Screen::COLUMNS - 1))) as $message) {
+                while (in_array($row, $rows, true)) {
+                    --$row;
+                }
+                if ($row < 1) break;
+                $this->output .= sprintf("\x1b[%d;1H\x1b[K%s", $row--, $message);
+            }
+        } elseif ($failed || ($this->displayTransport==='telnet' && class_exists(CM_FIDO_Accounts::class))) {
             $rows = array_column($screen['positions'], 'row');
             for ($row = CM_FIDO_Telnet_Login_Screen::ROWS; in_array($row, $rows, true); $row--) {
                 // Put failure feedback on the lowest row unused by prompts.
@@ -931,6 +942,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 && (in_array(strtoupper(trim($line)),['/FORGOT','/RESET'],true)
                     || (in_array(strtoupper(trim($line)),['FORGOT','RESET'],true)
                     && !CM_FIDO_Terminal_Callers::byLogin(trim($line)) && !get_user_by('login',trim($line)) && !CM_FIDO_BPQ_Import::find_identity($line)))) {
+                $this->restoreRecoveryLogin = $this->ansiLoginActive;
                 $this->leaveAnsiLogin();
                 $this->beginSecurity(strtoupper(ltrim(trim($line),'/'))==='FORGOT'?'send':'reset');
                 return;

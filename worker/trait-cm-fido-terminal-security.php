@@ -5,6 +5,7 @@ if (!defined('ABSPATH') && PHP_SAPI!=='cli') exit;
 trait CM_FIDO_Terminal_Security
 {
     private array $securityForm=[];
+    private bool $restoreRecoveryLogin = false;
     private static ?string $mailRoot = null;
     private ?CM_FIDO_Terminal_Mail_Job $mailJob = null;
 
@@ -194,6 +195,17 @@ trait CM_FIDO_Terminal_Security
     {
         $this->securityForm=[];
         $this->loginStage=$forgot?'username':'';
+        if ($forgot) {
+            // The submitted line can still contain the password confirmation.
+            $this->line = '';
+            $restore = $this->restoreRecoveryLogin;
+            $this->restoreRecoveryLogin = false;
+            if ($restore && $this->loginScreenFits()) {
+                $this->ansiLoginActive = true;
+                $this->drawAnsiLogin(false, $notice);
+                return;
+            }
+        }
         $this->printLine($notice);
         if ($forgot) $this->plainLoginPrompt();
         else $this->prompt();

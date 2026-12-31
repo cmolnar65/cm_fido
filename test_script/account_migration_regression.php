@@ -140,12 +140,33 @@ $wpdb->update($cards,['approved'=>0,'caller_state'=>'rejected'],['id'=>$alice]);
 accountCheck(!Accounts::guardSession($uid) && !Auth::authenticate('alice',$reset['new'],'revoked'),'live revocation blocks managed web and terminal access');
 $wpdb->update($cards,['approved'=>1,'caller_state'=>'approved'],['id'=>$alice]);
 $letter='';
-$forgot=new CM_FIDO_Packet_Terminal_Session($stationData,true,'request',displayTransport:'telnet');
+$loginArt = CM_FIDO_Telnet_Login_Screen::configured([
+    'enabled'=>1, 'artwork'=>base64_encode('Recovery artwork'),
+    'positions'=>['login'=>['row'=>10,'column'=>5],'password'=>['row'=>12,'column'=>7],'new'=>['row'=>15,'column'=>9]],
+]);
+$forgot=new CM_FIDO_Packet_Terminal_Session($stationData+['ansi_login'=>$loginArt],true,'request',displayTransport:'telnet');
+$forgot->receive("\xff\xfd\x01\xff\xfb\x18\xff\xfa\x18\x00ANSI-BBS\xff\xf0\xff\xfb\x00\xff\xfd\x00\xff\xfb\x1f\xff\xfa\x1f".pack('nn',80,25)."\xff\xf0");
+$loginPrompt = "\x1b[10;5H\x1b[KLogin: ";
+accountCheck(str_ends_with($forgot->output,$loginPrompt),'Recovery starts with configured ANSI login');
+$forgot->output='';
 $forgot->receive("FORGOT\ralice\r");
+accountCheck(str_contains($forgot->output,'Recovery artwork') && str_contains($forgot->output,'Use RESET within 10 minutes.')
+    && str_ends_with($forgot->output,$loginPrompt),'FORGOT redraws artwork, delivery notice and empty login field');
+$forgot->output='';
 accountCheck(preg_match('/Enter ([A-F0-9]{20})/',$letter,$match)===1,'forgot sends a code to a verified address via intercepted mail');
 $forgot->receive("\xff\xfd\x01RESET\ralice\r$match[1]\rForgottenPass234\rForgottenPass234\r");
 accountCheck(!str_contains($forgot->output,$match[1]) && !str_contains($forgot->output,'ForgottenPass234')
     && Accounts::webProof($uid,'ForgottenPass234'),'email reset on terminal without echo');
+accountCheck(str_contains($forgot->output,'Recovery artwork') && str_contains($forgot->output,'Shared password saved.')
+    && str_ends_with($forgot->output,$loginPrompt),'RESET redraws login and preserves the result');
+$forgot->output='';
+$forgot->receive("/RESET\r/ABORT\r");
+accountCheck(str_contains($forgot->output,'Recovery artwork') && str_contains($forgot->output,'Cancelled.')
+    && str_ends_with($forgot->output,$loginPrompt),'Cancelled recovery returns to ANSI login');
+$forgot->receive("/FORGOT\r");
+$forgot->output='';
+$forgot->receive("\xff\xfa\x1f".pack('nn',60,20)."\xff\xf0/ABORT\r");
+accountCheck(!str_contains($forgot->output,'Recovery artwork') && str_ends_with($forgot->output,'Login: '),'Shrunken terminal returns to plain login');
 wp_set_current_user($admin);
 $code=Accounts::temporary($bpq,0);
 accountCheck(preg_match('/([A-F0-9]{20})$/',$code,$match)===1,'sysop issues a private code to a BPQ caller without email');
