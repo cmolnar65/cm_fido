@@ -655,6 +655,7 @@ final class CM_FIDO_Packet_Terminal_Session
                         // In particular, IP/BRK/AO must not interrupt the child.
                     } elseif ($byte === 245) { // IAC AO
                         $this->output = '';
+                        $this->maskColumns = 0;
                         if ($this->loginStage === 'application') {
                             $this->applicationPrompt();
                         } elseif ($this->ansiLoginActive) {
@@ -743,6 +744,7 @@ final class CM_FIDO_Packet_Terminal_Session
                         if ($this->ansiLoginActive && !$this->loginScreenFits()) {
                             $this->leaveAnsiLogin();
                             if ($this->loginStage === 'password') {
+                                $this->maskColumns = 0;
                                 $this->output .= 'Password: ';
                             } else {
                                 $this->plainLoginPrompt();
@@ -792,10 +794,14 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->lineTooLong = false;
             return;
         }
-        $echo = $this->telnetEcho && $this->loginStage !== 'password' && !$this->secretInput()
-            && !in_array($this->applicationField, ['password', 'confirm'], true);
+        $mask = $this->telnetEcho && !$this->packet && !$this->bpqTerm && !$this->web && $this->passwordEntry();
+        $echo = $this->telnetEcho && !$this->secretInput();
         if ($byte === "\r" || $byte === "\n") {
             $this->afterCr = $byte === "\r";
+            if ($mask) {
+                $this->passwordFeedback(true);
+            }
+            $this->maskColumns = 0;
             $this->flushChatInput();
             $this->ansiChatPrompt = false;
             if ($this->telnet && !$this->ansiLoginActive) {
@@ -843,7 +849,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->line = $this->effectiveDisplay() === 'UTF8'
                     ? (preg_replace('/\X$/u', '', $this->line) ?? substr($this->line, 0, -1))
                     : substr($this->line, 0, -1);
-                if ($echo) {
+                if ($mask) {
+                    $this->passwordFeedback();
+                } elseif ($echo) {
                     if ($this->ansiChat()) {
                         $this->chatInputChanged = true;
                     } elseif ($this->ansiLoginActive) {
@@ -858,7 +866,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->lineTooLong = true;
             } else {
                 $this->line .= $byte;
-                if ($echo) {
+                if ($mask) {
+                    $this->passwordFeedback();
+                } elseif ($echo) {
                     if ($this->ansiChat()) {
                         $this->chatInputChanged = true;
                     } elseif ($this->ansiLoginActive) {

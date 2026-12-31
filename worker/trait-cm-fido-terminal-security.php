@@ -34,13 +34,43 @@ trait CM_FIDO_Terminal_Security
             : 'Could not confirm email delivery. Try again later or contact the sysop.');
     }
 
+    private int $maskColumns = 0;
+
+    private function passwordEntry(): bool
+    {
+        return $this->loginStage === 'password' || str_starts_with($this->loginStage, 'change-')
+            || ($this->loginStage === 'application' && in_array($this->applicationField, ['password', 'confirm'], true))
+            || ($this->loginStage === 'security'
+                && in_array($this->securityForm['fields'][0] ?? '', ['current', 'web', 'new', 'confirm'], true));
+    }
+
+    private function passwordFeedback(bool $submitted = false): void
+    {
+        // Cycle within a short field so long entries cannot overwrite the next row of login art.
+        $limit = 24;
+        if ($this->ansiLoginActive) {
+            $limit = max(1, min($limit, CM_FIDO_Telnet_Login_Screen::COLUMNS
+                - $this->station['ansi_login']['positions']['password']['column'] - strlen('Password: ')));
+        } elseif ($this->applicationField === 'password' || $this->loginStage === 'change-new') {
+            $limit = 8;
+        }
+        $length = !$submitted && $this->effectiveDisplay() === 'UTF8' ? preg_match_all('/\\X/u', $this->line) : strlen($this->line);
+        if ($length === false) {
+            return; // Wait for a complete UTF-8 character.
+        }
+        $width = $length ? ($submitted ? min(8, $limit) : 1 + ($length - 1) % $limit) : 0;
+        $delta = $width - $this->maskColumns;
+        $this->output .= $delta < 0 ? str_repeat("\x08 \x08", -$delta) : str_repeat('*', $delta);
+        $this->maskColumns = $width;
+    }
+
     public function secretInput(): bool
     {
         // Only the address prompt uses normal line editing. Mask credentials and codes by default.
         if ($this->loginStage === 'security') {
             return ($this->securityForm['fields'][0] ?? null) !== 'address';
         }
-        return str_starts_with($this->loginStage, 'change-');
+        return $this->passwordEntry();
     }
 
     private function beginSecurity(string $op): void
@@ -84,6 +114,10 @@ trait CM_FIDO_Terminal_Security
         $this->loginStage='security';
         $this->securityForm=['op'=>$op,'fields'=>$fields[$op],'values'=>[],'forgot'=>$forgot];
         $this->printLine('Use a private encrypted connection. Plain Telnet is unencrypted. /ABORT cancels.');
+        if ($op === 'activate') {
+            $this->printLine('Activate your WordPress web login. Your terminal password stays unchanged.');
+            $this->printLine('Enter your current terminal password, then choose a different web password.');
+        }
         if (in_array('new',$fields[$op],true)) {
             $this->printLine('New password 12-72 letters and digits, upper and lower case plus a digit.');
             if ($op==='share') $this->printLine('This replaces both passwords.');
@@ -95,6 +129,10 @@ trait CM_FIDO_Terminal_Security
     {
         $labels=['login'=>'Username','current'=>'Current terminal password','address'=>'Email address',
             'web'=>'Current WordPress password','code'=>'One-time code','new'=>'New password','confirm'=>'Confirm password'];
+        if ($this->securityForm['op'] === 'activate') {
+            $labels['new'] = 'New WordPress web password';
+            $labels['confirm'] = 'Confirm WordPress web password';
+        }
         $this->output.=$labels[$this->securityForm['fields'][0]].': ';
     }
 

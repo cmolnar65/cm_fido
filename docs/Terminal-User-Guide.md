@@ -195,9 +195,11 @@ Use a protected connection. Plain Telnet exposes anything you type or receive, i
 | `PASSWD` or `ACCOUNT CHANGE` | Enter your current terminal password and the replacement twice. A shared password changes both logins. |
 | `ACCOUNT VERIFY` | Request a code by email. Use your application address if you supplied one. |
 | `ACCOUNT EMAIL` | Confirm the same address using the code within ten minutes. |
-| `ACCOUNT ACTIVATE` | Set a separate password for a reserved web account after verifying email. |
+| `ACCOUNT ACTIVATE` | After email verification, enter your current terminal password. Choose and confirm a different WordPress web password. Your terminal password stays unchanged. |
 | `ACCOUNT SHARE` | Choose one new password for both logins. An existing pair requires both current passwords. |
 | `ACCOUNT CODES` | Generate five emergency codes. Keep them offline and private. A new set replaces the old set. |
+
+Interactive terminals with server echo show stars while you type a password. Backspace corrects an entry. Long entries cycle through the space available. After Enter, the mask has a fixed width. Web Terminal uses your browser’s password masking. Masking protects the display only.
 
 New account-security passwords require 12 to 72 letters and digits, including uppercase, lowercase and a number. The station may set a higher minimum. A pending terminal applicant can use `ACCOUNT CODES` after signing in. Sharing is optional and unavailable to privileged callers and stations.
 

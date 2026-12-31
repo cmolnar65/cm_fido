@@ -152,7 +152,7 @@ verify(str_contains($signup->output, 'Full name: ') && str_contains($signup->out
 $secret = 'NeverEcho987';
 $signup->output = '';
 $signup->receive("second@example.org\r80012\rAurora\r\r\r{$secret}\rmismatch-password\r");
-verify(!str_contains($signup->output, $secret) && !str_contains($signup->output, 'mismatch-password')
+verify(str_contains($signup->output, 'Confirm password: ***') && !str_contains($signup->output, $secret) && !str_contains($signup->output, 'mismatch-password')
     && str_contains($signup->output, 'Passwords did not match') && count($wpdb->identities) === 1,
     'Password entry and confirmation stay hidden, and a mismatch creates no identity');
 $signup->receive("{$secret}\r{$secret}\r");
@@ -218,9 +218,13 @@ verify(str_contains($ansi->output, "Anything Goes\x1b[0m\r\n\xc4\xff\xff")
     'ANSI art and the independently positioned NEW and Login prompts appear after negotiation');
 $ansi->output = '';
 $ansi->receive("firstcaller\rwrong-password");
+verify(str_ends_with($ansi->output, 'Password: ' . str_repeat('*', 14)), 'Login shows a star for each password character');
+$ansi->receive("\x7fd");
+verify(str_ends_with($ansi->output, "\x08 \x08*"), 'Backspace edits the mask without showing the replacement');
 verify(str_contains($ansi->output, "\x1b[12;7H\x1b[KPassword: ") && !str_contains($ansi->output, 'wrong-password'),
     'Password is positioned and never echoed by the server');
 $ansi->receive("\r");
+verify(str_contains($ansi->output, str_repeat("\x08 \x08", 6)), 'Enter reduces fourteen stars to eight');
 verify(str_contains($ansi->output, 'Login incorrect.') && str_ends_with($ansi->output, "\x1b[10;5H\x1b[KLogin: "),
     'A failed password returns to the positioned login');
 $ansi->receive("NEW\r");
@@ -234,6 +238,9 @@ $plain = $newTelnet();
 $plain->receive("\xff\xfc\x18");
 verify(!str_contains($plain->output, "\x1b") && str_ends_with($plain->output, 'Login: '),
     'A client declining terminal type receives the plain prompt');
+$plain->receive("\xff\xfd\x01firstcaller\rxyz\r");
+verify(str_contains($plain->output, "Login: firstcaller\r\nPassword: ********\r\n") && !str_contains($plain->output, 'xyz'),
+    'Plain login keeps the username visible and pads a short password mask on Enter');
 $silent = $newTelnet();
 (new ReflectionProperty($silent, 'ansiLoginUntil'))->setValue($silent, microtime(true) - 1);
 $silent->tick();

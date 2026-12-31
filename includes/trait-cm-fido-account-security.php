@@ -59,7 +59,7 @@ trait CM_FIDO_Account_Security
         if (self::protectedUser($uid,$r)) return $menu;
         $menu+=['verify'=>'Send email verification code','email'=>'Confirm recovery address with code',
             'codes'=>'Replace emergency recovery codes'];
-        if ($a->managed && $a->status==='reserved') $menu['activate']='Activate separate web password';
+        if ($a->managed && $a->status==='reserved') $menu['activate']='Activate WordPress web login (keep terminal password)';
         if ($uid && !$a->shared && !self::separate($uid,$r)) {
             $menu['share']='Choose one password for both logins';
         }
@@ -270,7 +270,8 @@ trait CM_FIDO_Account_Security
                 $share=$op==='share' || ($a->shared && $op!=='activate');
                 if ($share && (!$uid || self::separate($uid,$r))) return $failure;
                 $activate=$a->managed && $a->status==='reserved' && in_array($op,['activate','share'],true);
-                if ($op==='activate' && (!$activate || hash_equals($new,$v['current']))) return $failure;
+                if ($op==='activate' && !$activate) return $failure;
+                if ($op==='activate' && hash_equals($new,$v['current'])) return 'Choose a WordPress web password different from your terminal password.';
                 if ($share && $op==='reset' && true!==apply_filters('allow_password_reset',true,$uid)) return $failure;
                 if ($activate && (!$a->verified_email || email_exists($a->verified_email))) return 'Verify an unused address with ACCOUNT VERIFY first.';
                 if ($op==='share' && !$activate && !self::webProof($uid,$v['web'])) return $failure;
@@ -313,7 +314,7 @@ trait CM_FIDO_Account_Security
                     if (!$committed) $wpdb->query('ROLLBACK');
                     if ($uid) clean_user_cache($uid);
                 }
-                return $share?'Shared password saved.':($activate?'Web login activated. Terminal password unchanged.':'Terminal password changed.');
+                return $share?'Shared password saved.':($activate?'WordPress web login activated. Terminal password unchanged.':'Terminal password changed.');
             });
         } catch (Throwable $e) { return $failure; }
     }

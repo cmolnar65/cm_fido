@@ -180,7 +180,13 @@ $newId=(int)$fresh->id;
 Accounts::security($newId,0,'fresh','verify',['current'=>$noEmail,'address'=>'fresh@example.org']);
 accountCheck(preg_match('/Enter ([A-F0-9]{20})/',$letter,$m)===1,'new caller can verify their first email');
 Accounts::security($newId,0,'fresh','email',['current'=>$noEmail,'address'=>'fresh@example.org','code'=>$m[1]]);
-$res=Accounts::security($newId,0,'fresh','activate',['current'=>$noEmail,'new'=>$web,'confirm'=>$web]);
+$activation=new CM_FIDO_Packet_Terminal_Session($stationData,true,'fresh',displayTransport:'telnet');
+$activation->receive("\xff\xfd\x01newuser\r$noEmail\rACCOUNT ACTIVATE\r$noEmail\r$web\r$web\r");
+$res=$activation->output;
+accountCheck(str_contains($res,'Your terminal password stays unchanged.')
+    && str_contains($res,'Current terminal password: ***') && str_contains($res,'New WordPress web password: ***')
+    && str_contains($res,'Confirm WordPress web password: ***') && !str_contains($res,$web) && !str_contains($res,$noEmail),
+    'Activation identifies and masks both credentials');
 $newWP=(int)Accounts::account($newId)->wp_id;
 accountCheck(str_contains($res,'activated') && Accounts::webProof($newWP,$web) && !Auth::authenticate('newuser',$web,'fresh')
     && Auth::authenticate('newuser',$noEmail,'fresh'),'separate activation keeps original terminal password');
@@ -188,7 +194,7 @@ $ssh=new CM_FIDO_Packet_Terminal_Session($stationData,false,displayTransport:'ss
 $ssh->receive("packet:$newId 80 25\nACCOUNT\r");
 accountCheck(str_contains($ssh->output,'1  Change terminal password') && $ssh->secretInput(),'SSH packet key reaches account menu');
 $ssh->receive("2\r$noEmail\r$web\r");
-accountCheck(!$ssh->secretInput() && !str_contains($ssh->output,$noEmail) && !str_contains($ssh->output,$web),'SSH hides both passwords before email entry');
+accountCheck(!$ssh->secretInput() && str_contains($ssh->output,'Current terminal password: ***') && !str_contains($ssh->output,$noEmail) && !str_contains($ssh->output,$web),'SSH hides both passwords before email entry');
 $ssh->receive("fresh+test@example.org\x7f");
 accountCheck(str_contains($ssh->output,"fresh+test@example.org\x08 \x08"),'SSH echoes email address and backspace');
 $ssh->receive(str_repeat("\x7f",strlen('fresh+test@example.or'))."/ABORT\rACCOUNT\r");

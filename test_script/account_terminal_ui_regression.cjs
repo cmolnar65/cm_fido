@@ -57,6 +57,7 @@ const { resolve } = require('node:path');
         await signal('secret-off');
         await send('MAIN');
         const log=await page.locator('pre').innerText();
+        assert.ok(log.includes('********') && !log.includes('*********'));
         assert.ok(!log.includes('DEADBEEF123456789ABC'));
         assert.ok(log.includes('PASSWD') && log.includes('MAIN') && !log.includes('TestSecret'));
         await signal('secret-on');

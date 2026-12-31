@@ -347,7 +347,7 @@
             return;
         }
         socket.send(message);
-        appendText((input.type === 'password' ? '' : line) + '\n');
+        appendText((input.type === 'password' && line ? '********' : line) + '\n');
         input.value = '';
         status.textContent = 'Connected';
     }
