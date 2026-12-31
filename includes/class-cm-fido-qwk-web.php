@@ -65,7 +65,7 @@ final class CM_FIDO_QWK_Web
                             : __('Could not save private offline mail preference.', 'anything-goes-bbs');
                         break;
                     case 'prepare':
-                        $packet = CM_FIDO_QWK_Mail::export($userId, $packetId);
+                        $packet = CM_FIDO_QWK_Mail::export($userId, $packetId, self::value($_POST, 'qwk_color') === '1');
                         if (!is_wp_error($packet)) {
                             wp_safe_redirect(self::url(), 303);
                             exit;
@@ -167,6 +167,9 @@ final class CM_FIDO_QWK_Web
         $packet = CM_FIDO_QWK_State::retained_packet($caller['user_id'], $caller['packet_id']);
         if (!$packet || $packet['acknowledged']) {
             self::form('prepare', $action);
+            $color = CM_FIDO_QWK_Mail::prefers_color($caller['user_id'], $caller['packet_id']);
+            echo '<label><input type="checkbox" name="qwk_color" value="1" ' . checked($color, true, false) . '> '
+                . esc_html__('Include ANSI colors (uncheck for plain text)', 'anything-goes-bbs') . '</label> ';
             self::button(__('Prepare QWK', 'anything-goes-bbs'));
         }
         if ($packet) {

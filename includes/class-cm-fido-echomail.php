@@ -15,10 +15,11 @@ require_once __DIR__ . '/class-cm-fido-external-service-defaults.php';
 require_once __DIR__ . '/class-cm-fido-schema.php';
 
 require_once __DIR__ . '/class-cm-fido-packed-message.php';
+require_once __DIR__ . '/class-cm-fido-ansi.php';
 
 final class CM_FIDO_EchoMail
 {
-    private const DB_VERSION = '6';
+    private const DB_VERSION = '7';
     private const BULK_AREA_FIELDS = ['enabled', 'moderated', 'downloadable', 'sysop_only'];
     private const DB_VERSION_OPTION = 'cm_fido_echomail_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_echomail_route_version';
@@ -311,6 +312,7 @@ final class CM_FIDO_EchoMail
             author_name varchar(72) NOT NULL DEFAULT '',
             subject varchar(255) NOT NULL DEFAULT '',
             body longtext NOT NULL,
+            ansi_source longtext NULL,
             msgid varchar(255) NOT NULL DEFAULT '',
             reply_msgid varchar(255) NOT NULL DEFAULT '',
             dedupe_key char(64) NOT NULL,
@@ -750,12 +752,15 @@ final class CM_FIDO_EchoMail
         if ($origin_line !== '' && preg_match('/\(([^()]+)\)\s*$/', $origin_line, $matches)) {
             $origin_address = trim($matches[1]);
         }
-        $body = self::decode_body(implode("\n", $visible), $charset);
+        $decoded = self::decode_text(implode("\n", $visible), $charset);
+        // Retain the historical input to the fallback duplicate fingerprint.
+        $body = self::decode_body($decoded);
         $record = [
             'area_tag' => $area_tag,
             'author_name' => self::clean_text(self::decode_text($from, $charset), 72),
             'subject' => self::clean_text(self::decode_text($subject, $charset), 255),
             'body' => $body,
+            'ansi_source' => CM_FIDO_ANSI::source($raw_body, $decoded),
             'msgid' => self::clean_text($msgid, 255),
             'reply_msgid' => self::clean_text($reply_msgid, 255),
             'origin_line' => self::clean_text($origin_line, 255),
@@ -812,9 +817,8 @@ final class CM_FIDO_EchoMail
         return function_exists('wp_check_invalid_utf8') ? wp_check_invalid_utf8($text, true) : $text;
     }
 
-    private static function decode_body(string $body, string $charset): string
+    private static function decode_body(string $body): string
     {
-        $body = self::decode_text($body, $charset);
         $body = preg_replace('/\x00|[\x01-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $body) ?? '';
         return function_exists('wp_check_invalid_utf8') ? wp_check_invalid_utf8($body, true) : $body;
     }
@@ -998,7 +1002,8 @@ final class CM_FIDO_EchoMail
                 'network_status' => in_array(($extra['source_type'] ?? 'inbound'), ['inbound', 'qwknet'], true) ? 'received' : 'local',
                 'author_name' => (string) ($record['author_name'] ?? ''),
                 'subject' => (string) ($record['subject'] ?? ''),
-                'body' => (string) ($record['body'] ?? ''),
+                'body' => CM_FIDO_ANSI::storageText((string) ($record['body'] ?? ''), $record['ansi_source'] ?? null),
+                'ansi_source' => $record['ansi_source'] ?? null,
                 'msgid' => (string) ($record['msgid'] ?? ''),
                 'reply_msgid' => (string) ($record['reply_msgid'] ?? ''),
                 'dedupe_key' => $dedupe,
@@ -1336,7 +1341,7 @@ final class CM_FIDO_EchoMail
         }
         /* translators: 1: sender name. 2: message time. */
         echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
-        echo '<div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
+        CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
         if (self::can_post($area)) {
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'anything-goes-bbs') . '</a></p>';
         } elseif (!self::is_subscribed((int) $area->id)) {
@@ -1393,7 +1398,8 @@ final class CM_FIDO_EchoMail
         foreach ($messages as $message) {
             $unread = (int) $message->message_number > $last_read;
             /* translators: 1: sender name. 2: message time. */
-            echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header><div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
+            echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
+            CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
             if (self::can_post($area)) {
                 echo '<p class="cm-fido-echo-reply-link"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'anything-goes-bbs') . '</a></p>';
             }
@@ -2252,7 +2258,7 @@ final class CM_FIDO_EchoMail
 
     private static function quote_body(string $body): string
     {
-        $lines = preg_split('/\r\n|\n|\r/', $body) ?: [];
+        $lines = preg_split('/\r\n|\n|\r/', CM_FIDO_ANSI::plain($body)) ?: [];
         return implode("\n", array_map(static function (string $line): string {
             return '> ' . $line;
         }, $lines));

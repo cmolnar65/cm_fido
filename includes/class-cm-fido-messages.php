@@ -10,11 +10,12 @@ defined('ABSPATH') || exit;
 require_once __DIR__ . '/class-cm-fido-schema.php';
 
 require_once __DIR__ . '/class-cm-fido-packed-message.php';
+require_once __DIR__ . '/class-cm-fido-ansi.php';
 require_once __DIR__ . '/class-cm-fido-ftn-networks.php';
 
 final class CM_FIDO_Messages
 {
-    private const DB_VERSION = '8';
+    private const DB_VERSION = '9';
     private const DB_VERSION_OPTION = 'cm_fido_messages_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_messages_route_version';
     private const OUTBOUND_CRON_HOOK = 'cm_fido_process_outbound_queue';
@@ -57,7 +58,7 @@ final class CM_FIDO_Messages
         if (!CM_FIDO_Schema::current(self::DB_VERSION_OPTION, self::DB_VERSION)) {
             $previous_version = (string) get_option(self::DB_VERSION_OPTION, '');
             self::install_table();
-            if ($previous_version !== '7') {
+            if ((int) $previous_version < 7) {
                 self::routes_updated();
             }
         }
@@ -142,6 +143,7 @@ final class CM_FIDO_Messages
             from_name varchar(36) NOT NULL DEFAULT '',
             subject varchar(72) NOT NULL DEFAULT '',
             body longtext NOT NULL,
+            ansi_source longtext NULL,
             msgid varchar(255) NOT NULL DEFAULT '',
             dedupe_key char(64) NOT NULL,
             packet_sha256 char(64) NOT NULL,
@@ -202,7 +204,7 @@ final class CM_FIDO_Messages
         if (!CM_FIDO_Schema::apply($outbox_sql, self::DB_VERSION_OPTION, self::DB_VERSION)) {
             return;
         }
-        if ((string) get_option(self::DB_VERSION_OPTION, '') !== '7'
+        if ((int) get_option(self::DB_VERSION_OPTION, 0) < 7
             && CM_FIDO_Schema::needsMigration(self::DB_VERSION_OPTION, self::DB_VERSION)) {
             // Preserve queued and historical rows created before next-hop separation.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
@@ -384,6 +386,8 @@ final class CM_FIDO_Messages
                 $dedupe_key = $msgid !== ''
                     ? hash('sha256', 'msgid:' . strtolower(trim($msgid)))
                     : hash('sha256', 'packet:' . $packet_hash . ':' . $message_index);
+                $decoded = self::decode_body($parsed['body'], $parsed['charset'], true);
+                $source = CM_FIDO_ANSI::source($raw_body, $decoded);
                 $record = [
                     'recipient_user_id' => $route['user_id'],
                     'recipient_packet_id' => $route['packet_id'] ?? null,
@@ -391,7 +395,7 @@ final class CM_FIDO_Messages
                     'to_name' => $to,
                     'from_name' => $from,
                     'subject' => $subject,
-                    'body' => self::decode_body($parsed['body'], $parsed['charset']),
+                    'body' => CM_FIDO_ANSI::storageText(CM_FIDO_ANSI::clean($decoded), $source),
                     'msgid' => $msgid,
                     'dedupe_key' => $dedupe_key,
                     'packet_sha256' => $packet_hash,
@@ -404,7 +408,8 @@ final class CM_FIDO_Messages
                     'is_private' => 1,
                     'is_unverified' => $unverified ? 1 : 0,
                 ];
-                $formats = ['%d','%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%d'];
+                $record['ansi_source'] = $source;
+                $formats = ['%d','%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%d','%s'];
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $inserted = $wpdb->insert($table, $record, $formats);
                 if ($inserted === false) {
@@ -1415,7 +1420,7 @@ final class CM_FIDO_Messages
         return $meta;
     }
 
-    private static function decode_body(string $body, string $charset): string
+    private static function decode_body(string $body, string $charset, bool $retain_controls = false): string
     {
         $charset = strtoupper($charset);
         $aliases = ['IBMPC' => 'CP437', 'CP437' => 'CP437', 'IBMPC850' => 'CP850', 'CP850' => 'CP850', 'CP866' => 'CP866', 'LATIN-1' => 'ISO-8859-1', 'ISO-8859-1' => 'ISO-8859-1', 'UTF-8' => 'UTF-8', 'UTF8' => 'UTF-8', 'WINDOWS-1252' => 'Windows-1252'];
@@ -1427,6 +1432,7 @@ final class CM_FIDO_Messages
         if (function_exists('wp_check_invalid_utf8')) {
             $body = wp_check_invalid_utf8($body, true);
         }
+        if ($retain_controls) return $body;
         return preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $body) ?? '';
     }
 
@@ -1558,7 +1564,7 @@ final class CM_FIDO_Messages
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- owner_where prepares mailbox identifiers and IDs or returns a fixed deny predicate. Always use current read state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- owner_where prepares mailbox identifiers and IDs or returns a fixed deny predicate. Always use current read state.
-            "SELECT id,from_name AS sender,to_name AS recipient,subject,LEFT(body,65537) AS body, received_at AS posted_at,origin_address,0 AS reply_number FROM %i WHERE {$where} AND terminal_read=0 AND id>%d ORDER BY id LIMIT %d",
+            "SELECT id,from_name AS sender,to_name AS recipient,subject,ansi_source,LEFT(body,65537) AS body, received_at AS posted_at,origin_address,0 AS reply_number FROM %i WHERE {$where} AND terminal_read=0 AND id>%d ORDER BY id LIMIT %d",
             self::table_name(), $after, $limit));
         return $wpdb->last_error === '' ? (array) $rows : null;
     }
@@ -2961,7 +2967,7 @@ final class CM_FIDO_Messages
         if ($admin) { echo '<div><dt>' . esc_html__('Delivery', 'anything-goes-bbs') . '</dt><dd>' . esc_html($message->recipient_status) . '</dd></div>'; }
         echo '</dl>';
         if ($message->is_unverified) { echo '<p class="cm-fido-message-warning">' . esc_html__('The BinkP session or the FTN packet password could not be verified. Review this message before acting on it.', 'anything-goes-bbs') . '</p>'; }
-        echo '<div class="cm-fido-message-body">' . esc_html($message->body) . '</div>';
+        CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
         echo '</article>';
         $reply_url = add_query_arg('reply_to', (int) $message->id, CM_FIDO_BBS_URL::url('netmail/compose/'));
         $forward_url = add_query_arg('forward', (int) $message->id, CM_FIDO_BBS_URL::url('netmail/compose/'));
@@ -3014,7 +3020,7 @@ final class CM_FIDO_Messages
         if ($message->last_error !== '') {
             echo '<p class="cm-fido-message-warning">' . esc_html($message->last_error) . '</p>';
         }
-        echo '<div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
+        CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
         echo '</article>';
     }
 
@@ -3064,7 +3070,7 @@ final class CM_FIDO_Messages
     {
         $body = str_replace(["\r\n", "\r", "\0"], ["\n", "\n", ''], $body);
         $result = $prefix;
-        $lines = explode("\n", $body);
+        $lines = explode("\n", CM_FIDO_ANSI::plain($body));
         foreach ($lines as $line) {
             $quoted_line = '> ' . $line . "\n";
             $remaining = self::MAX_OUTBOUND_BODY_BYTES - strlen($result);

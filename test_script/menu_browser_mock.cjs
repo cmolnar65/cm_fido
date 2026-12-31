@@ -46,4 +46,9 @@ input.fire('keydown',{key:'A'});input.fire('keydown',{key:'Enter'});input.fire('
 check(JSON.stringify(socket.sent)===JSON.stringify(['A','\r','\x1b[D','\x7f']),'general door keyboard bytes');
 ctx.probe.setInputMode('door');input.fire('keydown',{key:'A'});input.fire('keydown',{key:'1'});input.fire('keydown',{key:'Q'});
 check(JSON.stringify(socket.sent.slice(-2))===JSON.stringify(['1','Q']),'legacy key filter unchanged');
+ctx.probe.setInputMode('detail');
+ctx.probe.append('\x1b[0;4;93;44mANSI\x1b[0mPlain');
+const [mailArt,plain]=transcript.children.slice(-2);
+check(mailArt.style.color==='#ffff55' && mailArt.style.backgroundColor==='#0000aa' && mailArt.className.includes('underline')
+    && !plain.style.backgroundColor,'message colors and underlining reset before the prompt');
 console.log(checks+' simulated DOM/keyboard checks passed');

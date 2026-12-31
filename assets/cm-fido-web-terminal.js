@@ -16,7 +16,7 @@
     const commandPlaceholder = input.placeholder;
     let decoder = new TextDecoder();
     let escape = '';
-    let color = '';
+    let color = '', background = '';
     let selected = false;
     let underlined = false;
     let transcriptLength = 0;
@@ -44,11 +44,16 @@
         if (!value) return;
         const style = selected ? 'terminal-selection' : (underlined ? 'terminal-text terminal-underline' : 'terminal-text');
         let span = transcript.lastElementChild;
-        if (!span || span.className !== style || span.dataset.ansiColor !== color) {
+        if (!span || span.className !== style || span.dataset.ansiColor !== color || span.dataset.ansiBackground !== background) {
             span = document.createElement('span');
             span.className = style;
             span.dataset.ansiColor = color;
-            if (ansiColors[color]) {
+            span.dataset.ansiBackground = background;
+            if (background !== '') {
+                // The mail renderer supplies explicit DOS foreground/background pairs.
+                span.style.backgroundColor = doorPalette[background];
+                span.style.color = color ? doorPalette[Number(color) - (Number(color) >= 90 ? 82 : 30)] : doorPalette[7];
+            } else if (ansiColors[color]) {
                 span.style.setProperty('--terminal-ansi-color', `light-dark(${ansiColors[color].join(', ')})`);
                 span.style.setProperty('--terminal-ansi-contrast', 'light-dark(white, #151515)');
             }
@@ -178,10 +183,14 @@
             } else if (/^\x1b\[[0-9;]*m$/.test(chunk)) {
                 for (const value of chunk.slice(2, -1).split(';')) {
                     if (value === '0' || value === '') {
-                        color = '';
+                        color = background = '';
                         selected = underlined = false;
                     } else if (value === '39') {
                         color = '';
+                    } else if (value === '49') {
+                        background = '';
+                    } else if (/^(4[0-7]|10[0-7])$/.test(value)) {
+                        background = String(Number(value) - (Number(value) >= 100 ? 92 : 40));
                     } else if (ansiColors[value]) {
                         color = value;
                     } else if (value === '4') {
@@ -210,7 +219,7 @@
     function setInputMode(mode) {
         if (inputMode === mode) return;
         if (inputMode === 'door-general' || mode === 'door-general') {
-            transcript.replaceChildren(); transcriptLength = 0; escape = ''; color = ''; selected = underlined = false;
+            transcript.replaceChildren(); transcriptLength = 0; escape = ''; color = background = ''; selected = underlined = false;
         }
         inputMode = mode;
         if (mode === 'door-general') resetDoorGrid();
@@ -254,7 +263,7 @@
         const pending = new AbortController();
         request = pending;
         decoder = new TextDecoder();
-        escape = color = '';
+        escape = color = background = '';
         selected = underlined = false;
         update('Connecting…', true);
         try {

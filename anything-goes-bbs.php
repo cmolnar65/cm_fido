@@ -106,6 +106,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-bpq-import.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-terminal-callers.php';
 require_once CM_FIDO_DIR . 'doors/signal-fleet/bootstrap.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-ansi-web.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-messages.php';
 require_once CM_FIDO_DIR . 'worker/class-cm-fido-fbb-recovery-db.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-echomail.php';

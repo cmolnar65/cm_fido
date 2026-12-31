@@ -1581,7 +1581,8 @@ final class CM_FIDO_Packet_Bulletins
         if ((string) $message->at_route !== '') {
             echo '<div><dt>' . esc_html__('Route', 'anything-goes-bbs') . '</dt><dd>' . nl2br(esc_html((string) $message->at_route), false) . '</dd></div>';
         }
-        echo '</dl><div class="cm-fido-message-body">' . esc_html((string) $message->body) . '</div>';
+        echo '</dl>';
+        CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
         if ((string) $message->raw_headers !== '') {
             echo '<details class="cm-fido-bulletin-headers"><summary>' . esc_html__('Message routing and control lines', 'anything-goes-bbs') . '</summary><pre>' . esc_html((string) $message->raw_headers) . '</pre></details>';
         }

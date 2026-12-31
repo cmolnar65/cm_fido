@@ -1767,5 +1767,17 @@
     letter-spacing: normal;
     word-spacing: normal;
 }
-.cm-fido-netmail .ansi-toggle { margin: .5rem 1rem; }
-.cm-fido-mailbox-body:not(.ansi-art) { white-space: pre-wrap; }
+.cm-fido-ansi { min-width: 0; }
+.cm-fido-ansi > [hidden] { display: none; }
+.cm-fido-ansi .ansi-controls:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+    margin: .5rem 1rem;
+}
+.cm-fido-ansi .ansi-toggle[aria-pressed="true"] {
+    color: #fff;
+    background: #174e86;
+    border-color: #174e86;
+}
+.cm-fido-mailbox-body:not(.ansi-art) { white-space: pre-wrap; overflow-wrap: anywhere; }

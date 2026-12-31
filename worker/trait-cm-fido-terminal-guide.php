@@ -343,8 +343,12 @@ trait CM_FIDO_Terminal_Guide_Session
             $form['key'] = $form['keys'][$form['index']];
             $row = $box->open($form['key'],true,$trash);
             $this->guideAsk('read','N/P list neighbors, Enter list'.($review?' (review only)':($trash?', RESTORE':($sent?', F forward':', R reply, F forward').', SAVE ADDRESS, TRASH')));
-            $this->printMailResult('MAIL',CM_FIDO_Mailbox_UI::indicatorLine($box)."\n".CM_FIDO_Mailbox_UI::summary($row)
-                .(!empty($row['scan'])?' Attachment scan: '.$row['scan']:'')."\n".$row['body']);
+            $this->printMailResult('MAIL', [
+                'heading' => CM_FIDO_Mailbox_UI::indicatorLine($box)."\n".CM_FIDO_Mailbox_UI::summary($row)
+                    .(!empty($row['scan'])?' Attachment scan: '.$row['scan']:''),
+                'body' => $row['body'], 'ansi_source' => $row['ansi_source'] ?? null,
+                'unverified' => !empty($row['is_unverified']),
+            ]);
             return;
         }
         if (!$review && !$trash && in_array($step,['start','port','mode','to','subject','body','confirm','retry','draft_edit'],true)) {

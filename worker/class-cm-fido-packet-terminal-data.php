@@ -294,7 +294,8 @@ final class CM_FIDO_Packet_Terminal_Data
         return CM_FIDO_Packet_Bulletins::terminal_area_choices(CM_FIDO_Packet_Bulletins::reader_id($user, $caller), $after);
     }
 
-    public static function mail(int $user, string $command, string $argument, string $area, int $caller = 0): ?string
+    /** Keep message bodies separate from untrusted headings and the local reply hint. */
+    public static function mail(int $user, string $command, string $argument, string $area, int $caller = 0): string|array|null
     {
         if (!in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP', 'HOMEBBS'], true)) {
             return null;
@@ -337,8 +338,10 @@ final class CM_FIDO_Packet_Terminal_Data
                 && !empty(CM_FIDO_Packet_Users::terminal_profile($user)->permit_email)
                 && CM_FIDO_Packet_Bulletins::reply_callsign($message['from']) !== ''
                 ? "\n\nREPLY " . $argument . ' - Reply privately to the sender' : '';
-            return 'From: ' . $message['from'] . "\nSubject: " . $message['subject']
-                . "\n\n" . substr($message['body'], 0, 16000) . $hint;
+            return [
+                'heading' => 'From: ' . $message['from'] . "\nSubject: " . $message['subject'] . "\n",
+                'body' => $message['body'], 'hint' => $hint,
+            ];
         }
 
         $first = 1;

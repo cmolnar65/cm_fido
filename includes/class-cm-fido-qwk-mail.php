@@ -71,8 +71,14 @@ final class CM_FIDO_QWK_Mail
         return is_wp_error($result) ? $result : 'posted';
     }
 
+    public static function prefers_color(int $userId, int $packetId): bool
+    {
+        $preferences = CM_FIDO_Caller_Settings::preferences($userId, $packetId);
+        return ($preferences['display'] ?? 'auto') !== 'ascii';
+    }
+
     /** Return a staged archive and its transfer token, without acknowledging it. */
-    public static function export(int $userId, int $packetId = 0)
+    public static function export(int $userId, int $packetId = 0, ?bool $color = null)
     {
         $caller = CM_FIDO_QWK_State::caller($userId, $packetId);
         if (!$caller) {
@@ -91,6 +97,7 @@ final class CM_FIDO_QWK_Mail
             return new WP_Error('qwk_scan', __('Could not load the offline mail scan.', 'anything-goes-bbs'));
         }
 
+        $color ??= self::prefers_color($caller['user_id'], $caller['packet_id']);
         $data = str_pad('Anything Goes BBS QWK Mail Packet', 128);
         $files = $manifest = [];
         $count = 0;
@@ -108,7 +115,7 @@ final class CM_FIDO_QWK_Mail
                     if ($after > 9999999) {
                         return new WP_Error('qwk_message_number', __('A message number exceeds the classic QWK range.', 'anything-goes-bbs'));
                     }
-                    $record = CM_FIDO_QWK_Codec::message($conference, $row, $count + 1);
+                    $record = CM_FIDO_QWK_Codec::download_message($conference, $row, $count + 1, $color);
                     // Leave room for ZIP metadata, indexes and the conference directory.
                     if (strlen($data) + strlen($record) > 3 * 1024 * 1024 || $count >= CM_FIDO_QWK_Codec::MAX_MESSAGES) {
                         $full = true;
@@ -298,7 +305,6 @@ final class CM_FIDO_QWK_Mail
                 foreach ($ftnRows as $row) {
                     $row->id = $row->message_number = self::FTN_OFFSET + (int) $row->id;
                     if ($row->id > self::MAX_NUMBER || !self::private_visible($caller, $row->id)) { return null; }
-                    $row->body = "FTN sender: " . $row->sender . " @ " . $row->origin_address . "\n" . $row->body;
                     $row->private = true;
                     $rows[] = $row;
                 }
@@ -319,7 +325,7 @@ final class CM_FIDO_QWK_Mail
                 CM_FIDO_Packet_Bulletins::reader_id($caller['user_id'], $caller['packet_id'])];
         } else {
             $table = self::message_table(false);
-            $query = "SELECT m.id,m.message_number,m.author_name AS sender,m.subject,LEFT(m.body,65537) AS body,
+            $query = "SELECT m.id,m.message_number,m.author_name AS sender,m.subject,m.ansi_source,LEFT(m.body,65537) AS body,
                              m.created_at AS posted_at,COALESCE(p.message_number,0) AS reply_number
                       FROM %i m LEFT JOIN %i p ON p.id=m.parent_id AND p.area_id=m.area_id AND p.status='published'
                       LEFT JOIN %i r ON r.user_id=%d AND r.area_id=m.area_id AND r.thread_root_number=m.thread_root_number

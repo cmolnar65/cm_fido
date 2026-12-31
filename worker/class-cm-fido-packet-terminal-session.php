@@ -8,6 +8,9 @@ if (!defined('ABSPATH')) {
     }
 }
 
+if (!class_exists(CM_FIDO_ANSI::class, false)) {
+    require_once dirname(__DIR__) . '/includes/class-cm-fido-ansi.php';
+}
 require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
 require_once __DIR__ . '/trait-cm-fido-terminal-guide.php';
 require_once __DIR__ . '/class-cm-fido-terminal-door.php';
@@ -184,6 +187,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $menuIndex = 0;
     private array $displayLines = [];
     private int $displayOffset = 0;
+    private bool $displayUnverified = false;
 
     public function __construct(array $station, bool $telnet = true, string $endpoint = '', bool $packet = false, bool $bpqTerm = false, string $initialApplication = '', int $webUserId = 0, string $displayTransport = '')
     {
@@ -1200,7 +1204,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if ($command === 'MAIL' && class_exists('CM_FIDO_Mailbox_UI')) {
             $output = CM_FIDO_Mailbox_UI::terminal($this->userId,$this->packetId,$argument,$this->packet,
-                (int)($this->station['mail_access_port'] ?? 0));
+                (int)($this->station['mail_access_port'] ?? 0),true);
             $this->printMailResult('MAIL', $output);
             $this->prompt();
             return;
@@ -2928,15 +2932,12 @@ final class CM_FIDO_Packet_Terminal_Session
                     return;
                 }
                 if ($command === 'R') {
-                    $this->printLine('From: ' . $message->from_name . '  ' . $message->origin_address);
+                    $heading = 'From: ' . $message->from_name . '  ' . $message->origin_address;
                     if ($this->netmailAuditMailbox !== null) {
-                        $this->printLine('To: ' . $message->to_name);
+                        $heading .= "\nTo: " . $message->to_name;
                     }
-                    $this->printLine('Subject: ' . $message->subject);
-                    if (!empty($message->is_unverified)) {
-                        $this->printLine('Sender verification incomplete.');
-                    }
-                    $this->printFidoBody((string) $message->body);
+                    $heading .= "\nSubject: " . $message->subject;
+                    $this->printFidoBody($heading, $message);
                     return;
                 }
                 // Fall through to the shared draft entry point.
@@ -3071,9 +3072,8 @@ final class CM_FIDO_Packet_Terminal_Session
             }
         }
         if ($command === 'R') {
-            $this->printLine('From: ' . $message->author_name . '  ' . $message->origin_address);
-            $this->printLine('Subject: ' . $message->subject);
-            $this->printFidoBody((string) $message->body);
+            $this->printFidoBody('From: ' . $message->author_name . '  ' . $message->origin_address
+                . "\nSubject: " . $message->subject, $message);
             return;
         }
         if (!CM_FIDO_EchoMail::terminal_can_post($owner, $area)) {
@@ -3091,12 +3091,12 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->composePrompt();
     }
 
-    private function printFidoBody(string $body): void
+    private function printFidoBody(string $heading, object $message): void
     {
-        $this->printLine(wp_check_invalid_utf8(substr($body, 0, 16000), true));
-        if (strlen($body) > 16000) {
-            $this->printLine('[Message shortened for the terminal]');
-        }
+        $this->printMailResult('R', [
+            'heading' => $heading, 'body' => (string) $message->body,
+            'ansi_source' => $message->ansi_source ?? null, 'unverified' => !empty($message->is_unverified),
+        ]);
     }
 
     private function usesLocalCallerMailbox(): bool
@@ -5005,6 +5005,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private static function cleanOutput(string $text): string
     {
         // Keep text and spacing; discard remote terminal escape/control bytes.
+        $text = preg_replace('/[\x{80}-\x{9f}]/u', '', $text) ?? $text;
         return (string) preg_replace('/[\x00-\x08\x0B-\x1F\x7F]/', '', $text);
     }
 
@@ -6358,13 +6359,50 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->output .= "\x1b[0m";
     }
 
-    private function printMailResult(string $command, string $result): void
+    private function printMailResult(string $command, string|array $result): void
     {
+        $this->displayUnverified = is_array($result) && !empty($result['unverified']);
+        if (is_array($result)) {
+            $body = (string) $result['body'];
+            $rendered = CM_FIDO_ANSI::render($body, $result['ansi_source'] ?? null);
+            $hint = $result['hint'] ?? '';
+            $limit = $command === 'MAIL' ? 48000 : 16000;
+            if (!empty($rendered['lines']) && $this->ansiDisplay()) {
+                $lines = $this->wrapMailLines($result['heading']);
+                array_push($lines, ...$this->wrapAnsiLines($rendered['lines'], $limit));
+                if ($hint !== '') {
+                    array_push($lines, ...$this->wrapMailLines(substr($hint, 1)));
+                }
+                $this->showMailLines($lines);
+                return;
+            }
+            $body = $rendered['plain'] ?? $body;
+            if (strlen($body) > $limit && ($command !== 'MAIL' || $rendered !== null)) {
+                $body = wp_check_invalid_utf8(substr($body, 0, $limit), true) . "\n[Message shortened for the terminal]";
+            }
+            $result = $result['heading'] . "\n" . $body . $hint;
+            if (!$this->ansiDisplay()) {
+                if ($this->displayUnverified) {
+                    $this->printLine($this->verificationWarning());
+                }
+                if ($rendered === null) {
+                    $this->printLine($result);
+                } else {
+                    $this->printMailLines($this->wrapMailLines($result, $this->columns));
+                }
+                return;
+            }
+        }
         if (!$this->ansiDisplay() || !in_array($command, ['AREAS', 'L', 'LR', 'LL', 'LM', 'LP', 'LMP', 'LB', 'R', 'RP', 'WORKERS', 'MAIL'], true)) {
             $this->printLine($result);
             return;
         }
-        $width = $this->columns - 1;
+        $this->showMailLines($this->wrapMailLines($result));
+    }
+
+    private function wrapMailLines(string $result, ?int $width = null): array
+    {
+        $width ??= $this->columns - 1;
         $lines = [];
         foreach (explode("\n", str_replace(["\r\n", "\r"], "\n", $result)) as $line) {
             $line = str_replace("\t", '    ', self::cleanOutput($line));
@@ -6386,8 +6424,16 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $lines[] = $part;
         }
+        return $lines;
+    }
+
+    private function showMailLines(array $lines): void
+    {
         if (count($lines) <= $this->mailPageSize()) {
-            $this->printLine(implode("\n", $lines));
+            if ($this->displayUnverified) {
+                $this->printLine($this->verificationWarning());
+            }
+            $this->printMailLines($lines);
             return;
         }
         $this->displayLines = $lines;
@@ -6397,16 +6443,20 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function mailPageSize(): int
     {
-        return max(1, $this->callerRows() - 4);
+        return max(1, $this->callerRows() - 4 - (int) $this->displayUnverified);
     }
 
     private function drawMailPage(bool $prompt = true): void
     {
         $this->clearCallerDisplay();
         $pageSize = $this->mailPageSize();
-        $this->printLine(implode("\n", array_slice($this->displayLines, $this->displayOffset, $pageSize)));
-        $this->printLine(sprintf('Lines %d-%d of %d. Up/Down to page.',
-            $this->displayOffset + 1, min(count($this->displayLines), $this->displayOffset + $pageSize), count($this->displayLines)));
+        if ($this->displayUnverified) {
+            $this->printLine($this->verificationWarning());
+        }
+        $this->printMailLines(array_slice($this->displayLines, $this->displayOffset, $pageSize));
+        $range = sprintf('Lines %d-%d of %d', $this->displayOffset + 1,
+            min(count($this->displayLines), $this->displayOffset + $pageSize), count($this->displayLines));
+        $this->printLine($this->columns > strlen($range) + 18 ? $range . '. Up/Down to page.' : $this->displayLabel($range));
         if (!$this->guideForm && $this->menuEnabled()) {
             $this->printLine('Press Enter to return to the menu.');
         }

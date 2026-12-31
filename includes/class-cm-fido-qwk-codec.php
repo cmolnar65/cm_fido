@@ -40,9 +40,43 @@ final class CM_FIDO_QWK_Codec
         return $converted ?? preg_replace('/[^\x20-\x7e]/', ' ', $value);
     }
 
+    /** Only caller downloads interpret ANSI. Network records use message() unchanged. */
+    public static function download_message(int $conference, object $row, int $sequence, bool $color): string
+    {
+        $rendered = CM_FIDO_ANSI::render($row->body, $row->ansi_source ?? null);
+        $prefix = isset($row->origin_address)
+            ? self::text("FTN sender: " . $row->sender . " @ " . $row->origin_address) . "\xe3" : '';
+        if ($color && !empty($rendered['lines'])) {
+            $body = $prefix;
+            foreach ($rendered['lines'] as $index => $runs) {
+                if ($index > 0) { $body .= "\xe3"; }
+                // Only generated SGR bypasses the normal CP437 control filter.
+                $parts = preg_split('/(\x1b\[[0-9;]*m)/', CM_FIDO_ANSI::sgr($runs), -1, PREG_SPLIT_DELIM_CAPTURE);
+                foreach ($parts as $i => $part) {
+                    $body .= $i % 2 ? $part : self::text($part);
+                }
+                // Prefer the full plain message to cutting a control or losing a reset.
+                if (strlen($body) > self::MAX_BODY) { break; }
+            }
+            if (strlen($body) <= self::MAX_BODY) {
+                return self::record($conference, $row, $sequence, $body);
+            }
+        }
+        return self::record($conference, $row, $sequence, $prefix . self::plain_body($rendered['plain'] ?? $row->body));
+    }
+
     public static function message(int $conference, object $row, int $sequence): string
     {
-        $body = implode("\xe3", array_map([self::class, 'text'], preg_split('/\r\n|\r|\n/', $row->body)));
+        return self::record($conference, $row, $sequence, self::plain_body($row->body));
+    }
+
+    private static function plain_body(string $body): string
+    {
+        return implode("\xe3", array_map([self::class, 'text'], preg_split('/\r\n|\r|\n/', $body)));
+    }
+
+    private static function record(int $conference, object $row, int $sequence, string $body): string
+    {
         if (strlen($body) > self::MAX_BODY) {
             $notice = "\xe3[Message shortened for offline reading]";
             $body = substr($body, 0, self::MAX_BODY - strlen($notice)) . $notice;

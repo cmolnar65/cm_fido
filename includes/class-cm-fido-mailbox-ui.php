@@ -113,7 +113,11 @@ final class CM_FIDO_Mailbox_UI
                 $r=$box->open($key,true,$trash);
                 $port=$port ?: (int)$r['port'];
                 echo '<p role="status">'.esc_html(self::indicatorLine($box)).'</p>';
-                echo '<h2>'.esc_html($r['subject']).'</h2><p>'.esc_html(self::summary($r)).'</p><pre class="cm-fido-mailbox-body">'.esc_html($r['body']).'</pre>';
+                echo '<h2>'.esc_html($r['subject']).'</h2><p>'.esc_html(self::summary($r)).'</p>';
+                if (!empty($r['is_unverified'])) {
+                    echo '<p class="cm-fido-message-warning">'.esc_html__('Sender verification incomplete.', 'anything-goes-bbs').'</p>';
+                }
+                CM_FIDO_ANSI_Web::body((string) $r['body'], $r['ansi_source'] ?? null, true);
                 if (!empty($r['scan'])) echo '<p>Attachment scan: '.esc_html($r['scan']).'</p>';
                 if (!$review && !$trash && str_starts_with($key,'ip')) {
                     echo '<a href="'.esc_url(CM_FIDO_BBS_URL::url('packet/personal/'.(int)substr($key,2).'/')).'">Original message and attachments</a>';
@@ -323,7 +327,7 @@ final class CM_FIDO_Mailbox_UI
         return 'Unread Inbox: '.$counts['unread'].' of '.$counts['waiting'].' · Pending delivery: '.$counts['pending'];
     }
 
-    public static function terminal(int $user,int $packet,string $input,bool $radio=false,int $accessPort=0): string
+    public static function terminal(int $user,int $packet,string $input,bool $radio=false,int $accessPort=0,bool $structured=false): string|array
     {
         try {
             $box=new CM_FIDO_Mailbox($user,$packet,radio:$radio,accessPort:$accessPort);
@@ -333,8 +337,13 @@ final class CM_FIDO_Mailbox_UI
                 $key=strtolower(trim($rest));
                 if ($op==='read') {
                     $r=$box->open($key,true);
-                    return self::indicatorLine($box)."\n".self::summary($r)
-                        .(!empty($r['scan'])?' Attachment scan: '.$r['scan']:'')."\n".$r['body']."\n".CM_FIDO_Mail_Policy::WARNING;
+                    $heading = self::indicatorLine($box)."\n".self::summary($r)
+                        .(!empty($r['scan'])?' Attachment scan: '.$r['scan']:'');
+                    if ($structured) {
+                        return ['heading'=>$heading, 'body'=>$r['body'], 'ansi_source'=>$r['ansi_source'] ?? null,
+                            'unverified'=>!empty($r['is_unverified']), 'hint'=>"\n".CM_FIDO_Mail_Policy::WARNING];
+                    }
+                    return $heading."\n".CM_FIDO_ANSI::plain($r['body'])."\n".CM_FIDO_Mail_Policy::WARNING;
                 }
                 $box->trash($key,$op==='restore');
                 return 'Mailbox updated.';

@@ -104,7 +104,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                 $message = [
                     'subject' => $row->subject, 'from' => $row->from_name, 'to' => $row->to_name,
                     'date' => $row->received_at,
-                    'body' => (empty($row->is_unverified) ? '' : "Sender verification incomplete.\n\n") . $row->body,
+                    'body' => $row->body, 'unverified' => !empty($row->is_unverified),
                     'headers' => 'MSGID: ' . $row->msgid . "\nOrigin: " . $row->origin_address
                         . "\nDestination: " . $row->destination_address . "\nFTN date: " . $row->ftn_date,
                     'reply' => !$this->pendingCaller && CM_FIDO_Messages::canonical_aka((string) $row->origin_address) !== null,
@@ -167,6 +167,10 @@ trait CM_FIDO_Terminal_Mail_Reader
             $this->drawReader();
             return false;
         }
+        $source = in_array($state['kind'], ['echo', 'netmail'], true) ? ($row->ansi_source ?? null) : null;
+        $rendered = CM_FIDO_ANSI::render((string) $message['body'], $source);
+        $message['body'] = $rendered['plain'] ?? $message['body'];
+        $message['runs'] = $rendered['lines'] ?? [];
         $state['id'] = $id;
         $state['message'] = $message;
         $state['offset'] = 0;
@@ -278,6 +282,9 @@ trait CM_FIDO_Terminal_Mail_Reader
     {
         $rows = $this->callerRows();
         $reserved = !$detail ? 4 : ($this->splitMonitor() && $rows > 8 ? 7 : 6);
+        if ($detail && !empty($this->reader['message']['unverified'])) {
+            ++$reserved;
+        }
         return max(1, $rows - $reserved);
     }
 
@@ -380,11 +387,19 @@ trait CM_FIDO_Terminal_Mail_Reader
             $this->printLine($this->displayLabel('Subject: ' . ($msg['subject'] ?: '(no subject)')));
             $this->printLine($this->displayLabel('From: ' . $msg['from'] . '  To: ' . $msg['to']));
             $this->printLine($this->displayLabel($this->readerDate((string) $msg['date'])));
-            $text = $state['headers'] ? ($msg['headers'] ?: 'No transport headers stored.') : $msg['body'];
-            $lines = $this->wrapReaderText((string) $text);
+            if (!empty($msg['unverified'])) {
+                $this->printLine($this->verificationWarning());
+            }
+            if ($state['headers']) {
+                $lines = $this->wrapReaderText($msg['headers'] ?: 'No transport headers stored.');
+            } else {
+                $lines = $msg['runs'] && $this->ansiDisplay()
+                    ? $this->wrapAnsiLines($msg['runs'], 48000)
+                    : $this->wrapReaderText((string) $msg['body']);
+            }
             $height = $this->readerHeight(true);
             $state['offset'] = min($state['offset'], max(0, count($lines) - $height));
-            $this->printLine(implode("\n", array_slice($lines, $state['offset'], $height)));
+            $this->printMailLines(array_slice($lines, $state['offset'], $height));
             $actions = 'N/P Next/Prev  H Headers' . ($msg['reply'] ? ($state['kind'] === 'bulletin' ? '  R Reply to sender' : '  R Reply') : '') . '  Esc List';
             if ($this->columns < 50) {
                 $actions = 'N/P H' . ($msg['reply'] ? ' R' : '') . ' Esc';
@@ -405,6 +420,85 @@ trait CM_FIDO_Terminal_Mail_Reader
     {
         $stamp = $date === '' ? false : strtotime($date . (preg_match('/^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d$/D', $date) ? ' UTC' : ''));
         return $stamp === false ? $date : gmdate('Y-m-d H:i', $stamp) . ' UTC';
+    }
+
+    private function verificationWarning(): string
+    {
+        return $this->columns >= 32 ? 'Sender verification incomplete.' : 'Unverified sender';
+    }
+
+    /** Use the full art width. A reset and line ending follow the last cell. */
+    private function wrapAnsiLines(array $lines, int $remaining): array
+    {
+        $wrapped = [];
+        $width = $this->columns;
+        $cp437 = $this->effectiveDisplay() === 'CP437';
+        foreach ($lines as $runs) {
+            $row = [];
+            $used = 0;
+            foreach ($runs as [$text, $fg, $bg, $underline]) {
+                preg_match_all('/\X/u', $text, $characters);
+                $index = null;
+                foreach ($characters[0] as $char) {
+                    $remaining -= strlen($char);
+                    if ($remaining < 0) {
+                        $wrapped[] = $row;
+                        return array_merge($wrapped, $this->wrapMailLines('[Message shortened for the terminal]'));
+                    }
+                    // CP437 maps each Unicode code point to one byte, including substitutions.
+                    if ($cp437) {
+                        $cells = preg_match_all('/./u', $char);
+                    } elseif (function_exists('mb_strwidth')) {
+                        $cells = max(1, mb_strwidth($char, 'UTF-8'));
+                    } else {
+                        $cells = preg_match('/[\p{Han}\p{Hangul}\p{Hiragana}\p{Katakana}\x{ff01}-\x{ff60}\x{1f300}-\x{1faff}]/u', $char) ? 2 : 1;
+                    }
+                    if ($cells > $width) {
+                        $char = '?';
+                        $cells = 1;
+                    }
+                    if ($used + $cells > $width) {
+                        $wrapped[] = $row;
+                        $row = [];
+                        $index = null;
+                        $used = 0;
+                    }
+                    if ($index === null) {
+                        $index = count($row);
+                        $row[] = ['', $fg, $bg, $underline];
+                    }
+                    $row[$index][0] .= $char;
+                    $used += $cells;
+                }
+            }
+            $wrapped[] = $row;
+            --$remaining;
+        }
+        return $wrapped;
+    }
+
+    /** Strings always go through printLine. Only interpreter runs may emit SGR. */
+    private function printMailLines(array $lines): void
+    {
+        // Leave space for the prompt and framing in the web terminal's 64 KiB queue.
+        $styles = $this->ansiDisplay();
+        $start = strlen($this->output);
+        foreach ($lines as $line) {
+            if (is_string($line)) {
+                $this->printLine($line);
+            } elseif ($styles) {
+                $this->output .= $this->encodeDisplay(CM_FIDO_ANSI::sgr($line)) . ($this->telnet ? "\r\n" : "\n");
+                if ($this->displayTransport === 'web' && strlen($this->output) > 60000) {
+                    $this->output = substr($this->output, 0, $start);
+                    foreach ($lines as $plain) {
+                        $this->printLine(is_string($plain) ? $plain : implode('', array_column($plain, 0)));
+                    }
+                    return;
+                }
+            } else {
+                $this->printLine(implode('', array_column($line, 0)));
+            }
+        }
     }
 
     private function wrapReaderText(string $text): array

@@ -56,7 +56,7 @@ final class CM_FIDO_Mailbox
             $where = CM_FIDO_Messages::mailbox_predicate($sent,$owner);
             $sources['f'] = $sent
                 ? [$base.'outbox',$where,"'FTN',to_name,subject,created_at,status,0,recipient_address,1",'body']
-                : [$base.'netmail',$where,"'FTN',from_name,subject,received_at,'received',0,origin_address,terminal_read",'body'];
+                : [$base.'netmail',$where,"'FTN',from_name,subject,received_at,'received',0,origin_address,terminal_read",'body,ansi_source,is_unverified'];
         }
         if ($this->caller && ($this->review || CM_FIDO_Terminal_Callers::active(CM_FIDO_BPQ_Import::identity_by_id($this->caller)))) {
             $sources['l'] = [CM_FIDO_Terminal_Callers::mailTable(),
@@ -145,6 +145,10 @@ final class CM_FIDO_Mailbox
                     if (is_numeric($r['stamp'])) $r['stamp'] = gmdate('Y-m-d H:i:s',(int)$r['stamp']);
                     if (!$this->visible($r,$sent,$mode,$search,$trash)) continue;
                     if ($key) {
+                        if ($source === 'f' && !$sent) {
+                            $r['ansi_source'] = $record[10] ?? null;
+                            $r['is_unverified'] = !empty($record[11]);
+                        }
                         $r['body'] = match($source) {
                             'p','g'=>CM_FIDO_Packet_Users::personal_message_body((string)$record[9]),
                             'w'=>self::winlinkBody($record,$r,$sent),
@@ -332,7 +336,7 @@ final class CM_FIDO_Mailbox
         $subject = ($action==='reply'?'Re: ':'Fwd: ').$r['subject'];
         $body = trim($text);
         if ($action==='forward') {
-            $body=trim($body."\n".$r['body']);
+            $body=trim($body."\n".CM_FIDO_ANSI::plain($r['body']));
             if (in_array($mode,['JS8','APRS'],true)) $body=preg_replace('/[\r\n]+/',' ',$body);
         }
         return $this->deliver($key,$action,$mode,$to,$port,$subject,$body);

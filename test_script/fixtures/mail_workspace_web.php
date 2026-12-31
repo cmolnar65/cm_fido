@@ -28,7 +28,9 @@ if ($mode==='setup') {
     }
     $netmail=$wpdb->prefix.'cm_fido_netmail';
     $token=hash('sha256','mail workspace fixture '.$id);
-    if (!$wpdb->insert($netmail,['recipient_user_id'=>$id,'subject'=>'Original workspace message','body'=>'Fixture original body',
+    $visible="\x1b[4;33;44mFixture original body\x1b[0m <img src=x> &#27;";
+    if (!$wpdb->insert($netmail,['recipient_user_id'=>$id,'subject'=>'Original workspace message','body'=>'Fixture original body <img src=x> &#27;',
+        'ansi_source'=>CM_FIDO_ANSI::source("\x01MSGID: hidden fixture metadata\r".$visible,$visible),
         'from_name'=>'Example Caller','origin_address'=>'1:2/3','received_at'=>gmdate('Y-m-d H:i:s'),
         'dedupe_key'=>$token,'packet_sha256'=>$token])) throw new RuntimeException('Could not create original message.');
     $key='if'.$wpdb->insert_id;
@@ -47,7 +49,7 @@ if (!$user || !str_starts_with($user->user_login,'mail_workspace_')) exit(2);
 if ($mode==='packet') {
     if (!$wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(),[
         'bid_key'=>'WEBTEST'.$id, 'message_type'=>'P', 'from_field'=>'N2NOV', 'to_field'=>'K1ABC',
-        'subject'=>'Packet workspace message', 'raw_headers'=>'', 'raw_message'=>'Packet fixture body',
+        'subject'=>'Packet workspace message', 'raw_headers'=>'', 'raw_message'=>"\x1b[31mPacket fixture body\x07".str_repeat('x',1025),
         'mail_port'=>1, 'source_map_peer'=>'N2NOV-7', 'state'=>'delivered_local',
         'received_at'=>gmdate('Y-m-d H:i:s'), 'recipient_user_id'=>$id, 'recipient_status'=>'approved',
     ])) throw new RuntimeException('Could not create packet message.');
@@ -168,7 +170,10 @@ if (preg_match('~/(netmail|packet/personal)/(?:([0-9]+)/)?$~', $request['path'] 
     else CM_FIDO_Packet_Users::dispatch_route();
     exit(2);
 }
-if (isset($_GET['mailbox'])) CM_FIDO_Mailbox_UI::web();
+if (isset($_GET['mailbox'])) {
+    set_query_var('cm_fido_route','bbs-home');
+    CM_FIDO_Mailbox_UI::web();
+}
 if (isset($_GET['caller_tour'])) CM_FIDO_First_Login::web();
 if (isset($_GET['caller_settings'])) CM_FIDO_Caller_Settings::web();
 CM_FIDO_First_Login::renderInvitation($id);

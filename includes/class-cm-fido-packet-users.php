@@ -962,7 +962,8 @@ final class CM_FIDO_Packet_Users
         if ($message->last_error !== '') {
             echo '<p class="cm-fido-outbox-error">' . esc_html((string) $message->last_error) . '</p>';
         }
-        echo '<div class="cm-fido-message-body">' . esc_html(self::personal_message_body((string) $message->raw_message)) . '</div></article></main>';
+        CM_FIDO_ANSI_Web::body(self::personal_message_body((string) $message->raw_message), $message->ansi_source ?? null);
+        echo '</article></main>';
     }
 
     private static function render_personal_message(?object $message, bool $show_admin_all = false): void
@@ -994,7 +995,8 @@ final class CM_FIDO_Packet_Users
             echo '<div><dt>' . esc_html__('Mapping status', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) ($message->recipient_status ?? 'unmapped')) . '</dd></div>';
             echo '<div><dt>' . esc_html__('BID', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) ($message->bid_key ?? '')) . '</dd></div>';
         }
-        echo '</dl><div class="cm-fido-message-body">' . esc_html(self::personal_message_body((string) $message->raw_message)) . '</div>';
+        echo '</dl>';
+        CM_FIDO_ANSI_Web::body(self::personal_message_body((string) $message->raw_message), $message->ansi_source ?? null);
         if (self::owns_personal_message($message, get_current_user_id())) {
             $files = CM_FIDO_ISP_Mail::attachments($message);
             if ($files) {

@@ -35,6 +35,32 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
             return route.fulfill({ body: html, contentType: 'text/html; charset=utf-8' });
         });
         const url = query => new URL('?' + query, first.home).href;
+        const selectView = async (view, label) => {
+            const button = view.getByRole('button',{name:label,exact:true});
+            await button.click();
+            assert.equal(await button.getAttribute('aria-pressed'),'true');
+            assert.equal(await view.locator('button[aria-pressed=true]').count(),1);
+            const panel = view.locator('[data-panel]:visible');
+            assert.equal(await panel.count(),1);
+            return panel.textContent();
+        };
+        const checkNetmailViews = async selector => {
+            const view = page.locator('.cm-fido-ansi');
+            const expected = 'Fixture original body <img src=x> &#27;';
+            assert.equal(await view.locator(selector).count(),3);
+            assert.equal(await view.locator('img').count(),0);
+            assert.doesNotMatch(await view.textContent(),/[\x1b\u009b]|hidden fixture metadata/);
+            const art = view.locator('.ansi-art:visible');
+            assert.equal(await art.textContent(),expected);
+            assert.deepEqual(await art.locator('span').first().evaluate(el=>{
+                const style = getComputedStyle(el);
+                return [style.color,style.backgroundColor,style.textDecorationLine];
+            }),['rgb(170, 85, 0)','rgb(0, 0, 170)','underline']);
+            assert.equal(await selectView(view,'Show plain text'),expected);
+            assert.equal(await selectView(view,'Show original text'),'␛[4;33;44mFixture original body␛[0m <img src=x> &#27;');
+            assert.equal(await selectView(view,'Show ANSI'),expected);
+            assert.ok(await art.isVisible());
+        };
         await page.goto(first.home);
         await page.getByRole('link', { name: 'Take the first-login tour' }).click();
         await page.getByRole('heading', { name: /Display/ }).waitFor();
@@ -83,7 +109,10 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         assert.equal(await page.locator('.echo-messages .is-unread').count(),2);
         await page.getByRole('link',{name:'Show Unread'}).click();
         await page.locator('a[aria-current=true]').filter({hasText:'Show Unread'}).waitFor();
+        const response = page.waitForResponse(r=>r.request().isNavigationRequest() && r.ok());
         await page.getByRole('link',{name:'Fixture reply'}).click();
+        const markup = await (await response).text();
+        for (const panel of ['ansi','original','plain']) assert.ok(markup.includes(`data-panel="${panel}"`));
         const art = page.locator('.ansi-art');
         await art.waitFor();
         await page.addStyleTag({path:resolve(__dirname,'../assets/cm-fido-netmail.css')});
@@ -91,10 +120,11 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         assert.equal(await art.locator('img').count(),0);
         assert.equal(await art.getByText('Family BBS',{exact:true}).evaluate(el=>getComputedStyle(el).color),'rgb(85, 255, 85)');
         assert.equal(await art.evaluate(el=>getComputedStyle(el).whiteSpace),'pre');
-        await page.getByText('Show original text').click();
-        assert.match(await page.locator('.cm-fido-message-body').textContent(),/\[11C\[36m#/);
-        await page.getByText('Show ANSI').click();
-        assert.equal(await art.count(),1);
+        const view = page.locator('.cm-fido-ansi');
+        assert.equal(await view.locator('img').count(),0);
+        assert.match(await selectView(view,'Show original text'),/\[11C\[36m#/);
+        assert.doesNotMatch(await selectView(view,'Show plain text'),/\[36m/);
+        assert.equal(await selectView(view,'Show ANSI'),await art.textContent());
         caller = second;
         await page.goto(new URL('echomail/',first.home).href);
         await area.locator('a').click();
@@ -102,7 +132,10 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         await page.locator('.cm-fido-echo-thread-heading').waitFor();
         await art.waitFor();
         assert.equal(await art.count(),1);
-        assert.equal(await page.locator('.cm-fido-message-body:not(.ansi-art)').textContent(),'Discussion body [11C is a literal example');
+        const literal = page.locator('.cm-fido-echo-thread-message').filter({hasText:'Discussion body'});
+        assert.equal(await literal.locator('.ansi-toggle').count(),0);
+        await selectView(view,'Show original text');
+        assert.equal(await literal.locator('.cm-fido-message-body:visible').textContent(),'Discussion body [11C is a literal example');
         console.log('PASS: ANSI color, spacing, literal text, original view and thread isolation');
         assert.equal(await page.locator('.cm-fido-echo-thread-message.cm-fido-echo-unread').count(),2);
         await page.goto(new URL('echomail/',first.home).href);
@@ -162,6 +195,17 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
             assert.equal(await page.locator('input[name=find]:visible').inputValue(),'workspace');
             await inbox.getByRole('link',{name:title}).click();
             assert.ok(new URL(page.url()).pathname.includes(path));
+            if (ftn) await checkNetmailViews('div.cm-fido-message-body');
+            else {
+                // The oversized packet line exceeds the canvas bound. Keep its text readable.
+                const packet = page.locator('.cm-fido-ansi');
+                assert.equal(await packet.locator('.ansi-art').count(),0);
+                const fallback = await packet.locator('[data-panel=plain]:visible').textContent();
+                assert.match(fallback,/Packet fixture bodyx{1025}$/);
+                assert.doesNotMatch(fallback,/[\x1b\x07]/);
+                assert.match(await selectView(packet,'Show original text'),/^␛\[31mPacket fixture body\\x07/);
+                assert.equal(await selectView(packet,'Show plain text'),fallback);
+            }
             await page.goto(target);
             assert.equal(await inbox.locator('tbody tr.is-read').count(),1);
             await page.setViewportSize({width:390,height:800});
@@ -179,7 +223,7 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         await page.getByLabel('Sender, recipient or subject').fill('Original workspace');
         await page.getByRole('button',{name:'Filter'}).click();
         await page.getByRole('link',{name:'Original workspace message'}).click();
-        await page.getByText('Fixture original body',{exact:true}).waitFor();
+        await checkNetmailViews('pre.cm-fido-mailbox-body');
         await page.setViewportSize({width:390,height:800});
         console.log('PASS: Combined mailbox columns, mobile layout, search and opening a message');
 

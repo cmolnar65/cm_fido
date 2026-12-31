@@ -592,6 +592,24 @@ expect(true, 'echomail route dispatcher leaves netmail routes untouched');
 $GLOBALS['test_query_vars']['cm_fido_route'] = 'echomail-groups';
 CM_FIDO_Messages::dispatch_route();
 expect(true, 'private netmail dispatcher leaves the echomail directory to its dedicated controller');
+$art = "\x1b[11C\x1b[36m\xda\xc4\xbf\x1b[0m\r\x1b[11C\x1b[1;32mBBS\x1b[0m";
+$wire = "AREA:FIDO.TEST\r\x01CHRS: CP437 2\r" . $art . "\rSEEN-BY: 2/3";
+expect(toss(packet_bytes(packed_message($wire)))['imported'] === 1, 'CP437 artwork tossed');
+$stored = end($wpdb->messages);
+$expected = "           ┌─┐\n           BBS";
+expect($stored['body'] === $expected && base64_decode(explode('.', $stored['ansi_source'])[0]) === $wire,
+    'Exact FTN bytes retained separately from readable text');
+expect(toss(packet_bytes(packed_message(str_replace("\x1b", '', $wire))))['duplicates'] === 1,
+    'No-MSGID artwork matches the legacy duplicate fingerprint');
+$private = "\x01CHRS: CP437 2\r" . $art;
+expect(import_netmail_fixture(packet_bytes(packed_private_message('Alice',$private)))['imported'] === 1,
+    'Private FTN artwork imported');
+$net = end($wpdb->netmail);
+expect($net['recipient_user_id'] === 42 && $net['body'] === $expected && base64_decode(explode('.', $net['ansi_source'])[0]) === $private,
+    'Private Netmail retains exact source and ownership');
+expect(CM_FIDO_Messages::quote_body("\x1b[31mReply\x1b[0m", '') === "> Reply\n",
+    'Quoted ANSI contains only readable text');
+
 
 fwrite(STDOUT, "All echomail regression checks passed.\n");
 

@@ -8,6 +8,8 @@ if (!defined('ABSPATH')) {
     }
 }
 
+require_once dirname(__DIR__) . '/includes/class-cm-fido-ansi.php';
+
 /** Stateful RFC 3977 reader. The transport owns authentication rate limits. */
 final class CM_FIDO_NNTP_Session
 {
@@ -462,7 +464,7 @@ final class CM_FIDO_NNTP_Session
 
     private static function body(object $row): string
     {
-        $body = str_replace("\0", '', (string) $row->body);
+        $body = CM_FIDO_ANSI::plain((string) $row->body);
         $body = preg_replace('/\r\n|\r|\n/', "\r\n", $body);
         if ($body !== '' && !str_ends_with($body, "\r\n")) {
             $body .= "\r\n";
