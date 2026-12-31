@@ -283,11 +283,38 @@ $_GET=['view'=>'pending'];
 wp_set_current_user($admin);
 ob_start(); CM_FIDO_Packet_Users::render_admin_page(); $pendingList=ob_get_clean();
 accountCheck(str_contains($pendingList,'>pending</a>') && !str_contains($pendingList,'>alice</a>'),'pending view filters the unified directory');
+// Snapshot at rollback time so a password changed after migration must survive.
+$rollbackSnapshot=static function() use ($wpdb,$cards,$archive) {
+    return [
+        $wpdb->get_results("SELECT * FROM $cards ORDER BY id",ARRAY_A),
+        $wpdb->get_results("SELECT * FROM $archive ORDER BY packet_id",ARRAY_A),
+        $wpdb->get_results("SELECT ID,user_login,user_pass,user_email FROM $wpdb->users ORDER BY ID",ARRAY_A),
+    ];
+};
+$unused=Accounts::account($bpq);
+$unusedWp=(int)$unused->wp_id;
+$prior=$rollbackSnapshot();
 $job=Accounts::batch('undo');
+accountCheck(!$job['done'] && $job['cursor']===20 && Accounts::account($bpq)->status==='rolled_back',
+    'Rollback checkpoints after 20 cards and quarantines the unused reservation');
+unset($job);
+$job=Accounts::batch('next');
 while (!$job['done']) $job=Accounts::batch('next');
 accountCheck(Accounts::account($later)->status==='reserved','batch rollback ignores later registrations');
 accountCheck(Accounts::native($newWP)===$newId && Accounts::native($uid)===$alice
     && Accounts::account($bpq)->status==='rolled_back' && $poll()===$wire,'rollback preserves activated users, passwords and station polling');
+
+accountCheck($prior===$rollbackSnapshot() && !Accounts::guardSession($unusedWp) && !Accounts::guardReset(true,$unusedWp)
+    && is_wp_error(Accounts::guardWeb(get_userdata($unusedWp))),
+    'Resumed rollback preserves every source card, archive and WordPress credential while blocking web access');
+accountCheck(Accounts::rollback($newId)==='Manual review required' && Accounts::rollback($alice)==='Manual review required',
+    'Individual rollback refuses activated and shared accounts');
+accountCheck(Accounts::migrate($bpq)==='reserved' && Accounts::migrate($bpq)==='reserved'
+    && Accounts::account($bpq)->id===$unused->id && (int)Accounts::account($bpq)->wp_id===$unusedWp
+    && !Accounts::guardSession($unusedWp) && $prior===$rollbackSnapshot(),
+    'Two reprocesses reuse the original account and WordPress IDs without duplicating cards, archives or users');
+accountCheck(Auth::authenticate('K1ABC','NoEmailPass098','afterrollback') && !Auth::authenticate('K1ABC',$term,'afterrollback')
+    && $poll()===$wire,'Rollback and reprocessing preserve the updated terminal password and passwordless station polling');
 
 // Web-first callers have no radio identity. Use the same mailbox on every transport.
 $login='existing.web.caller.with.a.long.name@example.org';
