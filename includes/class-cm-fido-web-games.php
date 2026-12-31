@@ -13,7 +13,7 @@ final class CM_FIDO_Web_Games
 
     public static function tile(): void
     {
-        if (!CM_FIDO_Terminal_Callers::verified(get_current_user_id())) return;
+        if (!CM_FIDO_Terminal_Callers::verified(get_current_user_id()) || (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('doors',get_current_user_id()))) return;
         echo '<a class="cm-fido-bbs-card" href="' . esc_url(self::url()) . '"><span class="cm-fido-bbs-card-title">'
             . esc_html__('Games', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">'
             . esc_html__('Play a game or continue a saved match.', 'anything-goes-bbs') . '</span></a>';
@@ -22,7 +22,7 @@ final class CM_FIDO_Web_Games
     public static function dispatch(): void
     {
         if (!is_user_logged_in()) auth_redirect();
-        if (!CM_FIDO_Terminal_Callers::verified(get_current_user_id())) {
+        if (!CM_FIDO_Terminal_Callers::verified(get_current_user_id()) || (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('doors',get_current_user_id()))) {
             wp_die(esc_html__('An approved caller account is required.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         status_header(200);

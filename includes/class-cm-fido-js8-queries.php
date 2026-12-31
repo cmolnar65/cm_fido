@@ -124,6 +124,7 @@ final class CM_FIDO_JS8_Queries
     /** Only the explicit SEND verb opts in. Direct, group and local pickup calls never enter here. */
     public static function send(int $user, int $packet, int $port, string $target, string $body, bool $personal = false, ?string &$number = null): string
     {
+        if (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('js8',$user,$packet)) return 'JS8 transmission disabled for this user.';
         $operator = self::operator($user, $packet);
         $card = self::ports()[$port] ?? [];
         $policy = $card['js8_relay'] ?? [];
@@ -161,6 +162,7 @@ final class CM_FIDO_JS8_Queries
 
     public static function request(int $user, int $packet, int $port, string $destination, string $query, bool $fromConsole = false, ?string &$queuedId = null, bool $allowGroup = false, int $blogNumber = 0, ?string &$relayNumber = null, bool $terminal = false, bool $web = false, bool $personal = false, bool $repost = false): ?string
     {
+        if (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('js8',$user,$packet)) return 'JS8 transmission disabled for this user.';
         $operator = self::operator($user, $packet);
         if ($operator === '') {
             return __('An approved callsign and a verified account are required to transmit through JS8.', 'anything-goes-bbs');
@@ -310,6 +312,7 @@ final class CM_FIDO_JS8_Queries
 
     public static function authorized(array $job, string $station, int $now, array $card = []): bool
     {
+        if (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('js8',(int)($job['user']??0),(int)($job['packet']??0))) return false;
         $operator = $job['operator'] ?? '';
         $destination = $job['destination'] ?? '';
         $command = $job['command'] ?? '';
@@ -319,7 +322,7 @@ final class CM_FIDO_JS8_Queries
         if (!empty($job['personal'])) {
             $sender = $job['user'] ? CM_FIDO_Packet_Users::approved_sender_for_user((int) $job['user'])
                 : CM_FIDO_Terminal_Callers::packetSender((int)$job['packet']);
-            if (empty($sender['profile']->permit_email) || $sender['callsign'] !== $operator) {
+            if (!$sender || !(class_exists(CM_FIDO_Services::class) ? CM_FIDO_Services::allows('js8',(int)$job['user'],(int)$job['packet'],!empty($sender['profile']->permit_email)) : !empty($sender['profile']->permit_email)) || $sender['callsign'] !== $operator) {
                 return false;
             }
         }

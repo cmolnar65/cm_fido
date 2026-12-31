@@ -105,7 +105,10 @@ trait CM_FIDO_Account_Admin
                 nocache_headers();
                 wp_die(esc_html(self::temporary($p,$u)),'Recovery',['response'=>200,'back_link'=>true]);
             }
-            if ($op==='provision') {
+            if ($op==='services') {
+                CM_FIDO_Services::save($u,$p,(array)wp_unslash($_POST['services']??[]));
+                self::audit($p?'packet:'.$p:'wp:'.$u,'service permissions saved');
+            } elseif ($op==='provision') {
                 update_option('cm_fido_accounts_provision',isset($_POST['enabled'])?'yes':'no');
                 self::audit('settings',isset($_POST['enabled'])?'provision on':'provision off');
             } elseif ($op==='one') self::migrate($p,$u);
@@ -293,6 +296,7 @@ trait CM_FIDO_Account_Admin
         if ($a && !$a->shared && $a->status!=='active' && !$a->verified_email) $buttons['rollback']='Roll back this record';
         self::buttons($buttons,$p,$u);
         if ($u && get_edit_user_link($u)) echo '<p><a href="'.esc_url(get_edit_user_link($u)).'">Edit WordPress profile</a></p>';
+        CM_FIDO_Services::render($u,$p,admin_url('admin-post.php'));
         if ($row && $row->caller_state!=='') CM_FIDO_Terminal_Callers::renderAdmin($p);
         elseif ($row) CM_FIDO_BPQ_Import::render_identity_editor($p);
         return $u?:null;

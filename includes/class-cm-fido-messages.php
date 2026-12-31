@@ -469,6 +469,7 @@ final class CM_FIDO_Messages
     /** Queue mail for an already authenticated mailbox owner. */
     public static function queue_netmail(array $owner, array $draft, bool $crash_direct = false, ?object $reply = null)
     {
+        if (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('netmail',(int)$owner['user_id'],(int)($owner['packet_id']??0))) return new WP_Error('netmail_disabled','Netmail sending disabled for this caller.');
         if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',(int)$owner['user_id'],'FTN',0,null,(int)($owner['packet_id']??0))) return new WP_Error('mail_policy','Netmail sending disabled.');
         if (!CM_FIDO_Terminal_Callers::verified((int) ($owner['user_id'] ?? 0), (int) ($owner['packet_id'] ?? 0))) {
             return new WP_Error('netmail_verification', __('Verify your BBS account before sending netmail. You can still contact SYSOP.', 'anything-goes-bbs'));

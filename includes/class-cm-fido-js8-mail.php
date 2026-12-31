@@ -108,7 +108,7 @@ final class CM_FIDO_JS8_Mail
         $trace = ['origin'=>$web ? 'web-js8-pickup' : 'console-js8-pickup', 'from'=>$from,
             'local'=>$station, 'to'=>$to, 'command'=>'MSG TO:', 'trace_id'=>wp_generate_uuid4()];
         $general = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
-        if (!preg_match(self::CALL, $from) || ($web ? empty($sender['profile']->permit_email) : $from !== $station)) {
+        if (!preg_match(self::CALL, $from) || ($web && !$sender) || (!$web && $from !== $station) || !(class_exists(CM_FIDO_Services::class) ? CM_FIDO_Services::allows('js8',$user,$packet,$web ? !empty($sender['profile']->permit_email) : null) : (!$web || !empty($sender['profile']->permit_email)))) {
             $error = new WP_Error('js8_permission', __('You are not authorized to store JS8 mail.', 'anything-goes-bbs'));
         } elseif (empty($general['enable_packet_mail']) || !isset($ports[$port]) || !preg_match(self::CALL, $station)) {
             $error = new WP_Error('js8_disabled', __('JS8 Mail and RF Pickup is unavailable. Nothing was sent.', 'anything-goes-bbs'));

@@ -123,7 +123,7 @@ final class CM_FIDO_JS8_Radio_Control
 
     public static function request(int $user, int $port, string $line): ?string
     {
-        if ($user < 1 || !user_can($user, 'manage_options')) {
+        if ((class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('js8',$user,0)) || $user < 1 || !user_can($user, 'manage_options')) {
             return __('Sysop access required.', 'anything-goes-bbs');
         }
         $card = CM_FIDO_KISS_Port_Settings::ports()[$port] ?? [];
@@ -163,7 +163,7 @@ final class CM_FIDO_JS8_Radio_Control
         }
         // Do not rely on a long-lived CLI process's cached user permissions.
         clean_user_cache($job['user']);
-        if (!user_can($job['user'], 'manage_options')) {
+        if ((class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('js8',$job['user'],0)) || !user_can($job['user'], 'manage_options')) {
             return null;
         }
         return self::parse($job['line'], $card);

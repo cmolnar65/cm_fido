@@ -401,7 +401,7 @@ final class CM_FIDO_Packet_Chat
     {
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The unslashed method is accepted only by exact comparison with POST; do not normalize malformed methods.
         $method = is_string($_SERVER['REQUEST_METHOD'] ?? null) ? wp_unslash($_SERVER['REQUEST_METHOD']) : '';
-        if ($method !== 'POST' || !is_user_logged_in() || !self::enabled()) {
+        if ($method !== 'POST' || !is_user_logged_in() || !self::enabled() || (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('chat',get_current_user_id()))) {
             wp_send_json_error(__('Chat is unavailable.', 'anything-goes-bbs'), 403);
         }
         check_ajax_referer('cm_fido_packet_chat');
@@ -469,7 +469,7 @@ final class CM_FIDO_Packet_Chat
         if (!is_user_logged_in()) {
             auth_redirect();
         }
-        $enabled = self::enabled();
+        $enabled = self::enabled() && (!class_exists(CM_FIDO_Services::class) || CM_FIDO_Services::allows('chat',get_current_user_id()));
         status_header($enabled ? 200 : 404);
         nocache_headers();
         if ($enabled) {

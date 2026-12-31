@@ -84,7 +84,7 @@ final class CM_FIDO_Mailbox
                 $sources['i'] = [CM_FIDO_ISP_Mail::table(),$wpdb->prepare('user_id=0 AND packet_id=%d',$this->caller),
                     "'Internet',recipient,subject,created_at,state,0,'',1",'body'];
             }
-            if (CM_FIDO_APRS_Messages::identity(0,$this->caller) !== '') {
+            if (CM_FIDO_APRS_Messages::identity(0,$this->caller,false) !== '') {
                 $sources['a'] = [CM_FIDO_APRS_Messages::table(),$wpdb->prepare('owner_id=0 AND packet_id=%d AND kind=%s',$this->caller,$sent?'outbound':'inbound'),
                     "'APRS',".($sent?'target_call':'source_call').",'APRS message',created_at,state,port,'',0",'body'];
             }
@@ -108,7 +108,7 @@ final class CM_FIDO_Mailbox
             $sources['i'] = [CM_FIDO_ISP_Mail::table(),$wpdb->prepare('user_id=%d',$u),
                 "'Internet',recipient,subject,created_at,state,0,'',1",'body'];
         }
-        if ($this->review || CM_FIDO_APRS_Messages::identity($u) !== '') {
+        if ($this->review || CM_FIDO_APRS_Messages::identity($u,0,false) !== '') {
             $sources['a'] = [CM_FIDO_APRS_Messages::table(),$wpdb->prepare('owner_id=%d AND kind=%s',$u,$sent?'outbound':'inbound'),
                 "'APRS',".($sent?'target_call':'source_call').",'APRS message',created_at,state,port,'',0",'body'];
         }
@@ -376,7 +376,10 @@ final class CM_FIDO_Mailbox
             'Local','FTN' => true,
             'QWKnet' => CM_FIDO_QWKNet::hasAlias('packet:'.$this->caller),
             'Internet' => CM_FIDO_ISP_Mail::allowed(0,$this->caller) !== null,
-            'Packet','JS8','APRS' => !empty(CM_FIDO_Terminal_Callers::packetSender($this->caller)['profile']->permit_email),
+            'JS8','APRS' => ($sender=CM_FIDO_Terminal_Callers::packetSender($this->caller)) && (class_exists(CM_FIDO_Services::class)
+                ? CM_FIDO_Services::allows(strtolower($mode),0,$this->caller,!empty($sender['profile']->permit_email))
+                : !empty($sender['profile']->permit_email)),
+            'Packet' => !empty(CM_FIDO_Terminal_Callers::packetSender($this->caller)['profile']->permit_email),
             default => false,
         };
     }

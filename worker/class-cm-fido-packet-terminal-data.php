@@ -405,7 +405,8 @@ final class CM_FIDO_Packet_Terminal_Data
             if (!CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($user, $caller)) {
                 return 'Your packet profile cannot post bulletins.';
             }
-        } elseif (empty($profile->permit_email)) {
+        } elseif (empty($profile->permit_email) && !((in_array($command,['SR','SRP'],true) || ($command==='SP' && strncasecmp(trim($argument),'SMTP:',5)===0))
+            && class_exists(CM_FIDO_ISP_Mail::class) && CM_FIDO_ISP_Mail::allowed($user,$caller)!==null)) {
             return 'Your packet profile cannot send personal mail.';
         }
 
@@ -428,6 +429,7 @@ final class CM_FIDO_Packet_Terminal_Data
             $draft['subject'] = wp_check_invalid_utf8(substr($draft['subject'], 0, 255), true) ?: 'Re: packet message';
             $draft['stage'] = 'body';
             if ($selected === '') {
+                if (empty($message['isp']) && empty($profile->permit_email)) return 'Your packet profile cannot send personal mail.';
                 $address = !empty($message['isp'])
                     ? self::personalAddress($user, 'SMTP:' . $message['from'], $caller)
                     : self::address($message['from'], true);

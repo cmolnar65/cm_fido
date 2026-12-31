@@ -1184,6 +1184,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if (!$this->doorsMenu && $command === 'MENU' && $argument === '' && !$this->ansiDisplay()
             && ($this->displayTransport !== '' || (!$this->mail && !$this->fido))) {
+            $this->chooseMenus(true);
             $this->showNativeMenu();
             $this->prompt();
             return;
@@ -1281,13 +1282,13 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
             if ($command === 'MENU' && strcasecmp($argument, 'OFF') === 0) {
-                $this->menuMode = false;
+                $this->chooseMenus(false);
                 $this->printLine('Menu mode off. Enter MENU to turn it back on.');
                 $this->prompt();
                 return;
             }
             if ($command === 'MENU' && $this->ansiDisplay()) {
-                $this->menuMode = true;
+                $this->chooseMenus(true);
                 $this->openMenu(true);
                 $this->prompt();
                 return;
@@ -1889,9 +1890,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case 'MENU':
                 if (strcasecmp($argument, 'OFF') === 0) {
-                    $this->menuMode = false;
+                    $this->chooseMenus(false);
                 } elseif ($this->ansiDisplay()) {
-                    $this->menuMode = true;
+                    $this->chooseMenus(true);
                 }
                 $this->showFilesScreen();
                 break;
@@ -2426,12 +2427,22 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->output .= 'Current password: ';
             return;
         }
-        if ($this->pendingCaller && !in_array($command, ['', '?', 'HELP', 'FIDO', 'BBS', 'INFO', 'PORTS', 'VERSION', 'STATUS'], true)) {
+        if ($command==='APRS' && $this->interactiveGuide()) {
+            global $wpdb;
+            if (!CM_FIDO_APRS::enabled()) { $this->printLine('APRS is disabled.'); return; }
+            $rows=$wpdb->get_results($wpdb->prepare('SELECT source_call,last_port,last_heard_at,latitude,longitude FROM %i WHERE is_active=1 ORDER BY last_heard_at DESC LIMIT 20',CM_FIDO_APRS::station_table()));
+            $this->printLine('APRS received stations (UTC) - enter APRS to refresh');
+            foreach ($rows as $r) $this->printLine("$r->last_heard_at  Port $r->last_port  $r->source_call  $r->latitude $r->longitude");
+            return;
+        }
+        $listen=$command==='JS8' && $this->interactiveGuide() && preg_match('/^(?:HELP|CONSOLE|WHOHEARD|HEARD|ROUTE)(?: |$)/i',$argument);
+        if ($this->pendingCaller && !$listen && !in_array($command, ['', '?', 'HELP', 'FIDO', 'BBS', 'INFO', 'PORTS', 'VERSION', 'STATUS'], true)) {
             $this->printLine('Approval pending. Use BBS to read or send to SYSOP, or FIDO to read netmail and echomail.');
             return;
         }
         if ($command === 'STATUS' && $this->terminalCaller) {
             $this->printLine($this->pendingCaller ? 'Terminal application pending.' : 'Terminal account approved.');
+            if ($this->interactiveGuide()) $this->printLine('Listen with JS8 CONSOLE <port> or view received stations with APRS.');
             return;
         }
         switch ($command) {
@@ -2668,8 +2679,18 @@ final class CM_FIDO_Packet_Terminal_Session
             : 'Unknown node command. Enter ? for help.');
     }
 
+    private function serviceEnabled(string $service): bool
+    {
+        return !class_exists(CM_FIDO_Services::class) || CM_FIDO_Services::allows($service,$this->userId,$this->packetId);
+    }
+
     private function joinChat(string $name): void
     {
+        if (!$this->serviceEnabled('chat')) {
+            $this->leaveChat();
+            $this->printLine('Chat is disabled for this account.');
+            return;
+        }
         $topic = CM_FIDO_Packet_Chat::topic($name);
         if ($topic === null) {
             $this->printLine('Use a topic of up to 32 printable characters.');
@@ -2711,6 +2732,11 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatchChat(string $line): void
     {
+        if (!$this->serviceEnabled('chat')) {
+            $this->leaveChat();
+            $this->printLine('Chat is disabled for this account.');
+            return;
+        }
         $line = trim($line);
         if ($line === '') {
             return;
@@ -3503,6 +3529,9 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case 'X':
                 $this->expert = !$this->expert;
+                if ($this->interactiveGuide() && !$this->recordPromptOnly && class_exists(CM_FIDO_Services::class)) {
+                    CM_FIDO_Caller_Settings::save($this->userId,$this->packetId,['help'=>$this->expert?'expert':'normal']);
+                }
                 if ($this->interactiveGuide() && !$this->expert) {
                     $this->menuMode = ($this->callerPreferences()['menus'] ?? 'menu') === 'menu';
                 }
@@ -3875,8 +3904,8 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function openJs8Console(string $argument): void
     {
-        if ($this->packet || $this->bpqTerm || !$this->packetProfile()) {
-            $this->printLine('Use JS8 CONSOLE from Telnet, SSH, or the web terminal as an approved packet caller.');
+        if ($this->packet || $this->bpqTerm || (!$this->userId && !$this->packetId)) {
+            $this->printLine('Use JS8 CONSOLE from Telnet, SSH, or the web terminal.');
             return;
         }
         $ports = CM_FIDO_JS8_Received::receivePorts();
@@ -3901,6 +3930,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if (($ports[$port]['driver'] ?? '') === 'js8net') {
             $this->printMonitorLine('JS8Net receive only: decoded monitor and passive history; RF commands unavailable.', $port);
         }
+        if (!$this->packetProfile() || !$this->serviceEnabled('js8')) $this->printMonitorLine('JS8 receive only. Use EXIT to leave.',$port);
         $this->printMonitorLine('JS8 Console ' . $port . ' (' . ($this->js8Console['local_time'] ? 'local time: ' . wp_timezone_string() : 'UTC') . ') ' . $this->js8DisplayStatus() . ' | HELP | EXIT', $port);
     }
 
@@ -3956,7 +3986,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function requestJs8Heartbeat(int $port): string
     {
-        if (!CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
+        if (!$this->serviceEnabled('js8') || !CM_FIDO_Packet_Terminal_Data::isSysop($this->userId)) {
             return 'Sysop access required to send a JS8 heartbeat.';
         }
         $ports = CM_FIDO_JS8_Queries::ports();
@@ -4252,6 +4282,12 @@ final class CM_FIDO_Packet_Terminal_Session
     private function dispatchJs8Console(string $line): void
     {
         $port = $this->js8Console['port'];
+        if ((!$this->packetProfile() || !$this->serviceEnabled('js8')) &&
+            !preg_match('/^(?:BLOG(?: (?:READ|HELP|NEW|BY)\b.*)?$|HELP|EXIT|CLEAR|RESET|DEBUG|SHOWHB|WHOHEARD|ROUTE|HEARD|HEARDGROUPS?|RX|OUTBOX|TRACK|CANCEL|STATUS|[?])(?: |$)/iD',$line)) {
+            $this->printMonitorLine('JS8 receive only. Transmission requires permission and a verified callsign.',$port);
+            $this->prompt();
+            return;
+        }
         if (in_array(strtoupper($line), ['CLEAR', 'RESET'], true)) {
             // Preserve the worker cursor, pending frames and the caller's previous MON pane.
             $this->monitorLines = [];
@@ -4742,7 +4778,8 @@ final class CM_FIDO_Packet_Terminal_Session
         if (!in_array($port, $this->monitorPorts(), true)) {
             return;
         }
-        if (!$this->packetProfile()) {
+        $passiveJs8=$textMonitor && ($this->js8Console['port']??0)===$port && ($this->userId || $this->packetId) && !$this->packetProfile();
+        if (!$passiveJs8 && !$this->packetProfile()) {
             $this->traceOptions = [];
             if ($this->js8Console !== null) {
                 $this->closeJs8Console();
@@ -4787,6 +4824,7 @@ final class CM_FIDO_Packet_Terminal_Session
             if ((int) $event['seq'] <= $after || strlen($this->output) >= 16384) {
                 continue;
             }
+            if ($passiveJs8 && !isset($event['js8'])) continue;
             if ($trace !== null) {
                 $text = $trace->line($event, $port, $showPayload);
                 if ($text !== null) {
@@ -5308,7 +5346,8 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function displayPreferenceKey(): string
     {
-        return 'cm_fido_terminal_display_' . $this->displayTransport;
+        $reset=$this->interactiveGuide() && class_exists(CM_FIDO_Services::class) && !$this->recordPromptOnly;
+        return ($reset?'cm_fido_terminal_display_v2_':'cm_fido_terminal_display_') . $this->displayTransport;
     }
 
     private function loadDisplayPreference(): void
@@ -5321,7 +5360,9 @@ final class CM_FIDO_Packet_Terminal_Session
             // Presentation only. A linked Packet record supersedes imported BPQ flags.
             if ($this->recordPromptOnly === null) {
                 $this->recordPromptOnly = $this->expert;
-                if ($this->userId) {
+                if (class_exists(CM_FIDO_Services::class) && ($this->userId || $this->packetId)) {
+                    $this->recordPromptOnly=CM_FIDO_Services::station($this->userId,$this->packetId);
+                } elseif ($this->userId) {
                     $profile = $this->packetProfile();
                     $this->recordPromptOnly = $this->expert || !empty($profile->expert) || !empty($profile->bbs_user);
                 } elseif ($this->packetId) {
@@ -5388,6 +5429,14 @@ final class CM_FIDO_Packet_Terminal_Session
     private function ansiDisplay(): bool
     {
         return $this->displayTransport !== '' && $this->effectiveDisplay() !== 'ASCII';
+    }
+
+    private function chooseMenus(bool $show): void
+    {
+        $this->menuMode=$show;
+        if ($this->interactiveGuide() && !$this->recordPromptOnly && class_exists(CM_FIDO_Services::class)) {
+            CM_FIDO_Caller_Settings::save($this->userId,$this->packetId,['menus'=>$show?'menu':'text']);
+        }
     }
 
     private function menuEnabled(): bool
@@ -5657,7 +5706,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private function canUseDoors(): bool
     {
         $browser = $this->displayTransport === 'web';
-        return ($browser || in_array($this->displayTransport, ['telnet', 'ssh'], true))
+        return $this->serviceEnabled('doors') && ($browser || in_array($this->displayTransport, ['telnet', 'ssh'], true))
             && !$this->pendingCaller && ($this->userId > 0 || $this->packetId > 0)
             && class_exists('CM_FIDO_Door_Settings')
             && (!$browser || CM_FIDO_Terminal_Callers::verified($this->userId, $this->packetId))
@@ -5759,7 +5808,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->prompt();
                 return;
             case 'MENU':
-                $this->menuMode = strcasecmp($argument, 'OFF') !== 0;
+                $this->chooseMenus(strcasecmp($argument, 'OFF') !== 0);
                 $this->showDoors($this->menuEnabled());
                 return;
             case 'RUN-DOOR':
@@ -6148,7 +6197,7 @@ final class CM_FIDO_Packet_Terminal_Session
             if (!CM_FIDO_Menu_Trees::allowed($entry['access'], $caller)) { continue; }
             if ($this->builtInGuide && $entry['type']==='menu') {
                 if ($entry['target']==='files' && !$this->fileCaller()) continue;
-                if ($entry['target']==='chat' && !CM_FIDO_Packet_Chat::enabled()) continue;
+                if ($entry['target']==='chat' && (!CM_FIDO_Packet_Chat::enabled() || !$this->serviceEnabled('chat'))) continue;
             }
             if ($entry['type'] === 'door' && !isset($this->availableDoors()[$entry['target']])) { continue; }
             if ($entry['type'] === 'command') {
@@ -6225,7 +6274,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         if (strtoupper($entry['target']) === 'MENU OFF') {
-            $this->menuMode = false;
+            $this->chooseMenus(false);
             $this->printLine('Menu mode off. Enter MENU to turn it back on.'); $this->prompt(); return;
         }
         $this->treeAction = true;
@@ -6250,13 +6299,13 @@ final class CM_FIDO_Packet_Terminal_Session
     private function customMenuInput(string $command, string $argument): bool
     {
         if ($command === 'MENU' && in_array(strtoupper($argument), ['', 'ROOT'], true) && $this->treeRoot() !== '') {
-            $this->menuMode = true;
+            $this->chooseMenus(true);
             if (strtoupper($argument) === 'ROOT') { $this->treePath = []; }
             $this->showCustomMenu(true); $this->prompt(); return true;
         }
         if (!$this->treeVisible) { return false; }
         if ($command === 'MENU' && strtoupper($argument) === 'OFF') {
-            $this->leaveScreenArtwork(); $this->treeVisible = false; $this->menu = []; $this->menuMode = false;
+            $this->leaveScreenArtwork(); $this->treeVisible = false; $this->menu = []; $this->chooseMenus(false);
             $this->printLine('Menu mode off. Enter MENU to turn it back on.'); $this->prompt(); return true;
         }
         if ($command === 'HELP' && strtoupper($argument) === 'MENU') {

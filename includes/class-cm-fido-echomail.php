@@ -1565,7 +1565,8 @@ final class CM_FIDO_EchoMail
         $verified = $reader_id < 0
             ? CM_FIDO_Terminal_Callers::verified(0, -$reader_id)
             : CM_FIDO_Terminal_Callers::verified($reader_id);
-        return $verified && self::caller_can_read($area, $reader_id) && self::is_subscribed((int) $area->id, $reader_id);
+        return $verified && (!class_exists(CM_FIDO_Services::class) || CM_FIDO_Services::allows('echo',max(0,$reader_id),max(0,-$reader_id)))
+            && self::caller_can_read($area, $reader_id) && self::is_subscribed((int) $area->id, $reader_id);
     }
 
     public static function has_sysop_access(int $user_id): bool

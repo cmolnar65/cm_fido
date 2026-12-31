@@ -16,6 +16,42 @@ final class CM_FIDO_Caller_Settings
         'quote' => ['on', 'off'],
     ];
 
+    /** Run after all three identity tables are installed. Never change archived cards. */
+    public static function resetLegacyExpert(): void
+    {
+        global $wpdb;
+        $marker='cm_fido_expert_reset_v1';
+        if (get_option($marker)) return;
+        $cards=CM_FIDO_BPQ_Import::users_table();
+        $profiles=$wpdb->prefix.'cm_fido_packet_users';
+        $accounts=$wpdb->prefix.'cm_fido_accounts';
+        $lock='cm_fido_menus_'.md5(DB_NAME.$wpdb->prefix);
+        if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)',$lock))!==1) return;
+        try {
+            // A concurrent request may have finished while this request waited.
+            if ($wpdb->get_var($wpdb->prepare('SELECT option_id FROM %i WHERE option_name=%s',$wpdb->options,$marker)) || $wpdb->last_error) return;
+            // Either station flag protects both sides of an identity, including managed links.
+            if ($wpdb->query($wpdb->prepare(
+                'UPDATE %i p LEFT JOIN %i a ON a.packet_id=p.id
+                 LEFT JOIN %i u ON u.user_id=COALESCE(NULLIF(p.wordpress_user_id,0),a.wp_id)
+                 SET p.source_flags=p.source_flags & ~4
+                 WHERE (p.source_flags & 20)=4 AND COALESCE(u.bbs_user,0)=0',
+                $cards,$accounts,$profiles
+            ))===false) return;
+            if ($wpdb->query($wpdb->prepare(
+                'UPDATE %i u LEFT JOIN %i a ON a.wp_id=u.user_id
+                 LEFT JOIN %i p ON p.wordpress_user_id=u.user_id
+                 LEFT JOIN %i m ON m.id=a.packet_id
+                 SET u.expert=0 WHERE u.expert<>0 AND u.bbs_user=0
+                 AND (COALESCE(p.source_flags,0) & 16)=0 AND (COALESCE(m.source_flags,0) & 16)=0',
+                $profiles,$accounts,$cards,$cards
+            ))===false) return;
+            update_option($marker,1,false);
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
+        }
+    }
+
     public static function url(): string
     {
         return add_query_arg('caller_settings', '1', CM_FIDO_BBS_URL::url());
@@ -30,6 +66,12 @@ final class CM_FIDO_Caller_Settings
     {
         $caller = CM_FIDO_QWK_State::caller($user, $packet);
         $saved = $caller ? get_option(self::option_key($caller), []) : [];
+        // Old settings are upgraded lazily. Never rewrite station records or preferences during analysis.
+        if ($caller && class_exists(CM_FIDO_Services::class) && empty($saved['menu_revision'])
+            && !CM_FIDO_Services::station((int)$caller['user_id'],(int)$caller['packet_id'])) {
+            $saved=array_replace((array)$saved,['menus'=>'menu','display'=>'auto','help'=>'normal','menu_revision'=>1]);
+            update_option(self::option_key($caller),$saved,false);
+        }
         $preferences = [];
         foreach (self::OPTIONS as $field => $choices) {
             if (in_array($saved[$field] ?? null, $choices, true)) {
@@ -53,7 +95,9 @@ final class CM_FIDO_Caller_Settings
         $key = self::option_key($caller);
         $old = self::preferences($user, $packet);
         $new = array_replace($old, $changes);
-        return $old === $new || update_option($key, $new, false);
+        if ($old === $new) return true;
+        if (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::station($user,$packet)) $new['menu_revision']=1;
+        return update_option($key, $new, false);
     }
 
     /** Uses actual account data and posting checks. No permissions are editable here. */
@@ -74,7 +118,7 @@ final class CM_FIDO_Caller_Settings
             __('Account type', 'anything-goes-bbs') => ($caller['user_id'] && $caller['packet_id']) || ($account && $account->status==='active') ? __('Linked WordPress and terminal identity', 'anything-goes-bbs')
                 : ($caller['user_id'] ? __('WordPress', 'anything-goes-bbs') : __('Terminal only', 'anything-goes-bbs')),
             __('Approved callsign', 'anything-goes-bbs') => ($sender['callsign'] ?? (!empty($identity->approved) ? $identity->callsign : '')) ?: __('None', 'anything-goes-bbs'),
-            __('Echomail posting', 'anything-goes-bbs') => $caller['verified'] ? __('Subscribed groups, subject to area rules', 'anything-goes-bbs') : __('Read only', 'anything-goes-bbs'),
+            __('Echomail posting', 'anything-goes-bbs') => $caller['verified'] && (!class_exists(CM_FIDO_Services::class) || CM_FIDO_Services::allows('echo',$user,$packet)) ? __('Subscribed groups, subject to area rules', 'anything-goes-bbs') : __('Read only', 'anything-goes-bbs'),
             __('Packet Personal Mail (Permit Email)', 'anything-goes-bbs') => $profile && !empty($profile->permit_email)
                 ? __('Granted', 'anything-goes-bbs') : __('Sending requires an approved callsign and Permit Email', 'anything-goes-bbs'),
             __('Packet bulletin posting', 'anything-goes-bbs') => ($caller['user_id'] || $native) && CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($caller['user_id'], $native)
@@ -179,7 +223,7 @@ final class CM_FIDO_Caller_Settings
         $labels = [
             'newmail' => [__('Default New Mail view', 'anything-goes-bbs'), [__('Subscribed areas', 'anything-goes-bbs'), __('All readable areas', 'anything-goes-bbs')]],
             'reader' => [__('Default reader view', 'anything-goes-bbs'), [__('All messages', 'anything-goes-bbs'), __('Unread only', 'anything-goes-bbs')]],
-            'display' => [__('Default terminal display', 'anything-goes-bbs'), [__('Automatic / existing terminal preference', 'anything-goes-bbs'), 'ASCII', 'CP437', 'UTF-8']],
+            'display' => [__('Default terminal display', 'anything-goes-bbs'), [__('Automatic terminal detection', 'anything-goes-bbs'), 'ASCII', 'CP437', 'UTF-8']],
             'theme' => [__('Terminal theme', 'anything-goes-bbs'), [__('Station default', 'anything-goes-bbs'), __('Classic', 'anything-goes-bbs'), __('Amber', 'anything-goes-bbs'), __('Green', 'anything-goes-bbs')]],
             'menus' => [__('Terminal navigation', 'anything-goes-bbs'), [__('Menus when available', 'anything-goes-bbs'), __('Text commands', 'anything-goes-bbs')]],
             'help' => [__('Terminal help', 'anything-goes-bbs'), [__('Normal (automatic menus)', 'anything-goes-bbs'), __('Expert (menus on request)', 'anything-goes-bbs')]],

@@ -574,12 +574,7 @@ final class CM_FIDO_BPQ_Import
             'dont_add_winlink' => [0x20000, __('Do not add Winlink flag', 'anything-goes-bbs'), false],
             'nts_mps' => [0x80000, __('NTS MPS', 'anything-goes-bbs'), false],
             'aprs_mail_for' => [0x100000, __('Send APRS notification for new mail', 'anything-goes-bbs'), false],
-            'legacy_ggg' => [0x00002, 'F_GGG', false],
-            'legacy_bbb' => [0x00040, 'F_BBB', false],
-            'legacy_ccc' => [0x00080, 'F_CCC', false],
-            'legacy_ddd' => [0x00100, 'F_DDD', false],
-            'legacy_eee' => [0x00200, 'F_EEE', false],
-            'legacy_fff' => [0x00400, 'F_FFF', false],
+            // Unmapped BPQ bits remain in the original word and are never editable.
         ];
     }
 
@@ -638,7 +633,7 @@ final class CM_FIDO_BPQ_Import
         printf('<input id="cm-fido-bpq-aprs-ssid' . esc_attr($suffix) . '" name="bpq_aprs_ssid" type="number" min="0" max="15" step="1" value="%d" />',
             (int) (($word >> 28) & 15));
         echo '</fieldset><p class="description">' . esc_html__('These settings apply to this packet identity. BPQ flags without an Anything Goes BBS equivalent are stored for compatibility.', 'anything-goes-bbs') . '</p>';
-        echo '<p>' . esc_html__('Stored flags', 'anything-goes-bbs') . ' <code>' . esc_html($stored ?? '—') . '</code></p></td></tr>';
+        echo '<details><summary>Diagnostics</summary><p>' . esc_html__('Stored flags', 'anything-goes-bbs') . ' <code>' . esc_html($stored ?? '—') . '</code></p></details></td></tr>';
     }
 
     private static function editor_text_row(string $key, string $label, string $value, int $max, bool $readonly = false): void

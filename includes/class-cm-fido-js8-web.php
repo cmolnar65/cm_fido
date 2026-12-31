@@ -7,6 +7,7 @@ final class CM_FIDO_JS8_Web
 {
     public static function ports(int $user, int $packet = 0): array
     {
+        if (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('js8',$user,$packet)) return [];
         $call = CM_FIDO_JS8_Queries::operator($user, $packet);
         $station = CM_FIDO_JS8_Queries::station();
         if (($user < 1 && $packet < 1) || !$call || !$station) {
@@ -79,10 +80,10 @@ final class CM_FIDO_JS8_Web
         if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'JS8',(int)($fields['js8_port']??0),null,$packet)) return new WP_Error('mail_policy','JS8 sending disabled.');
         $sender = $user ? CM_FIDO_Packet_Users::approved_sender_for_user($user) : CM_FIDO_Terminal_Callers::packetSender($packet);
         $mode = $fields['js8_delivery'] ?? '';
-        if (empty($sender['profile']->permit_email) || $sender['callsign'] !== CM_FIDO_JS8_Queries::operator($user, $packet)
+        if (!$sender || !(class_exists(CM_FIDO_Services::class) ? CM_FIDO_Services::allows('js8',$user,$packet,!empty($sender['profile']->permit_email)) : !empty($sender['profile']->permit_email)) || $sender['callsign'] !== CM_FIDO_JS8_Queries::operator($user, $packet)
             || $pickup || trim($route) !== '' || str_contains($to, '@')
             || !in_array($mode, ['direct','automatic','relay','remote'], true)) {
-            return new WP_Error('js8_delivery', __('Use an approved profile with Permit Email. For RF delivery clear pickup, @JS8 and Home BBS.', 'anything-goes-bbs'));
+            return new WP_Error('js8_delivery', __('Use an approved profile with JS8 transmit permission. For RF delivery clear pickup, @JS8 and Home BBS.', 'anything-goes-bbs'));
         }
         $remote = $mode === 'remote';
         return self::queue($user, (int) ($fields['js8_port'] ?? 0), $remote ? ($fields['mailbox'] ?? '') : $to,

@@ -262,11 +262,11 @@ final class CM_FIDO_ISP_Settings
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $approved = (array) $wpdb->get_col(
             $wpdb->prepare("SELECT p.callsign FROM %i p INNER JOIN %i u ON u.ID=p.user_id
-             WHERE p.approval_status='approved' AND p.permit_email=1 AND p.excluded=0
+             WHERE p.approval_status='approved' AND p.callsign<>'' AND p.excluded=0
              ORDER BY p.callsign", $table, $wpdb->users)
         );
         $native = $wpdb->get_col($wpdb->prepare("SELECT callsign FROM %i WHERE wordpress_user_id IS NULL
-            AND approved=1 AND caller_state IN ('','approved') AND (source_flags & 4097)=4096 AND callsign<>''",
+            AND approved=1 AND caller_state IN ('','approved') AND (source_flags & 1)=0 AND callsign<>''",
             CM_FIDO_BPQ_Import::users_table()));
         $approved = array_unique(array_merge($approved,(array)$native));
         sort($approved);
@@ -360,7 +360,7 @@ final class CM_FIDO_ISP_Settings
                         <?php endif; ?>
                     </fieldset>
                 <?php endforeach; ?>
-                <p><?php esc_html_e('Recipient and sender profiles must be approved, linked to WordPress accounts, and have Permit Email enabled.', 'anything-goes-bbs'); ?></p>
+                <p><?php esc_html_e('Incoming routes require an approved callsign with Permit Email. For sending, authorize the callsign here and check Internet email on the user record.', 'anything-goes-bbs'); ?></p>
                 <?php submit_button(__('Save ISP Mail', 'anything-goes-bbs')); ?>
             </form>
         </details>

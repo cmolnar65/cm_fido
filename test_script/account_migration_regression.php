@@ -258,3 +258,60 @@ accountCheck(!Auth::authenticate('protectedadmin',$web,'adminonly') && !CM_FIDO_
 $wpdb->insert($profiles,['user_id'=>$browserId,'excluded'=>1,'updated_at'=>$now]);
 $browser->receive("STATUS\r");
 accountCheck($browser->closing,'exclusion closes an existing callsign-free session');
+
+// Per-service decisions are stored separately from credentials and forwarding flags.
+wp_set_current_user($admin);
+$rules=array_fill_keys(['doors','chat','echo','netmail','internet','js8','aprs'],'inherit');
+$legacy=0x7c2;
+$radio=$insert(['callsign'=>'K8RDO','callsign_key'=>'K8RDO','source_flags'=>0x1000|$legacy]);
+$flags=(string)(0x1000|$legacy);
+ob_start();
+CM_FIDO_BPQ_Import::render_imported_flags($flags);
+$markup=ob_get_clean();
+accountCheck(!preg_match('/F_(GGG|BBB|CCC|DDD|EEE|FFF)/',$markup) && str_contains($markup,'<details><summary>Diagnostics</summary>')
+    && CM_FIDO_BPQ_Import::editedFlags($flags,['permit_email'=>'1','allow_sending_bulls'=>'1'],0)===$flags,'hidden BPQ flags survive ordinary saves and diagnostics collapse');
+ob_start();
+CM_FIDO_Services::render(0,$radio,admin_url('admin-post.php'));
+$form=ob_get_clean();
+accountCheck(substr_count($form,'<select name="services[')===9 && str_contains($form,'Packet radio'),'nine independent controls on approved packet identity');
+add_filter('pre_option_cm_fido_settings',static fn()=>['enable_packet_mail'=>1]);
+add_filter('pre_option_cm_fido_isp_settings',static fn()=>['enabled'=>1,'smtp'=>['enabled'=>1],'send_calls'=>['K8RDO']]);
+CM_FIDO_Services::save(0,$radio,['netmail'=>'deny','echo'=>'deny','aprs'=>'deny','js8'=>'allow','internet'=>'allow','doors'=>'deny','chat'=>'deny','permit_email'=>'deny']+$rules);
+$card=CM_FIDO_BPQ_Import::identity_by_id($radio);
+accountCheck((int)$card->source_flags===$legacy && CM_FIDO_ISP_Mail::allowed(0,$radio)==='K8RDO' && CM_FIDO_Services::allows('js8',0,$radio,false),'packet send restriction preserves Internet, JS8, bulletin and hidden bits');
+accountCheck(CM_FIDO_APRS_Messages::identity(0,$radio)==='' && CM_FIDO_APRS_Messages::identity(0,$radio,false)==='K8RDO','APRS transmit denied while reception remains available');
+accountCheck(is_wp_error(CM_FIDO_Messages::queue_netmail(['user_id'=>0,'packet_id'=>$radio],[]))
+    && !CM_FIDO_EchoMail::terminal_can_post(['user_id'=>0,'packet_id'=>$radio],(object)['enabled'=>true,'id'=>1]),'Netmail and Echomail send guards');
+accountCheck(!CM_FIDO_Services::allows('doors',0,$radio) && !CM_FIDO_Services::allows('chat',0,$radio) && CM_FIDO_Services::allows('chat',0,$station),'general access is caller-specific');
+CM_FIDO_Services::save(0,$radio,['js8'=>'deny','internet'=>'deny','aprs'=>'allow','allow_sending_bulls'=>'deny']+$rules);
+accountCheck(CM_FIDO_APRS_Messages::identity(0,$radio)==='K8RDO' && CM_FIDO_ISP_Mail::allowed(0,$radio)===null
+    && str_contains(CM_FIDO_JS8_Queries::request(0,$radio,7,'K1ABC','SNR?'),'disabled')
+    && (int)CM_FIDO_BPQ_Import::identity_by_id($radio)->source_flags===($legacy|0x40000),'independent APRS grant, Internet, bulletin and JS8 denials');
+CM_FIDO_Services::save($both,$dual,['doors'=>'deny','chat'=>'allow']+$rules);
+accountCheck(!CM_FIDO_Services::allows('doors',0,$dual) && !CM_FIDO_Services::allows('doors',$both) && CM_FIDO_Services::allows('chat',$both),'linked users share one service policy');
+$settingsKey='cm_fido_caller_settings_packet_'.$radio;
+update_option($settingsKey,['menus'=>'text','display'=>'ascii','help'=>'expert','quote'=>'off']);
+$prefs=CM_FIDO_Caller_Settings::preferences(0,$radio);
+accountCheck($prefs['menus']==='menu' && $prefs['help']==='normal' && $prefs['display']==='auto' && $prefs['quote']==='off','one-time menu and discovery reset keeps unrelated settings');
+CM_FIDO_Caller_Settings::save(0,$radio,['menus'=>'text']);
+accountCheck(CM_FIDO_Caller_Settings::preferences(0,$radio)['menus']==='text','later menu opt-out persists');
+$stationKey='cm_fido_caller_settings_packet_'.$station;
+update_option($stationKey,['menus'=>'text','display'=>'ascii']);
+CM_FIDO_Caller_Settings::preferences(0,$station);
+accountCheck(get_option($stationKey)===['menus'=>'text','display'=>'ascii'] && $poll()===$wire,'BBS settings and polling untouched');
+
+$word=$legacy|0x80001000;
+$wpdb->update($cards,['source_flags'=>$word|4],['id'=>$radio]);
+$wpdb->update($cards,['source_flags'=>20],['id'=>$station]);
+$wpdb->update($profiles,['expert'=>1],['user_id'=>$noAccess]);
+$wpdb->update($cards,['source_flags'=>4],['id'=>$dual]);
+$wpdb->replace($profiles,['user_id'=>$both,'expert'=>1,'bbs_user'=>1,'updated_at'=>$now]);
+delete_option('cm_fido_expert_reset_v1');
+CM_FIDO_Caller_Settings::resetLegacyExpert();
+$expertFlag=static fn($uid)=>(int)$wpdb->get_var($wpdb->prepare('SELECT expert FROM %i WHERE user_id=%d',$profiles,$uid));
+accountCheck(get_option('cm_fido_expert_reset_v1') && !$expertFlag($noAccess) && (int)CM_FIDO_BPQ_Import::identity_by_id($radio)->source_flags===$word,'upgrade clears stored Expert only, including high-bit BPQ cards');
+accountCheck($expertFlag($both) && (int)CM_FIDO_BPQ_Import::identity_by_id($dual)->source_flags===4 && (int)CM_FIDO_BPQ_Import::identity_by_id($station)->source_flags===20 && $poll()===$wire,'either BBS flag exempts both records and preserves polling');
+$wpdb->update($profiles,['expert'=>1],['user_id'=>$noAccess]);
+$wpdb->update($cards,['source_flags'=>$word|4],['id'=>$radio]);
+CM_FIDO_Caller_Settings::resetLegacyExpert();
+accountCheck($expertFlag($noAccess) && (int)CM_FIDO_BPQ_Import::identity_by_id($radio)->source_flags===($word|4),'upgrade never clears a subsequent Expert choice');

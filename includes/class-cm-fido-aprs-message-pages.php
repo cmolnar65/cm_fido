@@ -37,7 +37,7 @@ final class CM_FIDO_APRS_Message_Pages
             wp_die(esc_html__('This action requires POST.', 'anything-goes-bbs'), '', ['response' => 405]);
         }
         if (!CM_FIDO_APRS::enabled() || CM_FIDO_APRS_Messages::identity(get_current_user_id()) === '') {
-            wp_die(esc_html__('APRS messaging requires an approved linked packet profile with Permit Email.', 'anything-goes-bbs'), '', ['response' => 403]);
+            wp_die(esc_html__('An approved callsign is required for personal APRS messages. Sending also requires APRS transmit permission.', 'anything-goes-bbs'), '', ['response' => 403]);
         }
         check_admin_referer(self::ACTION);
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The APRS queue validates the destination and on-air text before transmission.
@@ -56,9 +56,9 @@ final class CM_FIDO_APRS_Message_Pages
         if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',get_current_user_id(),'APRS') && !current_user_can('manage_options')) return;
         global $wpdb;
         $owner = get_current_user_id();
-        $identity = CM_FIDO_APRS_Messages::identity($owner);
+        $identity = CM_FIDO_APRS_Messages::identity($owner,0,$view==='compose');
         if ($identity === '') {
-            echo '<p>' . esc_html__('APRS messaging requires an approved linked packet profile with Permit Email.', 'anything-goes-bbs') . '</p>';
+            echo '<p>' . esc_html__('An approved callsign is required for personal APRS messages. Sending also requires APRS transmit permission.', 'anything-goes-bbs') . '</p>';
             return;
         }
         echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS message folders', 'anything-goes-bbs') . '">';

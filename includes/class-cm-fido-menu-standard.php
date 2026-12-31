@@ -144,8 +144,8 @@ final class CM_FIDO_Menu_Standard
             'home'=>['Main Menu','',[
                 'File Areas'=>CM_FIDO_Files::enabled() ? $menu('files') : '',
                 'Messaging'=>$menu('messaging'),
-                'Doors'=>CM_FIDO_Terminal_Callers::verified($uid) ? CM_FIDO_Web_Games::url() : '',
-                'Chat'=>$packet && CM_FIDO_Packet_Chat::enabled() ? $menu('chat') : '',
+                'Doors'=>CM_FIDO_Terminal_Callers::verified($uid) && (!class_exists(CM_FIDO_Services::class) || CM_FIDO_Services::allows('doors',$uid)) ? CM_FIDO_Web_Games::url() : '',
+                'Chat'=>$packet && CM_FIDO_Packet_Chat::enabled() && (!class_exists(CM_FIDO_Services::class) || CM_FIDO_Services::allows('chat',$uid)) ? $menu('chat') : '',
                 'Utilities'=>$menu('utilities'),
             ]],
             'files'=>['File Areas','home',[
@@ -190,7 +190,7 @@ final class CM_FIDO_Menu_Standard
             ]],
             'news'=>['Station news','utilities',[]],
             'radio'=>['Radio Tools','utilities',[
-                'JS8 map and console'=>$packet && CM_FIDO_JS8_Received::ports() ? $url('packet/js8map') : '',
+                'JS8 map and console'=>$packet && CM_FIDO_JS8_Received::receivePorts() ? $url('packet/js8map') : '',
                 'APRS map'=>CM_FIDO_APRS::enabled() ? CM_FIDO_APRS::url() : '',
                 'KISS monitor and ports'=>$packet && CM_FIDO_KISS_Port_Settings::ports() ? $url('packet/kiss') : '',
                 'Station information'=>$packet ? add_query_arg('from_radio','1',$url('packet')) : '',

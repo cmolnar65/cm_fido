@@ -96,6 +96,11 @@ final class CM_FIDO_Packet_Users
         $user = ['KO4YAW' => 1, 'XX9XXX' => 2][$call] ?? 0;
         return ['user_id' => $user, 'status' => $user ? 'approved' : 'unknown'];
     }
+    public static function terminal_profile(int $user): ?object
+    {
+        $sender=self::approved_sender_for_user($user);
+        return $sender['callsign'] ? (object)$sender : null;
+    }
     public static function approved_sender_for_user(int $user): array
     {
         return ['callsign' => [1 => 'KO4YAW', 2 => 'XX9XXX'][$user] ?? ''];

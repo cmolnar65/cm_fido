@@ -100,7 +100,7 @@ final class CM_FIDO_JS8_Repost
     public static function manual(int $user, int $packet, int $port, int $number): string
     {
         $station = CM_FIDO_JS8_Queries::station();
-        if (!$user || !user_can($user, 'manage_options') || CM_FIDO_JS8_Queries::operator($user, $packet) !== $station) {
+        if ((class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('js8',$user,$packet)) || !$user || !user_can($user, 'manage_options') || CM_FIDO_JS8_Queries::operator($user, $packet) !== $station) {
             return 'A verified station sysop is required.';
         }
         $card = CM_FIDO_JS8_Queries::ports()[$port] ?? [];

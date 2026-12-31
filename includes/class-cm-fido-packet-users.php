@@ -831,11 +831,11 @@ final class CM_FIDO_Packet_Users
                 . 'href="' . esc_url(add_query_arg('view', 'all', $view_url)) . '">' . esc_html__('All Personal Messages', 'anything-goes-bbs') . '</a>';
         }
         $sender = self::approved_sender_for_user($user_id);
-        if ($sender && !empty($sender['profile']->permit_email)) {
+        if ($sender && self::canCompose($sender,$user_id)) {
             echo '<a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/personal/compose/')) . '">' . esc_html__('Compose Personal Mail', 'anything-goes-bbs') . '</a>';
         }
         echo '</nav>';
-        if (!$sender || empty($sender['profile']->permit_email)) {
+        if (!$sender || !self::canCompose($sender,$user_id)) {
             echo '<p class="cm-fido-compose-context">' . esc_html__('To send packet Personal Mail, complete your packet profile and wait for administrator approval.', 'anything-goes-bbs') . ' <a href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('Packet profile', 'anything-goes-bbs') . '</a></p>';
         }
         $hidden = [];
@@ -1205,7 +1205,7 @@ final class CM_FIDO_Packet_Users
         if (is_array($notice) && isset($notice['message'])) {
             echo '<p class="' . esc_attr(($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error') . '" role="status">' . esc_html((string) $notice['message']) . '</p>';
         }
-        if (!$sender || empty($sender['profile']->permit_email)) {
+        if (!$sender || !self::canCompose($sender,$user_id)) {
             echo '<div class="cm-fido-compose-context">' . esc_html__('Packet sending requires an approved packet profile with Permit Email enabled by an administrator.', 'anything-goes-bbs') . '</div>';
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/profile/')) . '">' . esc_html__('View packet profile', 'anything-goes-bbs') . '</a></p></main>';
             return;
@@ -1301,6 +1301,12 @@ final class CM_FIDO_Packet_Users
         self::redirect_personal_compose();
     }
 
+    private static function canCompose(array $sender,int $user): bool
+    {
+        return !empty($sender['profile']->permit_email) || CM_FIDO_ISP_Mail::allowed($user)!==null
+            || (class_exists(CM_FIDO_Services::class) && CM_FIDO_Services::allows('js8',$user,0,false));
+    }
+
     /** Validate and submit personal mail from the web or an authenticated terminal. */
     public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body, bool $js8 = false, array $files = [], bool $packetOnly = false, int $mailPort = 0, int $caller = 0)
     {
@@ -1316,10 +1322,6 @@ final class CM_FIDO_Packet_Users
             return CM_FIDO_JS8_Mail::deposit($user_id, $caller, 0, $suffix ? substr($address, 0, -4) : $address,
                 $body, sanitize_text_field($subject), $route);
         }
-        $sender = $caller ? CM_FIDO_Terminal_Callers::packetSender($caller) : self::approved_sender_for_user($user_id);
-        if (!$sender || empty($sender['profile']->permit_email)) {
-            return new WP_Error('packet_personal_forbidden', __('An approved packet profile with Permit Email enabled is required to send.', 'anything-goes-bbs'));
-        }
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
         if (!is_array($settings) || empty($settings['enable_packet_mail'])) {
             return new WP_Error('packet_mail_disabled', __('Packet mail is currently disabled.', 'anything-goes-bbs'));
@@ -1332,6 +1334,10 @@ final class CM_FIDO_Packet_Users
             return CM_FIDO_ISP_Mail::queue($user_id, trim(substr(trim($recipient), 5)), sanitize_text_field($subject), $body, $files, $caller);
         }
 
+        $sender = $caller ? CM_FIDO_Terminal_Callers::packetSender($caller) : self::approved_sender_for_user($user_id);
+        if (!$sender || empty($sender['profile']->permit_email)) {
+            return new WP_Error('packet_personal_forbidden', __('An approved packet profile with Permit Email enabled is required to send.', 'anything-goes-bbs'));
+        }
         if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user_id,'Packet',$mailPort,null,$caller)) return new WP_Error('mail_policy','Packet sending disabled.');
         $recipient = strtoupper(trim(sanitize_text_field($recipient)));
         $route = strtoupper(trim(sanitize_text_field($route)));
@@ -1501,7 +1507,11 @@ final class CM_FIDO_Packet_Users
         self::render_profile_field('home_bbs', __('Home BBS', 'anything-goes-bbs'), (string) ($profile->home_bbs ?? ''), 128, __('Letters will be changed to uppercase.', 'anything-goes-bbs'), true);
         self::render_profile_field('qra', __('QRA / Grid Locator', 'anything-goes-bbs'), (string) ($profile->qra ?? ''), 16, __('Optional Maidenhead locator.', 'anything-goes-bbs'), false);
         echo '<fieldset><legend>' . esc_html__('User preferences', 'anything-goes-bbs') . '</legend>';
-        self::render_user_checkbox('expert', __('Expert (menus on request)', 'anything-goes-bbs'), !empty($profile->expert));
+        $expert = !empty($profile->expert);
+        if (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::station($user_id,0)) {
+            $expert = (CM_FIDO_Caller_Settings::preferences($user_id,0)['help'] ?? 'normal') === 'expert';
+        }
+        self::render_user_checkbox('expert', __('Expert (menus on request)', 'anything-goes-bbs'), $expert);
         self::render_user_checkbox('hold_messages', __('Hold Messages', 'anything-goes-bbs'), !empty($profile->hold_messages));
         echo '</fieldset>';
         echo '<p><strong>' . esc_html__('Existing packet callsign', 'anything-goes-bbs') . '</strong> ' . esc_html__('To link an existing callsign, enter its packet password or request administrator review. Your WordPress password remains unchanged.', 'anything-goes-bbs') . '</p>';
@@ -1711,6 +1721,9 @@ final class CM_FIDO_Packet_Users
         if ($verified_imported_identity && !$manual_bpq_review) {
             CM_FIDO_BPQ_Import::adopt_echo_reader((int) $imported_identity->id, $user_id);
         }
+        if (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::station($user_id,0)) {
+            CM_FIDO_Caller_Settings::save($user_id,0,['help'=>$data['expert']?'expert':'normal']);
+        }
         $success_message = $manual_bpq_review
             ? __('Packet profile saved. Your packet callsign is awaiting administrator review because its password was not verified.', 'anything-goes-bbs')
             : ($verified_imported_identity
@@ -1871,11 +1884,11 @@ final class CM_FIDO_Packet_Users
             'expert' => __('Expert', 'anything-goes-bbs'),
             'excluded' => __('Excluded', 'anything-goes-bbs'),
             'include_sysop_msgs_lm' => __('Include SYSOP msgs in LM', 'anything-goes-bbs'),
-            'allow_sending_bulls' => __('Allow Sending Bulls', 'anything-goes-bbs'),
+            'allow_sending_bulls' => __('Post packet bulletins', 'anything-goes-bbs'),
             'redirect_to_rms' => __('Redirect to RMS', 'anything-goes-bbs'),
             'send_aprs_mail_for_ssid' => __('Send APRS Mail For to SSID', 'anything-goes-bbs'),
             'rms_express_user' => __('RMS Express User', 'anything-goes-bbs'),
-            'permit_email' => __('Permit Email', 'anything-goes-bbs'),
+            'permit_email' => __('Send personal packet mail (Permit Email)', 'anything-goes-bbs'),
             'hold_messages' => __('Hold Messages', 'anything-goes-bbs'),
             'dont_add_winlink' => __('Don’t add @winlink.org', 'anything-goes-bbs'),
             'nts_mps' => __('NTS MPS', 'anything-goes-bbs'),

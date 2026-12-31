@@ -734,7 +734,7 @@ final class CM_FIDO_Help_Registry
                 !$user && !$packet => __('sign in to send', 'anything-goes-bbs'),
                 !$verified && $mode!=='Local' => __('caller approval is required to send', 'anything-goes-bbs'),
                 $mode==='Packet' && empty($packetProfile->permit_email) => __('an approved callsign and Permit Email are required', 'anything-goes-bbs'),
-                in_array($mode,['JS8','Internet'],true) && empty($packetProfile->permit_email) => __('an approved Packet profile with Permit Email is required', 'anything-goes-bbs'),
+                $mode==='JS8' && (!$packetProfile || !(class_exists(CM_FIDO_Services::class) ? CM_FIDO_Services::allows('js8',$user,$packet,!empty($packetProfile->permit_email)) : !empty($packetProfile->permit_email))) => __('an approved callsign and JS8 transmit permission are required', 'anything-goes-bbs'),
                 $mode==='Internet' && !CM_FIDO_ISP_Mail::allowed($user,$user ? 0 : $packet) => __('the station must authorize this callsign for Internet mail', 'anything-goes-bbs'),
                 $mode==='APRS' && !$aprsIdentity => __('an approved APRS identity is required', 'anything-goes-bbs'),
                 $mode==='Winlink' && (empty($winlink['outbound']) || !$profile) => __('outbound Winlink and an authorized mailbox are required', 'anything-goes-bbs'),

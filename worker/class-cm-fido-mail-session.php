@@ -54,13 +54,13 @@ final class CM_FIDO_Mail_Session
         return $this->send($line . "\r\n");
     }
 
-    private function login(string $name, string $password): bool
+    private function login(string $name, string $password, bool $smtp=false): bool
     {
         if ($name !== '' && $password !== '' && strlen($name) <= 254 && strlen($password) <= 256
             && !preg_match('/[\x00-\x1f\x7f]/', $name . $password)) {
             $user = wp_authenticate($name, $password);
             $profile = is_wp_error($user) ? null : CM_FIDO_Packet_Users::terminal_profile((int) $user->ID);
-            if ($profile && !empty($profile->permit_email) && preg_match('/^[A-Z0-9]{1,6}$/D', $profile->callsign)) {
+            if ($profile && (!empty($profile->permit_email) || ($smtp && class_exists(CM_FIDO_ISP_Mail::class) && CM_FIDO_ISP_Mail::allowed((int)$user->ID)!==null)) && preg_match('/^[A-Z0-9]{1,6}$/D', $profile->callsign)) {
                 $this->user = (int) $user->ID;
                 $this->call = $profile->callsign;
                 return true;
@@ -309,7 +309,7 @@ final class CM_FIDO_Mail_Session
             $decoded = base64_decode($initial, true);
             $fields = $decoded === false ? [] : explode("\0", $decoded);
             if (count($fields) === 3 && ($fields[0] === '' || $fields[0] === $fields[1])) {
-                return $this->login($fields[1], $fields[2]);
+                return $this->login($fields[1], $fields[2], true);
             }
         } elseif (strcasecmp($mechanism, 'LOGIN') === 0) {
             if ($initial === '') {
@@ -319,7 +319,7 @@ final class CM_FIDO_Mail_Session
             if ($initial !== '*') {
                 $this->reply('334 UGFzc3dvcmQ6');
                 $password = $this->line();
-                return $this->login(base64_decode($initial, true) ?: '', base64_decode($password ?? '', true) ?: '');
+                return $this->login(base64_decode($initial, true) ?: '', base64_decode($password ?? '', true) ?: '', true);
             }
         }
         ++$this->failures;
@@ -351,7 +351,7 @@ final class CM_FIDO_Mail_Session
             return $this->reply('554 5.6.0 Unsupported message, attachment or subject');
         }
         $profile = CM_FIDO_Packet_Users::terminal_profile($this->user);
-        if (!$profile || empty($profile->permit_email) || $profile->callsign !== $this->call) {
+        if (!$profile || (!$isp && empty($profile->permit_email)) || $profile->callsign !== $this->call) {
             return $this->reply('550 5.7.1 Packet mail permission changed');
         }
         $result = CM_FIDO_Packet_Users::submit_personal($this->user, $target[0], $target[1], $message[0], $message[1], false, $message[3] ?? []);

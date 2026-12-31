@@ -67,7 +67,7 @@ $prop = static fn($name)=>new ReflectionProperty($class,$name);
 $plain=new $class($station,false,'',false,false,'',0,'ssh');
 $plain->receive("$id 80 25 ASCII\n");
 guide_check(str_contains($plain->output,'Messaging') && !str_contains($plain->output,"\x1b"),'Basic SSH terminal gets numbered menu');
-$textOnly=static fn()=>['menus'=>'text'];
+$textOnly=static fn()=>['menus'=>'text','menu_revision'=>1];
 add_filter('pre_option_cm_fido_caller_settings_wp_'.$id,$textOnly,20);
 $plain=new $class($station,false,'',false,false,'',$id,'web');
 guide_check(!str_contains($plain->output,'Messaging') && str_contains(typed($plain,'MAIN'),'Messaging'),'Saved text preference keeps menus on request');
@@ -195,11 +195,20 @@ remove_filter('pre_option_cm_fido_terminal_guide',$delegate,20);
 remove_filter('user_has_cap',$limit);
 guide_check(!CM_FIDO_Terminal_Guide::grants('coordinator','review') && !CM_FIDO_Terminal_Guide::grants('observer','publish'),'Staff boundaries');
 $wpdb->update($wpdb->prefix.'cm_fido_packet_users',['expert'=>1],['user_id'=>$id]);
+$legacySettings=static fn()=>['menus'=>'text','help'=>'expert','display'=>'ascii','theme'=>'green'];
+add_filter('pre_option_cm_fido_caller_settings_wp_'.$id,$legacySettings,20);
+$x=new $class($station,false,'',false,false,'',$id,'web');
+guide_check(str_contains($x->output,'Messaging') && !$prop('expert')->getValue($x)
+    && CM_FIDO_Caller_Settings::preferences($id)['theme']==='green','Legacy expert and menu settings reset without changing theme');
+remove_filter('pre_option_cm_fido_caller_settings_wp_'.$id,$legacySettings,20);
+$expertSettings=static fn()=>['menus'=>'menu','help'=>'expert','menu_revision'=>1];
+add_filter('pre_option_cm_fido_caller_settings_wp_'.$id,$expertSettings,20);
 $x=new $class($station,false,'',false,false,'',$id,'web');
 guide_check(!str_contains($x->output,'Messaging') && !str_contains($x->output,'GUIDE TOUR')
     && !str_contains($x->output,"\x1b"),'Expert prompt has no menu or first-login invitation');
 guide_check(str_contains(typed($x,'BBS'),'Connected to BBS') && !str_contains($x->output,'Bulletin areas'),'Expert BBS directly without menu');
 guide_check(str_contains(typed($x,'MAIN'),'Messaging'),'Expert explicitly requests menus');
+remove_filter('pre_option_cm_fido_caller_settings_wp_'.$id,$expertSettings,20);
 $wpdb->update($wpdb->prefix.'cm_fido_packet_users',['expert'=>0,'bbs_user'=>1],['user_id'=>$id]);
 foreach (['web','ssh','telnet'] as $transport) {
     $x=new $class($station,$transport==='telnet','',false,false,'',$transport==='web'?$id:0,$transport);
@@ -236,6 +245,12 @@ add_filter('pre_update_option_cm_fido_terminal_last_packet_'.$freshId,static fn(
 $x=new $class($station,true,'fixture-first',false,false,'',0,'telnet');
 $x->receive("freshcaller\rfixture-login\r");
 guide_check(str_contains($x->output,'Application status') && !str_contains($x->output,"\x1b"),'First login with default screens and no terminal reply gets a text menu');
+guide_check(str_contains(typed($x,'APRS'),'APRS '),'Pending callers can request APRS stations');
+guide_check(str_contains(typed($x,'JS8 CONSOLE 7'),'JS8 Console 7'),'Pending callers can listen to JS8');
+$x->monitor(['generation'=>'listen','latest'=>1,'events'=>[['seq'=>1,'time'=>time(),'js8'=>'RX PASSIVE TEST']]],7);
+guide_check(str_contains($x->output,'RX PASSIVE TEST'),'Pending callers receive decoded JS8 traffic');
+guide_check(str_contains(typed($x,'SEND K1ABC TEST'),'receive only'),'Pending callers cannot transmit from JS8 console');
+typed($x,'EXIT');
 CM_FIDO_Terminal_Screens::reload(['node'=>['custom'=>true,'enabled'=>true,'native'=>false]]);
 $x=new $class($station,true,'fixture-graphic',false,false,'',0,'telnet');
 $x->receive("freshcaller\rfixture-login\r");

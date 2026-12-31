@@ -85,10 +85,10 @@ final class CM_FIDO_APRS_Messages
         return ':' . str_pad($target, 9) . ':' . $body . ($id === '' ? '' : '{' . $id);
     }
 
-    public static function identity(int $owner, int $packet = 0): string
+    public static function identity(int $owner, int $packet = 0, bool $transmit = true): string
     {
         $profile = $packet ? (CM_FIDO_Terminal_Callers::packetSender($packet)['profile'] ?? null) : CM_FIDO_Packet_Users::terminal_profile($owner);
-        return $profile && !empty($profile->permit_email) ? CM_FIDO_APRS_Transmit::call((string) $profile->callsign) : '';
+        return $profile && (!$transmit || (class_exists(CM_FIDO_Services::class) ? CM_FIDO_Services::allows('aprs',$owner,$packet,!empty($profile->permit_email)) : !empty($profile->permit_email))) ? CM_FIDO_APRS_Transmit::call((string) $profile->callsign) : '';
     }
 
     public static function queue(int $owner, string $target, string $body, int $port, int $packet = 0): bool
@@ -137,13 +137,13 @@ final class CM_FIDO_APRS_Messages
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $owners = $wpdb->get_col($wpdb->prepare(
             "SELECT DISTINCT user_id FROM %i
-             WHERE callsign=%s AND approval_status='approved' AND excluded=0 AND permit_email=1 AND user_id>0 LIMIT 2",
+             WHERE callsign=%s AND approval_status='approved' AND excluded=0 AND user_id>0 LIMIT 2",
             $profiles, $message['target']
         ));
         if (!empty($wpdb->last_error) || count((array)$owners) > 1) return;
         $owner = (int)($owners[0] ?? 0);
         $packet = !$owner ? (int)(CM_FIDO_Packet_Users::packetRecipient($message['target'])['packet_id'] ?? 0) : 0;
-        if ((!$owner && !$packet) || self::identity($owner, $packet) !== $message['target']) return;
+        if ((!$owner && !$packet) || self::identity($owner, $packet, false) !== $message['target']) return;
         $key = hash('sha256', implode("\0", ['in', $message['source'], $message['target'], $message['id'], $message['body'], intdiv($now, 3600)]));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $exists = $wpdb->get_var($wpdb->prepare(
@@ -159,7 +159,7 @@ final class CM_FIDO_APRS_Messages
         )) === false) {
             return;
         }
-        if (!$reply || $message['id'] === '') {
+        if (!$reply || $message['id'] === '' || self::identity($owner,$packet)==='') {
             return;
         }
         $ack = hash('sha256', implode("\0", ['ack', $message['target'], $message['source'], $message['id'], $port, intdiv($now, 30)]));

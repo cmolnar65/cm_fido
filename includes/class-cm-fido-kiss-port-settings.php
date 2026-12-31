@@ -635,6 +635,10 @@ final class CM_FIDO_KISS_Port_Settings
         $port = self::integer($_POST['beacon_port'] ?? null, 3, 255) ?? 0;
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The selected value is validated as an available beacon type.
         $type = is_string($_POST['beacon_type'] ?? null) ? sanitize_key(wp_unslash($_POST['beacon_type'])) : '';
+        if (class_exists(CM_FIDO_Services::class) && in_array($type,['heartbeat','position','weather'],true)
+            && !CM_FIDO_Services::allows($type==='heartbeat'?'js8':'aprs',get_current_user_id())) {
+            wp_die('Transmission disabled for this user.','',['response'=>403]);
+        }
         $error = CM_FIDO_RF_Beacon::request($port, $type);
         $return = isset($_POST['return_to_js8_map']) && is_string($_POST['return_to_js8_map'])
             ? sanitize_key(wp_unslash($_POST['return_to_js8_map'])) : '';

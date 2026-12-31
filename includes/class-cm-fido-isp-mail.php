@@ -111,7 +111,7 @@ final class CM_FIDO_ISP_Mail
             return null;
         }
         $profile = $packet ? (CM_FIDO_Terminal_Callers::packetSender($packet)['profile'] ?? null) : CM_FIDO_Packet_Users::terminal_profile($user);
-        return $profile && !empty($profile->permit_email) && in_array($profile->callsign, $allowed, true)
+        return $profile && (class_exists(CM_FIDO_Services::class) ? CM_FIDO_Services::allows('internet',$user,$packet,!empty($profile->permit_email)) : !empty($profile->permit_email)) && in_array($profile->callsign, $allowed, true)
             ? $profile->callsign : null;
     }
 

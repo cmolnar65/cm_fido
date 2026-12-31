@@ -81,7 +81,8 @@ final class CM_FIDO_Web_Terminal
     {
         $door = CM_FIDO_Door_Settings::settings()[$id] ?? null;
         return !empty($door['enabled']) && CM_FIDO_Door_Settings::browser_compatible($door)
-            && CM_FIDO_Terminal_Callers::verified($user);
+            && CM_FIDO_Terminal_Callers::verified($user)
+            && (!class_exists(CM_FIDO_Services::class) || CM_FIDO_Services::allows('doors',$user));
     }
 
     private static function ticketAction(string $door): string

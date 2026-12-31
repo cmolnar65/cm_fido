@@ -193,7 +193,7 @@ final class CM_FIDO_JS8_Microblog
 
     public static function publish(int $user, int $packet, int $port, string $body): string
     {
-        $author = CM_FIDO_JS8_Queries::operator($user, $packet);
+        $author = (class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('js8',$user,$packet)) ? '' : CM_FIDO_JS8_Queries::operator($user, $packet);
         if (!self::enabled() || $user <= 0 || !CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($user)
             || empty(get_option(CM_FIDO_Settings::OPTION_NAME, [])['enable_packet_mail']) || $author === '') {
             return 'Microblog publishing requires an enabled area and an approved, verified bulletin sender.';

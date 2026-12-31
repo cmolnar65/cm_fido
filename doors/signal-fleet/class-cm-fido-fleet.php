@@ -48,7 +48,7 @@ final class CM_FIDO_Fleet
             $identity = CM_FIDO_BPQ_Import::identity_by_id($packetId);
             $userId = (int) ($identity->wordpress_user_id ?? 0);
         }
-        if (!CM_FIDO_Terminal_Callers::verified($userId, $packetId)) {
+        if ((class_exists(CM_FIDO_Services::class) && !CM_FIDO_Services::allows('doors',$userId,$packetId)) || !CM_FIDO_Terminal_Callers::verified($userId, $packetId)) {
             return null;
         }
         return $userId > 0 ? 'w' . $userId : 'p' . $packetId;

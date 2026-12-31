@@ -40,6 +40,10 @@ final class CM_FIDO_Mail_Policy
     public static function allows(string $rule, int $user, string $mode = '', int $port = 0, ?array $s = null, int $packet = 0): bool
     {
         if (!isset(self::RULES[$rule])) return false;
+        if ($rule==='send' && class_exists(CM_FIDO_Services::class)) {
+            $service=['FTN'=>'netmail','Internet'=>'internet','JS8'=>'js8','APRS'=>'aprs'][$mode]??null;
+            if ($service && !CM_FIDO_Services::allows($service,$user,$packet)) return false;
+        }
         $s ??= self::settings();
         $rules = $s['rules'] ?? [];
         $value = $rules['default'][$rule] ?? self::RULES[$rule];

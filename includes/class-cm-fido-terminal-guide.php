@@ -99,7 +99,7 @@ final class CM_FIDO_Terminal_Guide
         $page('nodes','Nodes & Links',['NET/ROM nodes'=>'NODES','Links'=>'LINKS']);
         $page('radio','Radio Tools', [
             'Configured ports'=>'PORTS','Heard stations'=>'MHEARD','NET/ROM nodes'=>'NODES',
-            'Routes'=>'ROUTES','Links'=>'LINKS','JS8 activity'=>'JS8 WHOHEARD',
+            'Routes'=>'ROUTES','Links'=>'LINKS','JS8 activity'=>'JS8 WHOHEARD','APRS stations'=>'APRS',
             'JS8 console by port'=>'GUIDE JS8','Radio commands'=>'JS8 HELP',
             'Connect and monitor help'=>'GUIDE RADIO',
         ]);
