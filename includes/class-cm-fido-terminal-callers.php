@@ -101,7 +101,8 @@ final class CM_FIDO_Terminal_Callers
                 && in_array($identity->caller_state, ['', 'approved'], true);
         }
         return $userId > 0 && (user_can($userId, 'manage_options')
-            || CM_FIDO_Packet_Users::has_approved_profile($userId));
+            || CM_FIDO_Packet_Users::has_approved_profile($userId)
+            || (class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::inheritsWebApproval($userId)));
     }
 
     /** Only after an authenticated terminal connection. Reuse the SYSOP mailbox and approval queue. */
@@ -116,7 +117,8 @@ final class CM_FIDO_Terminal_Callers
     {
         $identity = self::forWordPress($userId);
         $user = get_userdata($userId);
-        if ($identity || !$user || self::verified($userId)) {
+        $approved=!$identity && class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::inheritsWebApproval($userId);
+        if ($identity || !$user || (!$approved && self::verified($userId))) {
             return $identity;
         }
         global $wpdb;
@@ -125,10 +127,10 @@ final class CM_FIDO_Terminal_Callers
         $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
             "INSERT INTO %i (wordpress_user_id, caller_state, callsign, callsign_key, full_name,
                  caller_email, approved, source_flags, imported_at, updated_at)
-             VALUES (%d, 'pending', '', %s, %s, %s, 0, 0, %s, %s)
+             VALUES (%d, %s, '', %s, %s, %s, %d, %d, %s, %s)
              ON DUPLICATE KEY UPDATE id=id",
-            CM_FIDO_BPQ_Import::users_table(), $userId, 'WEB:' . $userId,
-            wp_check_invalid_utf8(substr($user->display_name, 0, 128), true), $user->user_email, $now, $now
+            CM_FIDO_BPQ_Import::users_table(), $userId, $approved?'approved':'pending', 'WEB:' . $userId,
+            wp_check_invalid_utf8(substr($user->display_name, 0, 128), true), $user->user_email, (int)$approved, $approved?0x40000:0, $now, $now
         ));
         return self::forWordPress($userId);
     }

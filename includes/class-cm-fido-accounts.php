@@ -10,6 +10,7 @@ final class CM_FIDO_Accounts
 {
     use CM_FIDO_Account_Security, CM_FIDO_Account_Admin;
 
+    private const EXISTING_WEB = 'cm_fido_existing_web_max_id';
     private const VERSION = '2';
     private const SCHEMA = 'cm_fido_accounts_schema';
     private const JOB = 'cm_fido_accounts_job';
@@ -32,6 +33,11 @@ final class CM_FIDO_Accounts
     public static function install(): void
     {
         global $wpdb;
+        // Freeze the existing-user boundary once, independently of account migration and analysis.
+        if (get_option(self::EXISTING_WEB,false)===false) {
+            $last=$wpdb->get_var($wpdb->prepare('SELECT COALESCE(MAX(ID),0) FROM %i',$wpdb->users));
+            if ($last!==null && !$wpdb->last_error) add_option(self::EXISTING_WEB,(int)$last,'',false);
+        }
         if (get_option(self::SCHEMA)===self::VERSION) return;
         require_once ABSPATH.'wp-admin/includes/upgrade.php';
         $charset=$wpdb->get_charset_collate();
@@ -106,6 +112,21 @@ final class CM_FIDO_Accounts
     private static function station(?object $row,?object $profile): bool
     {
         return !empty($profile->bbs_user) || ((int)($row->source_flags??0)&16)!==0;
+    }
+
+    /** Only for WordPress users without an existing BBS card. A profile under review stays restricted. */
+    public static function inheritsWebApproval(int $uid): bool
+    {
+        global $wpdb;
+        if ($uid<1 || $uid>(int)get_option(self::EXISTING_WEB,0) || !user_can($uid,'read')
+            || get_user_meta($uid,'_cm_fido_owner',true)) return false;
+        $user=get_userdata($uid);
+        if (!$user || !empty($user->user_status) || !empty($user->spam) || !empty($user->deleted)) return false;
+        if (self::profile($uid) || $wpdb->last_error) return false;
+        $account=self::account(0,$uid);
+        if ($wpdb->last_error || ($account && ($account->packet_id || $account->managed || $account->status!=='indexed'))) return false;
+        return !CM_FIDO_Terminal_Callers::byLogin($user->user_login) && !$wpdb->last_error
+            && !CM_FIDO_BPQ_Import::find_identity($user->user_login) && !$wpdb->last_error;
     }
 
     /** Read-only eligibility for ordinary BBS access. Packet privileges still require terminal_profile(). */

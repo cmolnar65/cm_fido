@@ -23,6 +23,7 @@ trait CM_FIDO_Account_Admin
                 'packet'=>(int)$wpdb->get_var($wpdb->prepare('SELECT MAX(id) FROM %i',$cards)),
                 'web'=>(int)$wpdb->get_var($wpdb->prepare('SELECT MAX(ID) FROM %i',$wpdb->users))];
             if ($action==='analyze') $job['preview']=[];
+            if ($action==='analyze') $job['web_policy']=1;
             self::audit('job:'.$token,$action);
             update_option(self::JOB,$job,false);
         }
@@ -54,7 +55,7 @@ trait CM_FIDO_Account_Admin
                     if (!empty($profile->excluded)) $flags[]='Excluded';
                     if ($uid && $user && (!$p || ($row->caller_state && !$row->caller_login))) {
                         $flags[]=match (self::webAccess($uid)) {
-                            'new'=>'Needs BBS profile · pending on first sign-in',
+                            'new'=>self::inheritsWebApproval($uid)?'Normal BBS access · automatic profile':'Needs BBS profile · pending on first sign-in',
                             'approved'=>'Existing terminal access',
                             'pending'=>'Pending approval',
                             default=>'Blocked · review access',
@@ -150,12 +151,12 @@ trait CM_FIDO_Account_Admin
             'protected'=>['Protected accounts','No automatic Subscriber reservation.'],
             'linked'=>['Linked accounts','Keep the existing WordPress link.'],
             'create'=>['Proposed Subscriber logins','Reserve these usernames with web access locked until activation.'],
-            'web'=>['Web accounts','Keep existing WordPress logins. A first BBS connection can create a restricted profile for sysop approval. No callsign is required.'],
+            'web'=>['Web accounts','Keep existing WordPress logins. Existing eligible users receive normal BBS access. New registrations require approval. No callsign is required.'],
             'reserved'=>['Reserved accounts','Keep existing reservations.'],
             'active'=>['Activated accounts','Keep existing activations.'],
             'resume'=>['Incomplete reservations','Resume existing reservations.'],
         ];
-        if (!empty($job['preview']['web']) && empty($job['preview']['web'][0][2])) {
+        if (!empty($job['preview']['web']) && empty($job['web_policy'])) {
             echo '<p>Select <strong>Analyze accounts</strong> again to include WordPress terminal access details.</p>';
         }
         echo '<h3>Read-only migration preview · '.(int)array_sum($job['counts']).' records</h3>';

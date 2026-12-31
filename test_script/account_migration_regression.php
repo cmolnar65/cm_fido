@@ -202,17 +202,24 @@ accountCheck(Accounts::account($later)->status==='reserved','batch rollback igno
 accountCheck(Accounts::native($newWP)===$newId && Accounts::native($uid)===$alice
     && Accounts::account($bpq)->status==='rolled_back' && $poll()===$wire,'rollback preserves activated users, passwords and station polling');
 
-// Web-first callers have no radio identity. Use the same pending mailbox on every transport.
+// Web-first callers have no radio identity. Use the same mailbox on every transport.
 $login='existing.web.caller.with.a.long.name@example.org';
 $wid=wp_insert_user(['user_login'=>$login,'user_pass'=>$web,'role'=>'subscriber']);
 $browserId=wp_insert_user(['user_login'=>'browserfirst','user_pass'=>$web,'role'=>'subscriber']);
 $noAccess=wp_insert_user(['user_login'=>'excludedweb','user_pass'=>$web,'role'=>'subscriber']);
 $profiles=$wpdb->prefix.'cm_fido_packet_users';
 $wpdb->insert($profiles,['user_id'=>$noAccess,'excluded'=>1,'updated_at'=>$now]);
+// Simulate loading this update on an established site.
+delete_option('cm_fido_existing_web_max_id');
+Accounts::install();
+$laterWeb=wp_insert_user(['user_login'=>'laterweb','user_pass'=>$web,'role'=>'subscriber']);
+Accounts::install();
+accountCheck(CM_FIDO_Terminal_Callers::verified($wid) && !CM_FIDO_Terminal_Callers::verified($laterWeb)
+    && !CM_FIDO_Terminal_Callers::verified($noAccess),'existing active site users inherit ordinary web access, later registrations and exclusions do not');
 $job=Accounts::batch('analyze');
 while (!$job['done']) $job=Accounts::batch('next');
 $rows=array_column($job['preview']['web'],6,2);
-accountCheck(str_contains($rows[$login],'Needs BBS profile') && str_contains($rows['excludedweb'],'Blocked')
+accountCheck(str_contains($rows[$login],'Normal BBS access') && str_contains($rows['laterweb'],'pending') && str_contains($rows['excludedweb'],'Blocked')
     && !CM_FIDO_Terminal_Callers::forWordPress($wid),'preview reports access without creating callers');
 accountCheck(!Auth::authenticate($login,'wrong','webfirst') && !Auth::authenticate($login,$web,'webfirst',false)
     && !CM_FIDO_Terminal_Callers::forWordPress($wid),'failed and packet attempts cannot provision WordPress callers');
@@ -221,17 +228,17 @@ accountCheck(!Auth::authenticate('excludedweb',$web,'excluded') && !CM_FIDO_Web_
 $tel=new CM_FIDO_Packet_Terminal_Session($stationData,true,'webfirst',displayTransport:'telnet');
 $tel->receive("$login\r$web\rSTATUS\r");
 $record=CM_FIDO_Terminal_Callers::forWordPress($wid);
-accountCheck($record && $record->caller_state==='pending' && !$record->approved && !$record->callsign
-    && str_contains(strtolower($tel->output),'pending') && !CM_FIDO_Terminal_Callers::verified($wid),'WordPress username and password open a restricted pending terminal session');
+accountCheck($record && $record->caller_state==='approved' && $record->approved && !$record->callsign
+    && str_contains(strtolower($tel->output),'approved') && CM_FIDO_Terminal_Callers::verified($wid),'existing WordPress login opens an approved terminal session');
 $ssh=new CM_FIDO_Packet_Terminal_Session($stationData,false,displayTransport:'ssh');
 $ssh->receive("$wid 80 24\nSTATUS\r");
-accountCheck(str_contains(strtolower($ssh->output),'pending') && Auth::authenticate($login,$web,'webfirst')['packet_id']==$record->id,'SSH mapping and repeat password login share pending identity');
+accountCheck(str_contains(strtolower($ssh->output),'approved') && Auth::authenticate($login,$web,'webfirst')['packet_id']==$record->id,'SSH mapping and repeat password login share approved identity');
 accountCheck(CM_FIDO_Web_Terminal::callerCanConnect($browserId) && !CM_FIDO_Terminal_Callers::forWordPress($browserId),'web menu is read-only');
 $browser=new CM_FIDO_Packet_Terminal_Session($stationData,false,webUserId:$browserId,displayTransport:'web');
 $browser->receive("STATUS\r");
-accountCheck(str_contains(strtolower($browser->output),'pending') && !CM_FIDO_Terminal_Callers::verified($browserId),'Web Terminal first connection stays restricted');
-$wpdb->update($cards,['approved'=>1,'caller_state'=>'approved'],['id'=>$record->id]);
-Accounts::approved((int)$record->id);
+accountCheck(str_contains(strtolower($browser->output),'approved') && CM_FIDO_Terminal_Callers::verified($browserId),'Web Terminal first connection inherits approval');
+accountCheck(Auth::authenticate('laterweb',$web,'later') && !CM_FIDO_Terminal_Callers::verified($laterWeb)
+    && CM_FIDO_Terminal_Callers::forWordPress($laterWeb)->caller_state==='pending','new WordPress caller still needs approval');
 accountCheck(Auth::authenticate($login,$web,'webfirst') && CM_FIDO_Terminal_Callers::verified($wid)
     && !CM_FIDO_Packet_Users::terminal_profile($wid) && Accounts::webProof($wid,$web),'approval preserves WordPress password without radio access');
 $wpdb->update($cards,['approved'=>0,'caller_state'=>'rejected'],['id'=>$record->id]);
