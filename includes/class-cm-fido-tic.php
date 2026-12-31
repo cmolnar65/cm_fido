@@ -182,6 +182,7 @@ final class CM_FIDO_TIC
             }
             throw new RuntimeException('Could not lock the TIC inbox.');
         }
+        $accepted = [];
         try {
             $records = self::records($root);
             self::expire($root, $records);
@@ -234,7 +235,7 @@ final class CM_FIDO_TIC
                 $acknowledge();
             }
             try {
-                self::pair($root, $records, $policy);
+                self::pair($root, $records, $policy, $accepted);
             } catch (Throwable $error) {
                 if ($acknowledge === null) {
                     throw $error;
@@ -246,6 +247,12 @@ final class CM_FIDO_TIC
         } finally {
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the local stream or lock handle.
             fclose($lock);
+            // Processing a directory must never change the receipt or hold the inbox lock.
+            foreach ($accepted as $file_id) {
+                if (class_exists('CM_FIDO_Nodelist')) {
+                    CM_FIDO_Nodelist::accepted_tic($file_id);
+                }
+            }
         }
     }
 
@@ -280,7 +287,7 @@ final class CM_FIDO_TIC
         }
     }
 
-    private static function pair(string $root, array &$records, array $policy): void
+    private static function pair(string $root, array &$records, array $policy, array &$accepted): void
     {
         $link = $policy['link'];
         foreach ($records as $id => $entry) {
@@ -328,6 +335,10 @@ final class CM_FIDO_TIC
             }
             self::save($root, $id, $entry);
             $records[$id] = $entry;
+            if (!empty($policy['peer']) && !empty($entry['file_id'])
+                && in_array($entry['status'], ['pending_review', 'duplicate', 'transit'], true)) {
+                $accepted[(int) $entry['file_id']] = (int) $entry['file_id'];
+            }
         }
     }
 

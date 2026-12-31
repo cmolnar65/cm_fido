@@ -12,11 +12,17 @@ require_once __DIR__ . '/class-cm-fido-ftn-networks.php';
 
 require_once __DIR__ . '/class-cm-fido-schema.php';
 
+require_once __DIR__ . '/trait-cm-fido-nodelist-sources.php';
+
 /**
  * Maintains the local searchable copy of the FidoNet distribution nodelist.
  */
 final class CM_FIDO_Nodelist
 {
+    use CM_FIDO_Nodelist_Sources;
+    const SOURCES = 'cm_fido_nodelist_sources';
+    const SOURCE_HOOK = 'cm_fido_nodelist_source_check';
+
     const OPTION_NAME = 'cm_fido_nodelist_state';
     const CONFIG_OPTION_NAME = 'cm_fido_nodelist_config';
     const SCHEMA_OPTION_NAME = 'cm_fido_nodelist_schema';
@@ -30,6 +36,8 @@ final class CM_FIDO_Nodelist
     public static function init(): void
     {
         add_action('init', [self::class, 'maybe_install']);
+        add_action('admin_post_cm_fido_nodelist_source', [self::class, 'source_action']);
+        add_action(self::SOURCE_HOOK, [self::class, 'scheduled_source']);
         add_action('init', [self::class, 'ensure_schedule']);
         add_action(self::CRON_HOOK, [self::class, 'scheduled_update']);
         add_action('admin_post_cm_fido_nodelist_update', [self::class, 'manual_update']);
@@ -50,6 +58,7 @@ final class CM_FIDO_Nodelist
     public static function deactivate(): void
     {
         wp_clear_scheduled_hook(self::CRON_HOOK);
+        wp_unschedule_hook(self::SOURCE_HOOK);
     }
 
     /** Install the table once on an existing installation after an update. */
@@ -431,8 +440,9 @@ final class CM_FIDO_Nodelist
     /** Ensure exactly one update event is scheduled according to settings. */
     public static function ensure_schedule(): void
     {
+        self::ensure_sources();
         $scheduled = wp_next_scheduled(self::CRON_HOOK);
-        if (empty(self::config()['enabled'])) {
+        if (empty(self::config()['enabled']) || self::source(0)['mode'] !== 'legacy') {
             if ($scheduled) {
                 wp_clear_scheduled_hook(self::CRON_HOOK);
             }
@@ -448,10 +458,15 @@ final class CM_FIDO_Nodelist
     {
         wp_clear_scheduled_hook(self::CRON_HOOK);
         $config = self::config();
-        if (empty($config['enabled'])) {
+        if (empty($config['enabled']) || self::source(0)['mode'] !== 'legacy') {
             return;
         }
 
+        self::schedule_download($config, self::CRON_HOOK, []);
+    }
+
+    private static function schedule_download(array $config, string $hook, array $args): void
+    {
         $timezone = wp_timezone();
         $now = new DateTimeImmutable('now', $timezone);
         $first_run = $now->setTime(3, 0, 0);
@@ -472,7 +487,7 @@ final class CM_FIDO_Nodelist
             }
         }
 
-        wp_schedule_event($first_run->getTimestamp(), $frequency, self::CRON_HOOK);
+        wp_schedule_event($first_run->getTimestamp(), $frequency, $hook, $args);
     }
 
     /** Save cron controls and reschedule the event. */
@@ -503,10 +518,11 @@ final class CM_FIDO_Nodelist
     public static function scheduled_update(): void
     {
         $config = self::config();
-        if (empty($config['enabled'])) {
+        if (empty($config['enabled']) || self::source(0)['mode'] !== 'legacy') {
             return;
         }
         $result = self::update_directory();
+        self::source_log(0, 'FidoNet download', $result);
         if (is_wp_error($result)) {
             // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Record operational nodelist updates for the site administrator.
             error_log('[cm_fido] Nodelist update failed: ' . $result->get_error_message());
@@ -526,7 +542,12 @@ final class CM_FIDO_Nodelist
     {
         self::require_admin();
         check_admin_referer('cm_fido_nodelist_update');
+        if (self::source(0)['mode'] !== 'legacy') {
+            self::set_notice('error', [__('Source changed. Check the current FidoNet settings.', 'anything-goes-bbs')]);
+            self::redirect_to_settings();
+        }
         $result = self::update_directory();
+        self::source_log(0, 'FidoNet download', $result);
         if (is_wp_error($result)) {
             $message = $result->get_error_message();
             // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Record operational nodelist updates for the site administrator.
@@ -560,27 +581,28 @@ final class CM_FIDO_Nodelist
     {
         self::require_admin();
         check_admin_referer('cm_fido_nodelist_upload');
-        $zone = filter_var($_POST['directory_zone'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>1,'max_range'=>65535]]);
+        $zone = filter_var($_POST['directory_zone'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0,'max_range'=>65535]]);
         $zones = self::isolated_zones();
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate the PHP upload before reading its private temporary path.
         $file = $_FILES['nodelist_file'] ?? [];
-        if ($zone === false || !isset($zones[$zone])) {
+        if ($zone === false || ($zone !== 0 && !isset($zones[$zone]))) {
             $result = new WP_Error('nodelist_zone_invalid', __('Select a configured isolated FTN zone.', 'anything-goes-bbs'));
         } elseif (($file['error'] ?? UPLOAD_ERR_NO_FILE) !== UPLOAD_ERR_OK || !is_string($file['tmp_name'] ?? null)
             || !is_uploaded_file($file['tmp_name'])) {
-            $result = new WP_Error('nodelist_upload_invalid', __('Choose a plain-text nodelist file and upload it again.', 'anything-goes-bbs'));
+            $result = new WP_Error('nodelist_upload_invalid', __('Choose a text or ZIP nodelist and upload it again.', 'anything-goes-bbs'));
         } else {
             // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Bounded read of the verified PHP upload. The file is never published.
             $body = file_get_contents($file['tmp_name'], false, null, 0, self::MAX_DOWNLOAD_BYTES);
-            $result = self::import_zone($zone, is_string($body) ? $body : '');
+            $result = self::import_source($zone, (string) $body, 'Manual upload');
+            self::source_log($zone, 'Manual upload', $result);
         }
         if (is_wp_error($result)) {
             self::set_notice('error', [$result->get_error_message()]);
         } else {
             self::set_notice('success', [sprintf(
-                /* translators: 1: edition identifier, 2: FTN zone number, 3: entry count. */
-                __('Nodelist %1$s is stored for zone %2$d (%3$d entries).', 'anything-goes-bbs'),
-                $result['edition'], $zone, $result['count']
+                /* translators: 1: edition identifier, 2: network or local AKA, 3: entry count. */
+                __('Nodelist %1$s is stored for %2$s (%3$d entries).', 'anything-goes-bbs'),
+                $result['edition'], $zones[$zone] ?? 'FidoNet', $result['count']
             )]);
         }
         self::redirect_to_settings();
@@ -672,29 +694,33 @@ final class CM_FIDO_Nodelist
     {
         $now = current_time('mysql', true);
         $option = self::state_option($directory);
-        wp_cache_delete($option, 'options');
-        $state = get_option($option, []);
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Compare against the committed edition under the import lock, including in long-lived workers.
+        $state = maybe_unserialize($wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, $option)));
+        if ($wpdb->last_error !== '') {
+            return new WP_Error('directory_read', __('Could not verify the current edition.', 'anything-goes-bbs'));
+        }
         if (!is_array($state)) {
             $state = [];
         }
+        $guard = self::check_edition($parsed, $state);
+        if (is_wp_error($guard)) { return $guard; }
         $state['last_checked_at'] = $now;
         $state['last_error'] = '';
 
-        if (!empty($state['content_sha256']) && hash_equals((string) $state['content_sha256'], $parsed['sha256'])) {
+        if (empty($parsed['rebuild']) && !empty($state['content_sha256']) && hash_equals((string) $state['content_sha256'], $parsed['sha256'])) {
             $state['edition'] = $parsed['edition'];
             $state['header'] = $parsed['header'];
-            update_option($option, $state, false);
+            $state['crc'] = $parsed['crc'];
+            if (!update_option($option, $state, false) && get_option($option) !== $state) {
+                return new WP_Error('directory_state', __('Could not save the checked edition.', 'anything-goes-bbs'));
+            }
             return [
                 'changed' => false,
                 'edition' => $parsed['edition'],
                 'count' => (int) ($state['entry_count'] ?? 0),
                 'updated_at' => (string) ($state['last_updated_at'] ?? ''),
             ];
-        }
-
-        $stored = self::replace_entries($parsed['entries'], $directory);
-        if (is_wp_error($stored)) {
-            return $stored;
         }
 
         $state = [
@@ -707,7 +733,10 @@ final class CM_FIDO_Nodelist
             'last_updated_at' => $now,
             'last_error' => '',
         ];
-        update_option($option, $state, false);
+        $stored = self::replace_entries($parsed['entries'], $directory, $state);
+        if (is_wp_error($stored)) {
+            return $stored;
+        }
 
         return [
             'changed' => true,
@@ -889,13 +918,17 @@ final class CM_FIDO_Nodelist
     }
 
     /** Replace only this directory in a single transaction after a complete parse. */
-    private static function replace_entries(array $entries, int $directory)
+    private static function replace_entries(array $entries, int $directory, array $state)
     {
         global $wpdb;
         $table = self::table_name();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
         $table_status = $wpdb->get_row($wpdb->prepare('SHOW TABLE STATUS WHERE Name=%s', $table), ARRAY_A);
-        if (strcasecmp((string) ($table_status['Engine'] ?? ''), 'InnoDB') !== 0 || $wpdb->query('START TRANSACTION') === false) {
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Edition metadata must roll back with the entries.
+        $options_status = $wpdb->get_row($wpdb->prepare('SHOW TABLE STATUS WHERE Name=%s', $wpdb->options), ARRAY_A);
+        if (strcasecmp((string) ($table_status['Engine'] ?? ''), 'InnoDB') !== 0
+            || strcasecmp((string) ($options_status['Engine'] ?? ''), 'InnoDB') !== 0
+            || $wpdb->query('START TRANSACTION') === false) {
             return new WP_Error('nodelist_transaction_failed', __('Updating a nodelist requires transactional database storage.', 'anything-goes-bbs'));
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
@@ -913,11 +946,21 @@ final class CM_FIDO_Nodelist
                 return new WP_Error('nodelist_insert_failed', __('A database error occurred while importing the nodelist. The previous directory was preserved.', 'anything-goes-bbs'));
             }
         }
+        $option = self::state_option($directory);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Commit edition and node rows together before exposing the new edition to other workers.
+        $saved = $wpdb->query($wpdb->prepare(
+            "INSERT INTO %i (option_name,option_value,autoload) VALUES (%s,%s,'no')
+             ON DUPLICATE KEY UPDATE option_value=VALUES(option_value), autoload='no'",
+            $wpdb->options, $option, maybe_serialize($state)
+        ));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
-        if ($wpdb->query('COMMIT') === false) {
+        if ($saved === false || $wpdb->query('COMMIT') === false) {
             $wpdb->query('ROLLBACK');
             return new WP_Error('nodelist_commit_failed', __('The nodelist update could not be committed.', 'anything-goes-bbs'));
         }
+        wp_cache_delete($option, 'options');
+        wp_cache_delete('notoptions', 'options');
+        wp_cache_delete('alloptions', 'options');
         return true;
     }
 
@@ -1004,6 +1047,8 @@ final class CM_FIDO_Nodelist
                 <?php if (!empty($state['last_error'])) : ?><tr><th scope="row"><?php echo esc_html__('Last error', 'anything-goes-bbs'); ?></th><td><?php echo esc_html((string) $state['last_error']); ?></td></tr><?php endif; ?>
             </tbody>
         </table>
+        <?php self::source_panel(); ?>
+        <?php if (self::source(0)['mode'] === 'legacy') : ?>
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post" style="margin-top: 12px">
             <input type="hidden" name="action" value="cm_fido_nodelist_update" />
             <?php wp_nonce_field('cm_fido_nodelist_update'); ?>
@@ -1032,6 +1077,7 @@ final class CM_FIDO_Nodelist
             <?php submit_button(__('Save nodelist schedule', 'anything-goes-bbs'), 'secondary'); ?>
         </form>
 
+        <?php endif; ?>
         <?php $zones = self::isolated_zones(); ?>
         <?php if ($zones !== []) : ?>
             <h3><?php esc_html_e('Isolated-zone nodelists', 'anything-goes-bbs'); ?></h3>
@@ -1055,15 +1101,22 @@ final class CM_FIDO_Nodelist
                     <?php endforeach; ?>
                 </tbody>
             </table>
+        <?php endif; ?>
             <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post" enctype="multipart/form-data" style="margin-top: 12px">
                 <input type="hidden" name="action" value="cm_fido_nodelist_upload" />
                 <?php wp_nonce_field('cm_fido_nodelist_upload'); ?>
-                <?php self::render_directory_selector(false); ?>
-                <label><?php esc_html_e('Plain-text nodelist', 'anything-goes-bbs'); ?> <input type="file" name="nodelist_file" required /></label>
-                <?php submit_button(__('Upload zone nodelist', 'anything-goes-bbs'), 'secondary', 'submit', false); ?>
-                <p class="description"><?php esc_html_e('Upload a full, uncompressed nodelist for the selected zone. A valid upload replaces that zone’s previous edition.', 'anything-goes-bbs'); ?></p>
+                <label><?php esc_html_e('Upload destination', 'anything-goes-bbs'); ?>
+                    <select name="directory_zone" required>
+                        <option value=""><?php esc_html_e('Select network', 'anything-goes-bbs'); ?></option>
+                        <?php foreach ([0=>'FidoNet'] + $zones as $id => $label) : ?>
+                            <option value="<?php echo (int) $id; ?>"><?php echo esc_html($label); ?></option>
+                        <?php endforeach; ?>
+                    </select>
+                </label>
+                <label><?php esc_html_e('Text or ZIP nodelist', 'anything-goes-bbs'); ?> <input type="file" name="nodelist_file" required /></label>
+                <?php submit_button(__('Upload nodelist', 'anything-goes-bbs'), 'secondary', 'submit', false); ?>
+                <p class="description"><?php esc_html_e('Upload a complete text or ZIP nodelist for the selected directory.', 'anything-goes-bbs'); ?></p>
             </form>
-        <?php endif; ?>
 
         <h3><?php echo esc_html__('Search stored nodes', 'anything-goes-bbs'); ?></h3>
         <div class="cm-fido-directory-search">
