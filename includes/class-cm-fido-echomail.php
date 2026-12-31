@@ -2681,6 +2681,7 @@ final class CM_FIDO_EchoMail
             <p><label><?php esc_html_e('Request', 'anything-goes-bbs'); ?> <select name="command" required>
                 <option value="list"><?php esc_html_e('List available areas (%LIST)', 'anything-goes-bbs'); ?></option>
                 <option value="query"><?php esc_html_e('List my current links (%QUERY)', 'anything-goes-bbs'); ?></option>
+                <option value="help"><?php esc_html_e('Request help (%HELP)', 'anything-goes-bbs'); ?></option>
                 <option value="subscribe"><?php esc_html_e('Request an area link (+TAG)', 'anything-goes-bbs'); ?></option>
                 <option value="unsubscribe"><?php esc_html_e('Request an area unlink (-TAG)', 'anything-goes-bbs'); ?></option>
             </select></label>
@@ -2704,6 +2705,8 @@ final class CM_FIDO_EchoMail
             $command = '%LIST';
         } elseif ($operation === 'query') {
             $command = '%QUERY';
+        } elseif ($operation === 'help') {
+            $command = '%HELP';
         } elseif (in_array($operation, ['subscribe', 'unsubscribe'], true)) {
             $tag = self::normalize_areafix_area_tag(sanitize_text_field((string) wp_unslash($_POST['area_tag'] ?? '')));
             if ($tag !== null) {

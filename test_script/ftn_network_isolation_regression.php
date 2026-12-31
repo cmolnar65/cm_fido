@@ -277,6 +277,40 @@ try {
     $disabled = CM_FIDO_Settings::sanitize(['_card'=>'binkp','binkp_port'=>24554]);
     ftn_check($disabled['binkp_debug_until'] === 0, 'unchecking outbound debug disables it immediately');
     $settings['binkp_debug_until'] = 0;
+
+    ob_start();
+    (new ReflectionMethod(CM_FIDO_EchoMail::class, 'render_areafix_panel'))->invoke(null);
+    $panel = ob_get_clean();
+    ftn_check(str_contains($panel, 'value="help"') && str_contains($panel, '%HELP') && !str_contains($panel, 'test-areafix'),
+        'Remote AreaFix offers help without displaying the password');
+    $saved_post = $_POST;
+    $saved_request = $_REQUEST;
+    $redirect = new RuntimeException('Intercept the admin redirect');
+    $stop = static fn() => throw $redirect;
+    add_filter('wp_redirect', $stop);
+    try {
+        $_POST = $_REQUEST = ['_wpnonce'=>wp_create_nonce('cm_fido_echo_areafix_request'),
+            'peer_address'=>$hub, 'command'=>'help', 'area_tag'=>''];
+        CM_FIDO_EchoMail::areafix_request();
+    } catch (RuntimeException $error) {
+        if ($error !== $redirect) {
+            throw $error;
+        }
+    } finally {
+        remove_filter('wp_redirect', $stop);
+        $_POST = $saved_post;
+        $_REQUEST = $saved_request;
+        delete_transient('cm_fido_echomail_areafix_notice_' . $administrator);
+    }
+    $help = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE recipient_address=%s AND body=%s AND status=%s',
+        $outbox,$hub,'%HELP','queued'));
+    ftn_check($help && $help->origin_aka === $local && $help->next_hop_address === $hub
+        && $help->route_id === 'areafix-direct' && $help->to_name === 'AreaFix' && $help->subject !== 'test-areafix',
+        'Help queues directly to the selected peer without an area tag or stored plaintext password');
+    [$event,$packet] = ftn_exchange($root,$nodes[1],$local,[CM_FIDO_Messages::class,'process_outbound_queue']);
+    ftn_check(str_contains($packet,"test-areafix\0\x01INTL $zone:100/100 $zone:100/999\r")
+        && str_ends_with($packet,"\r%HELP\r\0\0\0"), 'AreaFix sends the saved password and just %HELP on its own line');
+
     ftn_check(!is_wp_error(CM_FIDO_EchoMail::nntp_submit((int) $administrator,$isolation_area,'Outbound ' . $token,'A local echomail post.',0)),
         'local echomail composer queues the isolated area');
     ftn_check((int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE status=%s AND area_id<>%d',
@@ -331,6 +365,7 @@ try {
     $wpdb->delete($outbox,['subject'=>$token]);
     $wpdb->delete($outbox,['subject'=>$second_subject]);
     $wpdb->delete($outbox,['body'=>$areafix_command]);
+    if (isset($help->id)) { $wpdb->delete($outbox, ['id'=>$help->id]); }
     $files = new RecursiveIteratorIterator(new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS),
         RecursiveIteratorIterator::CHILD_FIRST);
     foreach ($files as $file) {

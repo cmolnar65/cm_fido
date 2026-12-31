@@ -569,7 +569,7 @@ final class CM_FIDO_Messages
                 continue;
             }
             $command = strtoupper(trim((string) $command));
-            if ($filefix ? !self::valid_filefix_command($command) : !preg_match('/^(?:%LIST|%QUERY|[+-](?![+\-%])[\x21-\x7E]{1,64})$/D', $command)) {
+            if ($filefix ? !self::valid_filefix_command($command) : !preg_match('/^(?:%LIST|%QUERY|%HELP|[+-](?![+\-%])[\x21-\x7E]{1,64})$/D', $command)) {
                 return ['success' => false, 'message' => __('The AreaFix command is invalid.', 'anything-goes-bbs')];
             }
             $clean_commands[] = $command;
