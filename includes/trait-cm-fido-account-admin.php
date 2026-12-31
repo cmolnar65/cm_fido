@@ -137,15 +137,30 @@ trait CM_FIDO_Account_Admin
         $cards=CM_FIDO_BPQ_Import::users_table();
         $accounts=self::table();
         $profiles=$wpdb->prefix.'cm_fido_packet_users';
+        // Core and BBS tables can have different character sets and collations.
+        // Normalize before COALESCE and UNION so search and sorting use the same rules.
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM (
-            SELECT p.id pid,COALESCE(p.wordpress_user_id,a.wp_id,0) uid,COALESCE(p.caller_login,w.user_login,p.callsign) login,
-                w.user_login web,p.full_name name,p.callsign,IF(pr.approval_status='pending' OR pr.requested_callsign<>'','pending',COALESCE(NULLIF(p.caller_state,''),IF(p.approved,'approved','disabled'))) state,
+            SELECT p.id pid,COALESCE(p.wordpress_user_id,a.wp_id,0) uid,
+                COALESCE(CONVERT(p.caller_login USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                         CONVERT(w.user_login USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                         CONVERT(p.callsign USING utf8mb4) COLLATE utf8mb4_unicode_ci) login,
+                CONVERT(w.user_login USING utf8mb4) COLLATE utf8mb4_unicode_ci web,
+                CONVERT(p.full_name USING utf8mb4) COLLATE utf8mb4_unicode_ci name,
+                CONVERT(p.callsign USING utf8mb4) COLLATE utf8mb4_unicode_ci callsign,
+                CONVERT(IF(pr.approval_status='pending' OR pr.requested_callsign<>'','pending',
+                    COALESCE(NULLIF(p.caller_state,''),IF(p.approved,'approved','disabled'))) USING utf8mb4) COLLATE utf8mb4_unicode_ci state,
                 p.source_flags flags,a.status,pr.bbs_user,pr.excluded
             FROM %i p LEFT JOIN %i a ON a.packet_id=p.id LEFT JOIN %i w ON w.ID=COALESCE(p.wordpress_user_id,a.wp_id)
             LEFT JOIN %i pr ON pr.user_id=w.ID
             UNION ALL
-            SELECT 0,w.ID,w.user_login,w.user_login,w.display_name,COALESCE(NULLIF(pr.callsign,''),pr.requested_callsign),
-                IF(pr.requested_callsign<>'','pending',COALESCE(pr.approval_status,'web')),0,a.status,pr.bbs_user,pr.excluded
+            SELECT 0,w.ID,
+                CONVERT(w.user_login USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                CONVERT(w.user_login USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                CONVERT(w.display_name USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                COALESCE(NULLIF(CONVERT(pr.callsign USING utf8mb4) COLLATE utf8mb4_unicode_ci,''),
+                         CONVERT(pr.requested_callsign USING utf8mb4) COLLATE utf8mb4_unicode_ci),
+                CONVERT(IF(pr.requested_callsign<>'','pending',COALESCE(pr.approval_status,'web')) USING utf8mb4) COLLATE utf8mb4_unicode_ci,
+                0,a.status,pr.bbs_user,pr.excluded
             FROM %i w LEFT JOIN %i pr ON pr.user_id=w.ID LEFT JOIN %i a ON a.wp_id=w.ID
             LEFT JOIN %i p ON p.wordpress_user_id=w.ID WHERE p.id IS NULL AND a.packet_id IS NULL
             ) directory WHERE (%d=0 OR state='pending') AND (login LIKE %s OR web LIKE %s OR name LIKE %s OR callsign LIKE %s)
