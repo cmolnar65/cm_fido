@@ -76,7 +76,35 @@ if ($mode==='outbox') {
     }
     exit;
 }
+if ($mode==='echo') {
+    $now = gmdate('Y-m-d H:i:s');
+    if (!$wpdb->insert(CM_FIDO_EchoMail::areas_table(), [
+        'area_tag'=>'WEBTEST'.$id, 'display_name'=>'Fixture discussions', 'enabled'=>1,
+        'description'=>str_repeat('LongDescription',8), 'created_at'=>$now, 'updated_at'=>$now,
+    ])) throw new RuntimeException($wpdb->last_error);
+    $area = $wpdb->insert_id;
+    foreach ([1,2] as $number) {
+        if (!$wpdb->insert(CM_FIDO_EchoMail::messages_table(), [
+            'area_id'=>$area, 'message_number'=>$number, 'thread_root_number'=>1,
+            'subject'=>$number === 1 ? str_repeat('LongSubject',12) : 'Fixture reply',
+            'author_name'=>'Test caller', 'body'=>'Discussion body', 'control_data'=>'{}',
+            'dedupe_key'=>hash('sha256',"fixture-$id-$number"), 'created_at'=>$now,
+        ])) throw new RuntimeException($wpdb->last_error);
+    }
+    update_option('mail_workspace_echo_'.$id,$area);
+    exit;
+}
 if ($mode==='cleanup') {
+    delete_transient('cm_fido_list_echo_'.hash('sha256','workspace'.$id));
+    $area = get_option('mail_workspace_echo_'.$id);
+    if ($area) {
+        foreach ([CM_FIDO_EchoMail::messages_table(), CM_FIDO_EchoMail::thread_state_table(),
+            $wpdb->prefix.'cm_fido_echo_user_area_state'] as $table) {
+            $wpdb->delete($table,['area_id'=>$area]);
+        }
+        $wpdb->delete(CM_FIDO_EchoMail::areas_table(),['id'=>$area]);
+        delete_option('mail_workspace_echo_'.$id);
+    }
     $wpdb->delete($wpdb->prefix.'cm_fido_outbox',['sender_user_id'=>$id]);
     $wpdb->delete(CM_FIDO_Packet_Bulletins::outgoing_table(),['from_user_id'=>$id]);
     $wpdb->delete(CM_FIDO_Packet_Bulletins::deferred_table(),['recipient_user_id'=>$id,'bid_key'=>'WEBTEST'.$id]);
@@ -109,6 +137,9 @@ if ($mode==='terminal') {
 if ($mode!=='request') exit(2);
 wp_set_current_user($id);
 $request=json_decode(base64_decode($argv[3] ?? ''),true,16,JSON_THROW_ON_ERROR);
+if (str_contains($request["path"] ?? "", "/echomail/") || str_contains($request["body"] ?? "", "cm_fido_echo_view_mode")) {
+    $_COOKIE[LOGGED_IN_COOKIE] = "fixture|2000000000|workspace$id|fixture";
+}
 parse_str($request['query'],$_GET);
 parse_str($request['body'],$posted);
 $_POST=wp_slash($posted);
@@ -119,6 +150,14 @@ add_filter('wp_redirect',static function (string $location,int $status): string 
     echo 'FIXTURE_REDIRECT '.json_encode([$location,$status]);
     exit;
 },10,2);
+if (($_POST['action'] ?? '') === 'cm_fido_echo_view_mode') CM_FIDO_EchoMail::view_mode_action();
+if (preg_match('~/echomail/(?:([^/]+)/(?:(thread/)?([0-9]+)/)?)?$~', $request['path'] ?? '', $match)) {
+    $view = isset($match[3]) ? ($match[2] ? 'thread' : 'message') : (isset($match[1]) ? 'area' : 'groups');
+    set_query_var('cm_fido_route','echomail-'.$view);
+    set_query_var('cm_fido_echo_area',$match[1] ?? '');
+    set_query_var('cm_fido_echo_number',(int)($match[3] ?? 0));
+    CM_FIDO_EchoMail::dispatch_route();
+}
 if (preg_match('~/(netmail|packet/personal)/(?:([0-9]+)/)?$~', $request['path'] ?? '', $match)) {
     $ftn = $match[1] === 'netmail';
     set_query_var('cm_fido_route', ($ftn ? 'netmail' : 'packet-personal').(isset($match[2]) ? '-message' : ''));

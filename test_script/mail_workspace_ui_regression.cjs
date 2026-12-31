@@ -45,6 +45,55 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         assert.doesNotMatch(php('terminal', String(second.id)), /GUIDE TOUR covers/);
         console.log('PASS: First-login tour steps, persistent dismissal and terminal replay');
 
+        php('echo', String(first.id));
+        const checkEcho = async (selector, columns) => {
+            await page.addStyleTag({path:resolve(__dirname,'../assets/cm-fido-netmail.css')});
+            const table = page.locator(selector);
+            assert.deepEqual(await table.locator('th').allTextContents(), columns);
+            assert.deepEqual(await table.locator('tbody tr').first().locator('td').evaluateAll(
+                cells => cells.map(cell => cell.dataset.label)), columns);
+            for (const width of [1280,360]) {
+                await page.setViewportSize({width,height:800});
+                assert.equal(await table.locator('td').first().evaluate(el=>getComputedStyle(el).display),width===360?'block':'table-cell');
+                assert.ok(await table.evaluate(el=>el.scrollWidth<=el.clientWidth+1 && el.getBoundingClientRect().right<=innerWidth));
+            }
+        };
+        await page.goto(new URL('echomail/',first.home).href);
+        await checkEcho('.echo-areas',['Area','Description','Unread','Total','Preferences']);
+        await page.addScriptTag({path:resolve(__dirname,'../assets/cm-fido-area-preferences.js')});
+        const area = page.locator('.echo-areas tr').filter({hasText:'Fixture discussions'});
+        assert.equal(await area.locator('.mailbox-unread').innerText(),'2');
+        for (const field of ['subscriptions','downloads']) {
+            const box = area.locator('input[name="'+field+'[]"]');
+            for (const choice of ['all','none']) {
+                await page.locator('[data-area-column="'+field+'"] [data-check="'+choice+'"]').click();
+                assert.equal(await box.isChecked(),choice==='all');
+            }
+        }
+        await area.locator('a').click();
+        await checkEcho('.echo-messages',['Msg #','Started by','Subject','Latest post','Messages']);
+        assert.equal(await page.locator('.cm-fido-echo-message-count').innerText(),'2');
+        assert.match(await page.locator('.echo-messages a').getAttribute('href'),/thread\/1\/$/);
+        await page.getByRole('button',{name:'Show all messages'}).click();
+        await page.getByRole('button',{name:'Group replies'}).waitFor();
+        await checkEcho('.echo-messages',['Msg #','From','Subject','Date and time']);
+        assert.equal(await page.locator('.echo-messages .is-unread').count(),2);
+        await page.getByRole('link',{name:'Show Unread'}).click();
+        await page.locator('a[aria-current=true]').filter({hasText:'Show Unread'}).waitFor();
+        await page.getByRole('link',{name:'Fixture reply'}).click();
+        await page.getByText('Discussion body').first().waitFor();
+        caller = second;
+        await page.goto(new URL('echomail/',first.home).href);
+        await area.locator('a').click();
+        await page.locator('.echo-messages a').click();
+        await page.locator('.cm-fido-echo-thread-heading').waitFor();
+        assert.equal(await page.locator('.cm-fido-echo-thread-message.cm-fido-echo-unread').count(),2);
+        await page.goto(new URL('echomail/',first.home).href);
+        assert.equal(await area.locator('td').nth(2).innerText(),'0');
+        caller = first;
+        await page.setViewportSize({width:390,height:800});
+        console.log('PASS: Echomail area choices, responsive threads, individual messages and unread navigation');
+
         const headers = ['ID','Mode / route','From','Subject','Date and time','Status'];
         php('outbox', String(first.id));
         php('outbox', String(second.id));

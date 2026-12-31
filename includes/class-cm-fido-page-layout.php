@@ -76,6 +76,27 @@ final class CM_FIDO_Page_Layout
         <?php
     }
 
+    public static function area_preference_controls(): void
+    {
+        ?>
+        <?php foreach (['subscriptions' => __('Subscribe', 'anything-goes-bbs'), 'downloads' => __('Download', 'anything-goes-bbs')] as $column => $label) : ?>
+            <div class="cm-fido-area-choice-heading">
+                <?php
+                /* translators: %s: Area preference column heading, Subscribe or Download. */
+                $checkAll = sprintf(__('%s: check all', 'anything-goes-bbs'), $label);
+                /* translators: %s: Area preference column heading, Subscribe or Download. */
+                $uncheckAll = sprintf(__('%s: uncheck all', 'anything-goes-bbs'), $label);
+                ?>
+                <span><?php echo esc_html($label); ?></span>
+                <div class="cm-fido-area-bulk" data-area-column="<?php echo esc_attr($column); ?>" hidden>
+                    <button type="button" data-check="all" aria-label="<?php echo esc_attr($checkAll); ?>"><?php esc_html_e('All', 'anything-goes-bbs'); ?></button>
+                    <button type="button" data-check="none" aria-label="<?php echo esc_attr($uncheckAll); ?>"><?php esc_html_e('None', 'anything-goes-bbs'); ?></button>
+                </div>
+            </div>
+        <?php endforeach; ?>
+        <?php
+    }
+
     public static function area_list_header(bool $echomail, bool $preferences = false): void
     {
         ?>
@@ -89,21 +110,7 @@ final class CM_FIDO_Page_Layout
                 <?php endif; ?>
             </div>
             <?php if ($preferences) : ?>
-                <?php foreach (['subscriptions' => __('Subscribe', 'anything-goes-bbs'), 'downloads' => __('Download', 'anything-goes-bbs')] as $column => $label) : ?>
-                    <div class="cm-fido-area-choice-heading">
-                        <?php
-                        /* translators: %s: Area preference column heading, Subscribe or Download. */
-                        $checkAll = sprintf(__('%s: check all', 'anything-goes-bbs'), $label);
-                        /* translators: %s: Area preference column heading, Subscribe or Download. */
-                        $uncheckAll = sprintf(__('%s: uncheck all', 'anything-goes-bbs'), $label);
-                        ?>
-                        <span><?php echo esc_html($label); ?></span>
-                        <div class="cm-fido-area-bulk" data-area-column="<?php echo esc_attr($column); ?>" hidden>
-                            <button type="button" data-check="all" aria-label="<?php echo esc_attr($checkAll); ?>"><?php esc_html_e('All', 'anything-goes-bbs'); ?></button>
-                            <button type="button" data-check="none" aria-label="<?php echo esc_attr($uncheckAll); ?>"><?php esc_html_e('None', 'anything-goes-bbs'); ?></button>
-                        </div>
-                    </div>
-                <?php endforeach; ?>
+                <?php self::area_preference_controls(); ?>
             <?php endif; ?>
         </li>
         <?php

@@ -1149,6 +1149,15 @@ final class CM_FIDO_EchoMail
         exit;
     }
 
+    private static function open_list(string $label, string $class, array $columns): void
+    {
+        echo '<div class="cm-fido-mailbox"><table class="mailbox-list ' . esc_attr($class) . '" aria-label="' . esc_attr($label) . '"><thead><tr>';
+        foreach ($columns as $heading) {
+            echo '<th scope="col">' . esc_html($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody>';
+    }
+
     private static function render_groups(): void
     {
         global $wpdb;
@@ -1167,27 +1176,46 @@ final class CM_FIDO_EchoMail
             return;
         }
         $preferences = CM_FIDO_QWK_Web::open_area_preferences('echo');
-        echo '<ul class="cm-fido-area-index cm-fido-area-index-echo'
-            . ($preferences !== null ? ' cm-fido-area-index-preferences' : '') . '" role="list">';
-        CM_FIDO_Page_Layout::area_list_header(true, $preferences !== null);
-        foreach ($areas as $area) {
-            echo '<li class="cm-fido-area-index-row">';
-            CM_FIDO_Page_Layout::area_list_link(
-                self::area_url((string) $area->area_tag),
-                (string) $area->area_tag,
-                (string) $area->display_name,
-                (int) $area->unread_count,
-                (int) $area->message_count,
-                null,
-                (bool) $area->moderated,
-                (string) $area->description
-            );
-            if ($preferences !== null) {
-                CM_FIDO_QWK_Web::area_preference_checkboxes($preferences[(int) $area->id] ?? null, (string) $area->area_tag);
-            }
-            echo '</li>';
+        $columns = [
+            'area' => __('Area', 'anything-goes-bbs'),
+            'description' => __('Description', 'anything-goes-bbs'),
+            'unread' => __('Unread', 'anything-goes-bbs'),
+            'total' => __('Total', 'anything-goes-bbs'),
+        ];
+        if ($preferences !== null) {
+            $columns['choices'] = __('Preferences', 'anything-goes-bbs');
+            echo '<div class="echo-bulk">';
+            CM_FIDO_Page_Layout::area_preference_controls();
+            echo '</div>';
         }
-        echo '</ul>';
+        self::open_list(__('Echomail groups', 'anything-goes-bbs'), 'echo-areas', $columns);
+        foreach ($areas as $area) {
+            $tag = (string) $area->area_tag;
+            $title = trim((string) $area->display_name) ?: $tag;
+            $unread = (int) $area->unread_count;
+            ?>
+            <tr class="<?php echo $unread ? 'is-unread' : 'is-read'; ?>">
+                <td data-label="<?php echo esc_attr($columns['area']); ?>">
+                    <a href="<?php echo esc_url(self::area_url($tag)); ?>"><?php echo esc_html($title); ?></a>
+                    <?php if (strcasecmp($tag, $title) !== 0) : ?>
+                        <small class="mailbox-detail"><?php echo esc_html($tag); ?></small>
+                    <?php endif; ?>
+                    <?php if ($area->moderated) : ?>
+                        <span class="mailbox-state"><?php esc_html_e('Moderated', 'anything-goes-bbs'); ?></span>
+                    <?php endif; ?>
+                </td>
+                <td data-label="<?php echo esc_attr($columns['description']); ?>"><?php echo esc_html($area->description !== '' ? $area->description : '—'); ?></td>
+                <td data-label="<?php echo esc_attr($columns['unread']); ?>"><span class="<?php echo $unread ? 'mailbox-unread' : 'mailbox-state'; ?>"><?php echo esc_html(number_format_i18n($unread)); ?></span></td>
+                <td data-label="<?php echo esc_attr($columns['total']); ?>"><?php echo esc_html(number_format_i18n((int) $area->message_count)); ?></td>
+                <?php if ($preferences !== null) : ?>
+                    <td data-label="<?php echo esc_attr($columns['choices']); ?>">
+                        <?php CM_FIDO_QWK_Web::area_preference_checkboxes($preferences[(int) $area->id] ?? null, $tag); ?>
+                    </td>
+                <?php endif; ?>
+            </tr>
+            <?php
+        }
+        echo '</tbody></table></div>';
         if ($preferences !== null) {
             CM_FIDO_QWK_Web::close_area_preferences();
         }
@@ -1239,34 +1267,42 @@ final class CM_FIDO_EchoMail
             echo '<div class="cm-fido-mail-empty">' . esc_html($unread_only ? __('No unread messages on this page.', 'anything-goes-bbs') : __('There are no published messages on this page.', 'anything-goes-bbs')) . '</div>';
         }
         if ($rows) {
-            echo '<ul class="cm-fido-message-list">';
+            $columns = [
+                'number' => __('Msg #', 'anything-goes-bbs'),
+                'author' => $grouped ? __('Started by', 'anything-goes-bbs') : __('From', 'anything-goes-bbs'),
+                'subject' => __('Subject', 'anything-goes-bbs'),
+                'date' => $grouped ? __('Latest post', 'anything-goes-bbs') : __('Date and time', 'anything-goes-bbs'),
+            ];
+            if ($grouped) {
+                $columns['count'] = __('Messages', 'anything-goes-bbs');
+            }
+            self::open_list($grouped ? __('Conversations', 'anything-goes-bbs') : __('Messages', 'anything-goes-bbs'), 'echo-messages', $columns);
             foreach ($rows as $row) {
                 $url = $grouped ? self::thread_url((string) $area->area_tag, (int) $row->thread_root_number) : self::message_url((string) $area->area_tag, (int) $row->message_number);
                 $created_at = $grouped ? $row->latest_created_at : $row->created_at;
                 $created = get_date_from_gmt($created_at, get_option('date_format') . ' ' . get_option('time_format'));
                 $unread = $grouped ? (int) $row->unread_count > 0 : !empty($row->is_unread);
-                $row_type = $grouped ? 'cm-fido-echo-group-row' : 'cm-fido-echo-single-row';
-                echo '<li class="cm-fido-message-row cm-fido-echo-list-row ' . esc_attr($row_type . ($unread ? ' cm-fido-echo-unread' : '')) . '">';
-                /* translators: Echomail message number. */
-                echo '<span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'anything-goes-bbs'), number_format_i18n((int) $row->message_number))) . '</span>';
-                echo '<a class="cm-fido-message-subject" href="' . esc_url($url) . '">';
-                if ($grouped) {
-                    echo '<span class="cm-fido-echo-expand-icon" aria-hidden="true">&#9662;</span>';
-                }
-                echo '<span class="cm-fido-echo-subject-text">' . esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'anything-goes-bbs')) . '</span></a>';
-                if ($grouped) {
-                    $count = (int) $row->message_count;
-                    /* translators: Number of messages in the conversation. */
-                    $count_label = sprintf(_n('%s message in conversation', '%s messages in conversation', $count, 'anything-goes-bbs'), number_format_i18n($count));
-                    echo '<span class="cm-fido-echo-message-count" aria-label="' . esc_attr($count_label) . '" title="' . esc_attr($count_label) . '">' . esc_html(number_format_i18n($count)) . '</span>';
-                }
-                echo '<time class="cm-fido-message-date">' . esc_html($created) . '</time>';
-                if (!$grouped) {
-                    echo '<span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->author_name) . '">' . esc_html($row->author_name) . '</span>';
-                }
-                echo '</li>';
+                ?>
+                <tr class="<?php echo $unread ? 'is-unread' : 'is-read'; ?>">
+                    <td data-label="<?php echo esc_attr($columns['number']); ?>"><?php echo esc_html(number_format_i18n((int) $row->message_number)); ?></td>
+                    <td data-label="<?php echo esc_attr($columns['author']); ?>"><?php echo esc_html($row->author_name); ?></td>
+                    <td data-label="<?php echo esc_attr($columns['subject']); ?>">
+                        <?php if ($unread) : ?>
+                            <span class="mailbox-unread"><?php esc_html_e('Unread', 'anything-goes-bbs'); ?></span>
+                        <?php endif; ?>
+                        <a href="<?php echo esc_url($url); ?>">
+                            <?php if ($grouped) : ?><span class="cm-fido-echo-expand-icon" aria-hidden="true">&#9662;</span><?php endif; ?>
+                            <?php echo esc_html($row->subject !== '' ? $row->subject : __('(no subject)', 'anything-goes-bbs')); ?>
+                        </a>
+                    </td>
+                    <td data-label="<?php echo esc_attr($columns['date']); ?>"><time><?php echo esc_html($created); ?></time></td>
+                    <?php if ($grouped) : ?>
+                        <td data-label="<?php echo esc_attr($columns['count']); ?>"><span class="mailbox-state cm-fido-echo-message-count"><?php echo esc_html(number_format_i18n((int) $row->message_count)); ?></span></td>
+                    <?php endif; ?>
+                </tr>
+                <?php
             }
-            echo '</ul>';
+            echo '</tbody></table></div>';
         }
         if ($page > 1 || count($rows) === self::PAGE_SIZE) {
             echo '<nav class="cm-fido-mail-pagination">';
