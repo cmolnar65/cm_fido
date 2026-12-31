@@ -49,3 +49,13 @@ For an existing linked pair, sharing requires both passwords. A new reservation 
 ## Development evidence
 
 The CLI account regression requires an empty disposable WordPress installation with one administrator and the plugin enabled. It creates users and persistent fixtures. Never point it at an installed BBS. Set CM_FIDO_TEST_WP_ROOT to the disposable WordPress root and CM_FIDO_ACCOUNT_TEST to disposable. Run php test_script/account_migration_regression.php. Mail delivery is intercepted. The poll comparison uses the existing inbound FBB handler in memory. The AX/IP, FBB and terminal regressions are separate from installed acceptance and WordPress Plugin Check.
+
+### Fresh terminal caller regression
+
+Use a separate, newly installed disposable single-site WordPress with one administrator, no packet cards and this plugin active. The test changes registration settings, creates synthetic users and stores messages. It intercepts WordPress mail and exercises the terminal session in memory. With the same environment variables described above, run
+
+```bash
+php test_script/terminal_account_lifecycle_regression.php
+```
+
+This covers approval, automatic Subscriber reservation, emergency recovery, shared activation, password changes through the terminal and WordPress profile handler, and mailbox isolation. Discard the test site after the run. Use a fresh site for each repeat.
