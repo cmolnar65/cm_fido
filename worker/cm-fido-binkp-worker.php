@@ -1238,6 +1238,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
     $feed = cm_fido_binkp_file_feed($system, $event, $peer, $authenticated);
     $outbound = cm_fido_binkp_claim_outbound_packets($event['remote_akas'], $system, $peer, $authenticated);
     $outbound_by_name = [];
+    $traces = [];
     $remote_eob = false;
     try {
     if ($feed && class_exists('CM_FIDO_File_Hatch')) {
@@ -1251,6 +1252,23 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
         $outbound = array_merge($outbound, $hatches);
     }
     foreach ($outbound as $index => $packet) {
+        if (!isset($packet['hatch_id'])) {
+            // The listener may have started before debug was switched on or off.
+            if (!isset($debug_system)) {
+                $debug_system = $system;
+                try {
+                    global $wpdb;
+                    $option = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM %i WHERE option_name=%s",
+                        $wpdb->options, CM_FIDO_Settings::OPTION_NAME));
+                    $current = maybe_unserialize($option);
+                    $debug_system['binkp_debug_until'] = (int) ($current['binkp_debug_until'] ?? 0);
+                } catch (Throwable $ignored) {
+                    $debug_system['binkp_debug_until'] = 0;
+                }
+            }
+            $traces[$index] = CM_FIDO_BinkP_Client::debug_offer($debug_system, $packet['address'],
+                $packet['filename'], $packet['bytes'], $packet['mtime']);
+        }
         $size = strlen((string) $packet['bytes']);
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_FILE, $packet['filename'] . ' ' . $size . ' ' . $packet['mtime'] . ' 0');
         cm_fido_binkp_send_data_bytes($stream, (string) $packet['bytes']);
@@ -1329,6 +1347,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
             continue;
         }
         if ($id === CM_FIDO_BINKP_EOB) {
+            foreach ($traces as $trace) CM_FIDO_BinkP_Client::debug_event($trace, 'M_EOB');
             $skipped_remaining = 0;
             $remote_eob = true;
             continue;
@@ -1351,6 +1370,8 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
                 if (isset($packet['hatch_id'])) {
                     CM_FIDO_File_Hatch::acknowledge($packet);
                 } else {
+                    CM_FIDO_BinkP_Client::debug_event($traces[$packet_index] ?? null, 'M_GOT',
+                        ['filename'=>$packet['filename'], 'bytes'=>$packet_size, 'mtime'=>$packet['mtime']]);
                     cm_fido_binkp_finish_outbound_packet($packet, 'sent');
                 }
                 $packet['acknowledged'] = true;

@@ -66,6 +66,7 @@ final class CM_FIDO_Settings
             'binkp_port' => 24554,
             'binkp_session_files' => self::DEFAULT_BINKP_SESSION_FILES,
             'receive_directory' => '/var/lib/cm-fido/inbound',
+            'binkp_debug_until' => 0,
             'accept_unauthenticated_netmail' => 0,
             'enable_packet_mail' => 0,
             'js8_psk_reporter' => 0,
@@ -194,6 +195,7 @@ final class CM_FIDO_Settings
         self::add_field('binkp_port', __('Inbound BinkP port', 'anything-goes-bbs'), 'number', 'cm_fido_binkp');
         self::add_field('binkp_session_files', __('BinkP files per session', 'anything-goes-bbs'), 'binkp-session-files', 'cm_fido_binkp');
         self::add_field('receive_directory', __('Inbound packet directory', 'anything-goes-bbs'), 'path', 'cm_fido_binkp', 500);
+        self::add_field('binkp_debug_until', __('Outbound packet debug', 'anything-goes-bbs'), 'checkbox', 'cm_fido_binkp');
         self::add_field('accept_unauthenticated_netmail', __('Accept unauthenticated netmail', 'anything-goes-bbs'), 'checkbox', 'cm_fido_binkp');
         self::add_field('binkp_phn', __('PHN contact value (optional)', 'anything-goes-bbs'), 'text', 'cm_fido_binkp', 120);
         self::add_field('ndl_capabilities', __('NDL capability string', 'anything-goes-bbs'), 'text', 'cm_fido_binkp', 120);
@@ -409,6 +411,9 @@ final class CM_FIDO_Settings
 
     private static function sanitize_binkp(array $input, array $clean): array
     {
+        $until = (int) ($clean['binkp_debug_until'] ?? 0);
+        $clean['binkp_debug_until'] = in_array($input['binkp_debug_until'] ?? null, [1, '1'], true)
+            ? ($until > time() ? $until : time() + HOUR_IN_SECONDS) : 0;
         $accept_unauthenticated_netmail = $input['accept_unauthenticated_netmail'] ?? null;
         $clean['accept_unauthenticated_netmail'] = is_scalar($accept_unauthenticated_netmail)
             && (string) $accept_unauthenticated_netmail === '1' ? 1 : 0;
@@ -637,6 +642,15 @@ final class CM_FIDO_Settings
         }
 
         if ($args['type'] === 'checkbox') {
+            if ($key === 'binkp_debug_until') {
+                $active = (int) $value > time();
+                echo '<label><input type="checkbox" id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" value="1"'
+                    . checked($active, true, false) . '> ' . esc_html__('Save outbound FTN packets and BinkP acknowledgments for one hour', 'anything-goes-bbs') . '</label>';
+                if ($active) echo ' (' . esc_html(gmdate('Y-m-d H:i:s', (int) $value)) . ' UTC)';
+                echo '<p class="description">' . esc_html__('All links. Files contain private mail and passwords. Keep them private and remove them after diagnosis. Stopping capture leaves existing files in place. Folder beside the inbound directory:', 'anything-goes-bbs')
+                    . ' <code>' . esc_html(dirname((string) ($settings['receive_directory'] ?? $defaults['receive_directory'])) . '/outbound-debug') . '</code></p>';
+                return;
+            }
             if ($key === 'js8_psk_reporter') {
                 echo '<input id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" type="checkbox" value="1"'
                     . checked(!empty($value), true, false) . '> '

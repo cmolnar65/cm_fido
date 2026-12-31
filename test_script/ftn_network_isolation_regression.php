@@ -224,16 +224,41 @@ try {
     }
     ftn_check($rejected, 'saved packet with the legacy source cannot be resent on the isolated link');
 
+    $debug = $root . '/outbound-debug';
+    $enabled = CM_FIDO_Settings::sanitize(['_card'=>'binkp','binkp_debug_until'=>'1','binkp_port'=>24554]);
+    ftn_check($enabled['binkp_debug_until'] > time() && $enabled['binkp_debug_until'] <= time()+3600,
+        'BinkP debug expires in one hour');
+    $check_debug = static function (string $wire) use ($debug): void {
+        $files = array_filter(glob($debug.'/*.pkt'), static fn($path)=>file_get_contents($path)===$wire);
+        ftn_check(count($files) === 1, 'one debug copy matches the exact bytes received by the loopback peer');
+        $file = reset($files);
+        $log = $file.'.jsonl';
+        $events = array_map(static fn($line)=>json_decode($line,true,32,JSON_THROW_ON_ERROR),file($log));
+        $by_command = array_column($events,null,'command');
+        ftn_check(isset($by_command['M_FILE'],$by_command['M_GOT'],$by_command['M_EOB'])
+            && $by_command['M_FILE']['sha256'] === hash_file('sha256',$file)
+            && $by_command['M_GOT']['filename'] === basename($file)
+            && $by_command['M_GOT']['mtime'] === $by_command['M_FILE']['mtime']
+            && $by_command['M_GOT']['bytes'] === strlen($wire), 'verified BinkP acknowledgment matches saved packet');
+        ftn_check((fileperms($file)&0777)===0600 && (fileperms($log)&0777)===0600
+            && (fileperms($debug)&0777)===0700 && !str_contains(file_get_contents($log),'test-areafix'),
+            'private files and no AreaFix password in acknowledgment log');
+    };
+    $settings['binkp_debug_until'] = $enabled['binkp_debug_until'];
     $unassigned = $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE status=%s AND subject<>%s', $outbox,'queued',$token));
     ftn_check((int) $unassigned === 0, 'disposable outbox contains only the controlled netmail deliveries');
     [$event,$packet] = ftn_exchange($root,$nodes[1],$local,[CM_FIDO_Messages::class,'process_outbound_queue']);
     ftn_check($event['remote_akas'] === $expected_akas
         && str_contains($packet,"\x01INTL $zone:100/101 $zone:100/999\r"),
         'isolated netmail completes normal BinkP with both advertised AKAs and its own packet sender');
+    $check_debug($packet);
+    $settings['binkp_debug_until'] = time()-1;
     [$event,$packet] = ftn_exchange($root,$nodes[0],$primary,[CM_FIDO_Messages::class,'process_outbound_queue']);
     ftn_check($event['remote_akas'] === $expected_akas
         && str_contains($packet,"\x01INTL 1:120/123 $primary\r"),
         'legacy netmail completes normal BinkP with the original sender');
+    ftn_check(count(glob($debug.'/*.pkt'))===1,'expired debug stops capture and retains previous packet');
+    $settings['binkp_debug_until'] = $enabled['binkp_debug_until'];
     $statuses = $wpdb->get_col($wpdb->prepare('SELECT status FROM %i WHERE subject=%s ORDER BY id',$outbox,$token));
     ftn_check($statuses === ['sent','sent'], 'the normal M_GOT marks both netmail deliveries sent');
 
@@ -248,6 +273,10 @@ try {
     ftn_check($event['remote_akas'] === $expected_akas && str_contains($packet,"\x01INTL $zone:100/100 $zone:100/999\r")
         && str_contains($packet, $areafix_command), 'AreaFix completes over BinkP with the isolated sender and recipient');
 
+    $check_debug($packet);
+    $disabled = CM_FIDO_Settings::sanitize(['_card'=>'binkp','binkp_port'=>24554]);
+    ftn_check($disabled['binkp_debug_until'] === 0, 'unchecking outbound debug disables it immediately');
+    $settings['binkp_debug_until'] = 0;
     ftn_check(!is_wp_error(CM_FIDO_EchoMail::nntp_submit((int) $administrator,$isolation_area,'Outbound ' . $token,'A local echomail post.',0)),
         'local echomail composer queues the isolated area');
     ftn_check((int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE status=%s AND area_id<>%d',
@@ -265,6 +294,11 @@ try {
         && str_contains($packet,"\x01PATH: 100/999\r"), 'isolated echomail completes normal BinkP with its wire tag, Origin, MSGID and PATH');
     ftn_check($wpdb->get_var($wpdb->prepare('SELECT status FROM %i WHERE area_id=%d',$deliveries_table,$isolation_area)) === 'sent',
         'the normal M_GOT marks the isolated echomail delivery sent');
+    ftn_check(count(glob($debug.'/*.pkt'))===2, 'disabling debug leaves existing packets untouched');
+    $settings['binkp_debug_until'] = $enabled['binkp_debug_until'];
+    mkdir($root.'/blocked',0700);
+    file_put_contents($root.'/blocked/outbound-debug','fixture');
+    $settings['receive_directory'] = $root.'/blocked/inbound';
     $controls = "\x01TZUTC: 0000\r\x01TID: Anything Goes BBS " . CM_FIDO_VERSION . "\r";
     ftn_check(str_contains($packet, $controls) && str_contains($packet, "SEEN-BY: 100/999 100/100\r")
         && !str_contains($packet, $primary), 'isolated export has UTC and TID, unchanged SEEN-BY and no primary address');
@@ -272,6 +306,8 @@ try {
     ftn_check(!is_wp_error(CM_FIDO_EchoMail::nntp_submit((int) $administrator,$fido_area,'Primary ' . $token,'Primary post.',0)),
         'local echomail composer queues the primary area');
     [$event,$packet] = ftn_exchange($root,$nodes[0],$primary,[CM_FIDO_EchoMail::class,'process_outbound_queue']);
+    ftn_check(file_get_contents($root.'/blocked/outbound-debug') === 'fixture'
+        && count(glob($debug.'/*.pkt'))===2, 'debug write failure neither blocks delivery nor overwrites an existing file');
     ftn_check(str_contains($packet, $controls) && str_contains($packet, "AREA:$wire_tag\r\x01MSGID: $primary ")
         && str_contains($packet, "($primary)\rSEEN-BY: 104/125 154/10\r\x01PATH: 104/125\r")
         && !str_contains($packet, "$zone:100/999"), 'same wire tag on FidoNet uses primary identity, UTC and TID');

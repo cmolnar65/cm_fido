@@ -195,6 +195,64 @@ final class CM_FIDO_BinkP_Client
         }
     }
 
+    /** Keep the exact offer separate from the spool. Diagnostics must never change delivery. */
+    public static function debug_offer(array $system, string $peer, string $filename, string $bytes, int $mtime)
+    {
+        if ((int) ($system['binkp_debug_until'] ?? 0) <= time()) return null;
+        try {
+            $inbound = (string) ($system['receive_directory'] ?? '/var/lib/cm-fido/inbound');
+            $parent = str_starts_with($inbound, '/') ? realpath(dirname($inbound)) : false;
+            if (!$parent || $parent === '/' || (fileperms($parent) & 0002)
+                || !preg_match('/^cm-fido-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\.pkt$/D', $filename)) {
+                throw new RuntimeException();
+            }
+            $dir = $parent . '/outbound-debug';
+            foreach ([ABSPATH, $_SERVER['DOCUMENT_ROOT'] ?? ''] as $web) {
+                if ($web !== '' && ($root = realpath($web)) && str_starts_with($dir . '/', rtrim($root, '/') . '/')) {
+                    throw new RuntimeException();
+                }
+            }
+            if (basename($inbound) === 'outbound-debug' || realpath($inbound) === $dir
+                || is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0700) && !is_dir($dir))
+                || realpath($dir) !== $dir || (fileperms($dir) & 0077)
+                || (function_exists('posix_geteuid') && fileowner($dir) !== posix_geteuid())) {
+                throw new RuntimeException();
+            }
+            $path = $dir . '/' . $filename;
+            $mask = umask(0077);
+            try {
+                $packet = @fopen($path, 'xb');
+                if (!$packet) throw new RuntimeException();
+                $written = @fwrite($packet, $bytes);
+                if (!@fclose($packet) || $written !== strlen($bytes)) throw new RuntimeException();
+                $trace = @fopen($path . '.jsonl', 'xb');
+                if (!$trace) throw new RuntimeException();
+            } finally {
+                umask($mask);
+            }
+            self::debug_event($trace, 'M_FILE', [
+                'peer'=>$peer, 'filename'=>$filename, 'bytes'=>strlen($bytes),
+                'mtime'=>$mtime, 'sha256'=>hash('sha256', $bytes),
+            ]);
+            return $trace;
+        } catch (Throwable $ignored) {
+            error_log('cm-fido-binkp: outbound debug save failed. Check private directory permissions and space.');
+            return null;
+        }
+    }
+
+    /** Record protocol milestones only. Never log passwords or untrusted remote text. */
+    public static function debug_event($trace, string $command, array $details = []): void
+    {
+        if (!is_resource($trace)) return;
+        try {
+            $line = json_encode(['utc'=>gmdate('c'), 'command'=>$command] + $details, JSON_THROW_ON_ERROR) . "\n";
+            if (@fwrite($trace, $line) !== strlen($line) || !@fflush($trace)) throw new RuntimeException();
+        } catch (Throwable $ignored) {
+            error_log('cm-fido-binkp: outbound debug event write failed.');
+        }
+    }
+
     /** Connect once, send one Type-2+ packet containing this node's queued messages, and require M_GOT. */
     public static function send_batch(array $node, array $system, array $messages, ?string $packet_override = null): array
     {
@@ -381,6 +439,8 @@ final class CM_FIDO_BinkP_Client
             $filename = 'cm-fido-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.pkt';
             $size = strlen($packet);
             $mtime = time();
+            $trace = self::debug_offer($system, $address, $filename, $packet, $mtime);
+            if ($remote_eob) self::debug_event($trace, 'M_EOB', ['before_offer'=>true]);
             self::send_command($stream, self::M_FILE, $filename . ' ' . $size . ' ' . $mtime . ' 0');
             $stage = 'packet data transfer';
             self::send_data($stream, $packet);
@@ -397,6 +457,7 @@ final class CM_FIDO_BinkP_Client
                     continue;
                 }
                 if ($frame['id'] === self::M_EOB) {
+                    self::debug_event($trace, 'M_EOB');
                     $remote_eob = true;
                     continue;
                 }
@@ -424,6 +485,7 @@ final class CM_FIDO_BinkP_Client
                 }
                 if ($frame['id'] === self::M_GOT) {
                     self::verify_file_reply($frame['argument'], $filename, $size, $mtime);
+                    self::debug_event($trace, 'M_GOT', ['filename'=>$filename, 'bytes'=>$size, 'mtime'=>$mtime]);
                     $acknowledged = true;
                     continue;
                 }
@@ -453,6 +515,7 @@ final class CM_FIDO_BinkP_Client
             ]));
             return $result;
         } catch (Throwable $error) {
+            self::debug_event($trace ?? null, 'failed', ['stage'=>$stage]);
             self::log_syslog_event('binkp_outbound_failed', array_merge($transfer_summary, [
                 'event_id' => $event_id,
                 'endpoint' => $endpoint_label,
