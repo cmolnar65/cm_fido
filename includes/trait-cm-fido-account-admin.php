@@ -22,6 +22,7 @@ trait CM_FIDO_Account_Admin
             $job=['token'=>$token,'op'=>$action,'source'=>'packet','cursor'=>0,'counts'=>[],'conflicts'=>[],'done'=>false,
                 'packet'=>(int)$wpdb->get_var($wpdb->prepare('SELECT MAX(id) FROM %i',$cards)),
                 'web'=>(int)$wpdb->get_var($wpdb->prepare('SELECT MAX(ID) FROM %i',$wpdb->users))];
+            if ($action==='analyze') $job['preview']=[];
             self::audit('job:'.$token,$action);
             update_option(self::JOB,$job,false);
         }
@@ -39,7 +40,24 @@ trait CM_FIDO_Account_Admin
             $p=$packet?$id:0;
             $u=$packet?0:$id;
             if ($job['op']==='analyze') {
-                $status=$p?self::classify(CM_FIDO_BPQ_Import::identity_by_id($p),self::account($p)):'web';
+                $row=$p?CM_FIDO_BPQ_Import::identity_by_id($p):null;
+                $account=$p?self::account($p):null;
+                $status=$p?self::classify($row,$account):'web';
+                // Older jobs have counts only. Never mix a partial preview with their totals.
+                if (isset($job['preview'])) {
+                    $uid=$p?(int)($row->wordpress_user_id?:($account->wp_id??0)):$u;
+                    $user=$uid?get_userdata($uid):null;
+                    $profile=$uid?self::profile($uid):null;
+                    $flags=[];
+                    if ((int)($row->source_flags??0)&16) $flags[]='Packet BBS flag';
+                    if (!empty($profile->bbs_user)) $flags[]='WordPress BBS flag';
+                    if (!empty($profile->excluded)) $flags[]='Excluded';
+                    // Allowlist display fields only. Never serialize a card or WP_User here.
+                    $job['preview'][$status][]=[$p?:'—', ($row->callsign??'')?:($profile->callsign??''),
+                        $row?self::login($row):'', $row->full_name??$user->display_name??'',
+                        $uid?'#'.$uid.' '.($user->user_login??'(missing)'):'',
+                        $status==='create'?self::login($row):'', implode(', ',$flags)];
+                }
             } elseif ($job['op']==='undo') {
                 $status=self::rollback($p,$u,$job['token']);
             } else $status=self::migrate($p,$u,$job['token']);
@@ -101,6 +119,46 @@ trait CM_FIDO_Account_Admin
         echo '<a href="'.esc_url(add_query_arg($args,self::url())).'">'.esc_html($text).'</a> ';
     }
 
+    private static function migrationPreview(array $job): void
+    {
+        if (!isset($job['preview'])) {
+            echo '<p>For a record-by-record preview, select <strong>Analyze accounts</strong> again and finish all batches.</p>';
+            return;
+        }
+        $groups=[
+            'station'=>['BBS stations','Keep station access. No new Subscriber login.'],
+            'conflict'=>['Conflicts','Review these identities before migration.'],
+            'restricted'=>['Restricted accounts','Keep access restrictions. No new Subscriber login.'],
+            'protected'=>['Protected accounts','No automatic Subscriber reservation.'],
+            'linked'=>['Linked accounts','Keep the existing WordPress link.'],
+            'create'=>['Proposed Subscriber logins','Reserve these usernames with web access locked until activation.'],
+            'web'=>['Web accounts','Index existing WordPress accounts.'],
+            'reserved'=>['Reserved accounts','Keep existing reservations.'],
+            'active'=>['Activated accounts','Keep existing activations.'],
+            'resume'=>['Incomplete reservations','Resume existing reservations.'],
+        ];
+        echo '<h3>Read-only migration preview · '.(int)array_sum($job['counts']).' records</h3>';
+        echo '<p>These rows reflect the last analysis. If accounts change, analyze again before migration. Expand each group to review its records.</p>';
+        foreach ($groups+array_fill_keys(array_keys($job['preview']),null) as $key=>$group) {
+            $rows=$job['preview'][$key]??[];
+            if (!$rows) continue;
+            [$label,$note]=$group??[$key,'Review before migration.'];
+            echo '<details'.($key==='station'?' open':'').'><summary style="cursor:pointer;padding:8px 0"><strong>'.
+                esc_html($label.' ('.count($rows).')').'</strong></summary><p>'.esc_html($note).'</p>';
+            echo '<div style="overflow-x:auto"><table class="widefat striped"><thead><tr>';
+            foreach (['Packet ID','Callsign','Terminal login','Name','WordPress ID and login','Proposed login','Flags'] as $heading) {
+                echo '<th scope="col">'.esc_html($heading).'</th>';
+            }
+            echo '</tr></thead><tbody>';
+            foreach ($rows as $fields) {
+                echo '<tr>';
+                foreach ($fields as $value) echo '<td>'.esc_html((string)$value===''?'—':(string)$value).'</td>';
+                echo '</tr>';
+            }
+            echo '</tbody></table></div></details>';
+        }
+    }
+
     private static function migration(): void
     {
         global $wpdb;
@@ -115,7 +173,10 @@ trait CM_FIDO_Account_Admin
             foreach ($job['counts'] as $name=>$count) echo esc_html("$name ($count)  ");
             foreach ($job['conflicts'] as $p) self::link("Review #$p",['view'=>'record','packet'=>$p]);
             if (!$job['done']) $buttons=['next'=>'Continue batch'];
-            elseif ($job['op']==='analyze') $buttons['run']='Run migration';
+            elseif ($job['op']==='analyze') {
+                self::migrationPreview($job);
+                $buttons['run']='Run migration';
+            }
             if ($job['op']==='run') $buttons['undo']='Roll back unused records';
         }
         self::buttons($buttons);

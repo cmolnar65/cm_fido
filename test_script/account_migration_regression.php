@@ -69,7 +69,16 @@ $job=Accounts::batch('analyze');
 accountCheck(!$job['done'] && $job['cursor']===20,'batch checkpoint');
 while (!$job['done']) $job=Accounts::batch('next');
 accountCheck($job['conflicts']===[$conflict] && !username_exists('alice') && !Accounts::account($alice),'read-only analysis finds ambiguous names');
+$_GET['view']='migration';
+ob_start();
+Accounts::admin();
+$html=ob_get_clean();
+unset($_GET['view']);
+accountCheck(str_contains($html,'Conflicts (1)') && str_contains($html,'Protected accounts') &&
+    str_contains($html,'Restricted accounts') && str_contains($html,'BBS stations (15)'),'preview separates conflicts, protected users, restrictions and stations');
+accountCheck(!str_contains(serialize($job),$caller['caller_password_hash']) && $poll()===$wire,'analysis excludes password hashes and preserves station polling');
 $job=Accounts::batch('run');
+accountCheck(!isset($job['preview']),'migration replaces the analysis snapshot');
 while (!$job['done']) $job=Accounts::batch('next');
 accountCheck($before===$wpdb->get_results("SELECT * FROM $cards ORDER BY id",ARRAY_A),'migration preserves every packet column including hashes, flags and links');
 accountCheck($poll()===$wire,'migrated BBS station produces byte-identical passwordless poll');
