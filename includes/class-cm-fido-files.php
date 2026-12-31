@@ -1797,7 +1797,13 @@ final class CM_FIDO_Files
         echo '</div></main>';
     }
 
-    private static function directory(array $caller): void
+    public static function caller_area(int $id, array $caller): ?array
+    {
+        $area = self::area($id);
+        return $area && ($area['can_list'] || ($area['can_upload'] && !empty($caller['verified']))) ? $area : null;
+    }
+
+    public static function directory_entries(array $caller): array
     {
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Show only published counts for readable folders.
@@ -1806,15 +1812,24 @@ final class CM_FIDO_Files
              WHERE a.can_list = 1 AND f.status = 'published' GROUP BY f.area_id",
             self::table('entries'), self::table('areas')
         ), OBJECT_K);
-        echo '<ul id="file-areas">';
-        $visible = false;
+        $entries = [];
         foreach (self::areas() as $entry) {
-            if (!$entry['can_list'] && !($entry['can_upload'] && $caller['verified'])) {
+            if (!$entry['can_list'] && !($entry['can_upload'] && !empty($caller['verified']))) {
                 continue;
             }
-            $visible = true;
             $id = (int) $entry['id'];
             $count = (int) ($counts[$id]->total ?? 0);
+            $entries[$id] = $entry + ['published_count' => $count];
+        }
+        return $entries;
+    }
+
+    private static function directory(array $caller): void
+    {
+        $entries = self::directory_entries($caller);
+        echo '<ul id="file-areas">';
+        foreach ($entries as $id => $entry) {
+            $count = $entry['published_count'];
             // translators: %s is the number of published files in a folder.
             $label = $entry['can_list'] ? sprintf(_n('%s file', '%s files', $count, 'anything-goes-bbs'), number_format_i18n($count))
                 : __('Upload only', 'anything-goes-bbs');
@@ -1825,7 +1840,7 @@ final class CM_FIDO_Files
                 . '<span>' . esc_html($label) . '</span><span aria-hidden="true">›</span></a></li>';
         }
         echo '</ul>';
-        if (!$visible) {
+        if (!$entries) {
             echo '<p>' . esc_html__('No file areas available.', 'anything-goes-bbs') . '</p>';
         }
     }

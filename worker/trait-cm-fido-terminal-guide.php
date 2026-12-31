@@ -106,7 +106,7 @@ trait CM_FIDO_Terminal_Guide_Session
         if (!$this->guideForm && $command !== 'GUIDE') {
             if ($this->treeRoot() === '') { return false; }
             if ($command === 'SYSOP' && (!$this->builtInGuide || !$this->treeCaller()['sysop'])) { return false; }
-            if ($this->filesMenu || $this->doorsMenu) { $this->dispatch('BACK'); }
+            if ($this->filesMenu || $this->doorsMenu) { $this->dispatch($this->filesMenu ? 'NODE' : 'BACK'); }
             if ($this->fido || $this->mail) { $this->dispatch('NODE'); }
             if ($this->fido || $this->mail || $this->closing) { return true; }
             $this->reader = null;

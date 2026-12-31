@@ -147,6 +147,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private bool $screenArtworkActive = false;
     private int $fileArea = 0;
     private int $filePage = 1;
+    private string $fileSort = 'date_desc';
+    private bool $fileListOpen = false;
     private string $fileSearch = '';
     private string $fileSince = '';
     private bool $moreFiles = false;
@@ -1124,6 +1126,8 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($command === 'FILES' && $argument === '' && ($fileCaller = $this->fileCaller()) && !$this->doorsMenu
             && $this->draft === null && $this->loginStage === '') {
             $this->filesMenu = true;
+            $this->fileListOpen = false;
+            $this->fileSort = 'date_desc';
             $this->fileArea = 0;
             $this->filePage = 1;
             $this->fileSearch = $this->fileSince = '';
@@ -1589,9 +1593,47 @@ final class CM_FIDO_Packet_Terminal_Session
         return !empty($policy['yapp']) && !empty($policy['rate']) ? $policy : [];
     }
 
+    private function fileDirectoryMenu(string $title, array $choices, string $back): void
+    {
+        $this->areaScreen = 'file_areas';
+        $this->areaMenuTitle = $title;
+        $this->areaCounts = false;
+        $this->menu = array_merge([[$back, 'BACK']], $choices);
+        $this->menuIndex = $choices ? 1 : 0;
+        $this->drawMenu(true);
+    }
+
+    private function showFileDirectory(array $caller): void
+    {
+        $this->fileListOpen = $this->fileNew = $this->moreFiles = false;
+        $this->fileArea = 0;
+        $this->filePage = 1;
+        $this->fileSearch = $this->fileSince = '';
+        $folders = [];
+        foreach (CM_FIDO_Files::directory_entries($caller) as $id => $area) {
+            $count = $area['published_count'];
+            $status = $area['can_list'] ? $count . ($count === 1 ? ' file' : ' files') : 'Upload only';
+            $description = trim(preg_replace('/\s+/', ' ', $area['description']));
+            $label = $id . '  [DIR] ' . $area['name'] . '  (' . $status . ')';
+            $folders[] = [$label . ($description === '' ? '' : '  ' . $description), 'AREA ' . $id];
+        }
+        if ($this->menuEnabled()) {
+            $this->fileDirectoryMenu('File Directory', $folders, 'Back to previous menu');
+        } else {
+            $this->printLine('File Directory');
+            foreach ($folders as [$label]) { $this->printLine($label); }
+            $this->printLine('Enter a folder number or AREA <id>. SEARCH <words> | NEW | HELP | BACK');
+        }
+        if (!$folders) { $this->printLine('No file areas available.'); }
+    }
+
     private function showFileAreas(): void
     {
         $caller = $this->fileCaller();
+        if ($this->interactiveGuide() && $caller) {
+            $this->showFileDirectory($caller);
+            return;
+        }
         if ($this->menuEnabled() && ($this->hasCustomScreen('file_areas') || $this->graphicalScreen('file_areas'))) {
             $choices = [['All readable areas', 'AREA 0']];
             foreach (CM_FIDO_Files::areas() as $area) {
@@ -1630,6 +1672,9 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printFileHelp(): void
     {
         $this->printScreenHelp();
+        if ($this->interactiveGuide()) {
+            $this->printLine('SORT NAME or SORT DATE toggles order. BACK or 0 returns one level.');
+        }
         $this->printLine('AREAS, AREA <id>, LIST, SEARCH <words>, NEW [YYYY-MM-DD], MORE, PREV');
         $this->printLine('INFO <id>, BROWSE <id> [page], GET <id>' . ($this->packet ? ' [YAPP]' : ' [YMODEM|ZMODEM]'));
         $this->printLine('Browse ZIP, TAR, ARJ, and with the optional decoder 7z, RAR, LZH and extended/compressed TAR.');
@@ -1642,14 +1687,71 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->printLine('Transit-only file echoes are private; sysops manage FileFix and downlinks in File Settings.');
     }
 
+    private function showFolderFiles(array $rows, string $title): void
+    {
+        $order = match ($this->fileSort) {
+            'name_asc' => 'Name A-Z', 'name_desc' => 'Name Z-A',
+            'date_asc' => 'Date oldest first', default => 'Date newest first',
+        };
+        $heading = $title . ' | Page ' . $this->filePage;
+        $choices = [
+            ['Sort by Name' . (str_starts_with($order, 'Name') ? '  [' . $order . ']' : ''), 'SORT NAME'],
+            ['Sort by Date' . (str_starts_with($order, 'Date') ? '  [' . $order . ']' : ''), 'SORT DATE'],
+        ];
+        if (!$this->menuEnabled()) {
+            $this->printLine($heading . ' | ' . $order);
+            $this->printLine('SORT NAME | SORT DATE | INFO <id> | GET <id> | BACK');
+        }
+        foreach (array_slice($rows, 0, 10) as $file) {
+            $id = (int) $file['id'];
+            $label = (in_array($id, $this->fileBatch, true) ? '*' : '') . '#' . $id . '  ' . $file['filename']
+                . '  ' . get_date_from_gmt($file['reviewed_at'], 'Y-m-d') . '  ' . size_format((int) $file['byte_count'])
+                . ($this->fileArea ? '' : '  ' . $file['area_name']);
+            $choices[] = [$label, 'INFO ' . $id];
+            if (!$this->menuEnabled()) { $this->printLine($label); }
+        }
+        if ($this->filePage > 1) { $choices[] = ['Previous page (PREV)', 'PREV']; }
+        if ($this->moreFiles) { $choices[] = ['Next page (MORE)', 'MORE']; }
+        if ($this->menuEnabled()) {
+            $this->fileDirectoryMenu($heading, $choices, 'Back to File Directory');
+        } else {
+            if ($this->moreFiles) { $this->printLine('MORE for next page.'); }
+            if ($this->filePage > 1) { $this->printLine('PREV for previous page.'); }
+        }
+        if (!$rows) {
+            $this->printLine($this->fileArea && !$this->fileNew && $this->fileSince === '' && $this->fileSearch === ''
+                ? 'This folder is empty.' : 'No matching files.');
+        }
+    }
+
     private function showFiles(): void
     {
+        $title = 'All readable areas';
+        if ($this->interactiveGuide()) {
+            $this->fileListOpen = true;
+            $this->moreFiles = false;
+            if ($this->fileArea) {
+                $folder = CM_FIDO_Files::caller_area($this->fileArea, $this->fileCaller() ?? []);
+                if (!$folder) { $this->printLine('Area unavailable.'); return; }
+                $title = $folder['name'];
+                if (!$folder['can_list']) {
+                    $this->printLine($title . ' (Upload only)');
+                    $this->printLine($this->canDownload() ? 'UPLOAD ' . $this->fileArea . ' <description> | BACK'
+                        : 'Upload through the web File Directory or binary Telnet. BACK to return.');
+                    return;
+                }
+            }
+        }
         if ($this->fileNew && !$this->fileVisit) {
             $this->printLine('Previous visit scan unavailable.');
             return;
         }
-        $rows = CM_FIDO_Files::catalog_rows($this->fileArea, $this->fileSearch, $this->fileSince, $this->filePage, 10, $this->fileNew ? $this->fileVisit : null);
+        $rows = CM_FIDO_Files::catalog_rows($this->fileArea, $this->fileSearch, $this->fileSince, $this->filePage, 10, $this->fileNew ? $this->fileVisit : null, $this->fileSort);
         $this->moreFiles = count($rows) > 10;
+        if ($this->interactiveGuide()) {
+            $this->showFolderFiles($rows, $title);
+            return;
+        }
         foreach (array_slice($rows, 0, 10) as $file) {
             $date = get_date_from_gmt($file['reviewed_at'], 'Y-m-d');
             $this->printLine((in_array((int) $file['id'], $this->fileBatch, true) ? '*' : '') . '#' . $file['id'] . '  ' . $file['filename'] . '  (' . size_format((int) $file['byte_count'])
@@ -1684,6 +1786,32 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->leaveFiles();
             return;
         }
+        if ($this->interactiveGuide()) {
+            if ($argument === '' && ctype_digit($command)) {
+                if ($command === '0') {
+                    $command = 'BACK';
+                } else {
+                    $argument = $command;
+                    $command = $this->fileListOpen ? 'INFO' : 'AREA';
+                }
+            }
+            if ($command === 'BACK' && $this->fileListOpen) {
+                $command = 'AREAS';
+            }
+            if ($command === 'SORT') {
+                $key = strtolower($argument);
+                if (!$this->fileListOpen || !in_array($key, ['name', 'date'], true)) {
+                    $this->printLine('Open a folder, then use SORT NAME or SORT DATE.');
+                } else {
+                    $default = $key === 'name' ? 'name_asc' : 'date_desc';
+                    $this->fileSort = $this->fileSort === $default ? ($key === 'name' ? 'name_desc' : 'date_asc') : $default;
+                    $this->filePage = 1;
+                    $this->showFiles();
+                }
+                $this->prompt();
+                return;
+            }
+        }
         switch ($command) {
             case 'BYE':
             case 'QUIT':
@@ -1716,6 +1844,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     break;
                 }
                 $this->fileArea = $id;
+                $this->fileSort = 'date_desc';
                 $this->fileSearch = $this->fileSince = '';
                 $this->fileNew = false;
                 $this->filePage = 1;
@@ -1756,6 +1885,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->printLine($file['area_name'] . '  ' . get_date_from_gmt($file['reviewed_at'], 'Y-m-d'));
                 $this->printLine($file['description']);
                 $this->printLine($file['can_download'] ? 'Use GET ' . $file['id'] . ' to download.' : 'Downloads are disabled in this area.');
+                if ($this->interactiveGuide()) { $this->printLine('MENU returns to the list. BACK opens the directory.'); }
                 break;
             case 'BROWSE':
                 if (!preg_match('/^([1-9][0-9]{0,18})(?: +([1-9][0-9]{0,5}))?$/D', $argument, $parts)) {
@@ -6085,7 +6215,11 @@ final class CM_FIDO_Packet_Terminal_Session
     private function showFilesScreen(): void
     {
         $settings = $this->screenSettings('files');
-        if (!$settings['custom'] && !$this->graphicalScreen('files')) {
+        if ($this->interactiveGuide() && $this->fileListOpen) {
+            $this->showFiles();
+        } elseif ($this->interactiveGuide() && !$settings['custom']) {
+            $this->showFileAreas();
+        } elseif (!$settings['custom'] && !$this->graphicalScreen('files')) {
             $this->showFileAreas();
             $this->printFileHelp();
         } elseif ($this->menuEnabled()) {

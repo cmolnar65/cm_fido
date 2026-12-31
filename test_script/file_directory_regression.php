@@ -62,3 +62,69 @@ directory_check(str_contains(directory_view(0,['file_list'=>'1']),'Tool27'), 'Gl
 $new = directory_view(0,['file_new'=>'1']);
 directory_check(str_contains($new,'Tool25') && !preg_match('/Tool24|Tool28|Tool29|Tool30/', $new), 'New files window and permissions');
 directory_check(str_contains(directory_view(0,['my_submissions'=>'1']),'Tool30'), 'Private submissions');
+
+// Drive the real terminal input loop with the same synthetic areas and files.
+require_once dirname(__DIR__) . '/worker/class-cm-fido-packet-terminal-data.php';
+require_once dirname(__DIR__) . '/worker/class-cm-fido-packet-terminal-auth.php';
+require_once dirname(__DIR__) . '/worker/class-cm-fido-packet-terminal-session.php';
+$user = (int) get_users(['role'=>'administrator','fields'=>'ID','number'=>1])[0];
+add_filter('pre_option_cm_fido_files_settings', static fn()=>['enabled'=>true]);
+add_filter('pre_option_cm_fido_files_schema', static fn()=>'5');
+add_filter('pre_option_cm_fido_caller_settings_wp_'.$user, static fn()=>['menus'=>'menu','help'=>'normal']);
+add_filter('pre_option_cm_fido_settings', static fn()=>['enable_packet_mail'=>1]);
+foreach (['users','callsigns'] as $n) {
+    $t=$wpdb->prefix.'cm_fido_packet_'.$n;
+    $schema=$wpdb->get_row("SHOW CREATE TABLE $t",ARRAY_N);
+    directory_check(false !== $wpdb->query('CREATE TEMPORARY TABLE '.substr($schema[1],13)), 'Temporary '.$t);
+}
+$wpdb->insert($wpdb->prefix.'cm_fido_packet_users',['user_id'=>$user,'callsign'=>'K1ABC','approval_status'=>'approved','updated_at'=>gmdate('Y-m-d H:i:s')]);
+$wpdb->insert($t,['user_id'=>$user,'callsign'=>'K1ABC','callsign_key'=>'K1ABC','claim_status'=>'active','created_at'=>gmdate('Y-m-d H:i:s')]);
+CM_FIDO_Terminal_Screens::reload([]);
+$station = ['node'=>'TEST','callsign'=>'TEST','welcome'=>'','alias'=>'TEST','nodecall'=>'TEST','bbs'=>'TEST'];
+$wpdb->query('START TRANSACTION');
+try {
+    foreach (['web','ssh','telnet'] as $transport) {
+        $session = new CM_FIDO_Packet_Terminal_Session($station,$transport==='telnet','',false,false,'',$transport==='web'?$user:0,$transport);
+        if ($transport === 'ssh') $session->receive("$user 80 25\n");
+        if ($transport === 'telnet') {
+            foreach (['loginStage'=>'','userId'=>$user,'display'=>'CP437','binaryInput'=>true,'binaryOutput'=>true] as $key=>$value) {
+                $property = new ReflectionProperty($session,$key);
+                if (PHP_VERSION_ID < 80100) $property->setAccessible(true);
+                $property->setValue($session,$value);
+            }
+            $session->receive("DISPLAY ANSI\rMENU\r");
+        }
+        $send = static function (string $command) use ($session): string {
+            $session->output = '';
+            $session->receive($command."\r");
+            return $session->output;
+        };
+        $send('MAIN');
+        $send('1');
+        $out = $send('1');
+        directory_check(str_contains($out,'[DIR] Utilities') && str_contains($out,'26 files') && !preg_match('/Hidden|Tool01/', $out), "$transport directory");
+        directory_check(str_contains($send(''),'Tool27.tar'), "$transport Enter selects first folder");
+        directory_check(str_contains($send("\x1b[B"),'Date oldest first'), "$transport arrow and Enter select Date");
+        directory_check(str_contains($send('BACK'),'File Directory'), "$transport return from first folder");
+        $out = $send('1');
+        directory_check(str_contains($out,'Tool26.tar') && !str_contains($out,'Tool27.tar'), "$transport folder");
+        foreach ([['SORT NAME','Tool01'],['MORE','Tool11'],['PREV','Tool01'],['SORT NAME','Tool26'],['SORT DATE','Tool26'],['SORT DATE','Tool02']] as [$command,$expected]) {
+            $out = $send($command);
+            directory_check(preg_match('/Tool\d+/', $out,$match) && $match[0] === $expected,"$transport $command");
+        }
+        directory_check(str_contains($send('INFO 2'),'Radio & tools') && str_contains($send('MENU'),'Tool02.tar'), "$transport details and redraw");
+        directory_check(str_contains($send('BACK'),'[DIR] Utilities'),"$transport back to folders");
+        directory_check(str_contains($send('AREA 4'),'Choose an area'),"$transport restricted area");
+        directory_check(str_contains($send('AREA 3'),'Upload only'),"$transport upload-only folder");
+        $send('BACK');
+        directory_check(str_contains($send('AREA 5'),'This folder is empty'),"$transport empty area");
+        directory_check(str_contains($send('0'),'[DIR] Utilities'),"$transport zero");
+        $send('DISPLAY TEXT');
+        directory_check(str_contains($send('AREAS'),'File Directory'),"$transport text directory");
+        directory_check(str_contains($send('AREA 1'),'SORT NAME'),"$transport text list");
+        directory_check(str_contains($send('SEARCH Tool07'),'Tool07.tar') && !str_contains($send('SORT NAME'),'Tool08.tar'),"$transport filtered sort");
+        directory_check(!str_contains($send('MAIN'),'FILES>'),"$transport main exits files");
+    }
+} finally {
+    $wpdb->query('ROLLBACK');
+}

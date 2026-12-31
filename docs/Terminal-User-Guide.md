@@ -501,12 +501,15 @@ Pending accounts can download public mail. To upload replies, sign in with a ver
 
 Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. From the Main Menu choose **File Areas → Browse areas**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. On an enabled AX.25 port, approved callers can browse the same catalog and download one published file at a time with YAPP. Verified callers can upload to an eligible area using YMODEM or ZMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it. FidoNet transit-only file areas are private worker areas managed in WordPress File Settings or by authorized FileFix requests.
 
+In Web Terminal, SSH and Telnet, the **File Directory** shows the available folders and published counts. Select a folder with the arrow keys and Enter, or type its number. Files open newest first. Choose **Sort by Name** or **Sort by Date** again to reverse the order. Select a file to read its description, then use `MENU` to redraw the list. Use `BACK` or `0` to return to the directory and again to leave it. Custom Files screens can still use `AREAS` to open the directory.
+
 On a connected AX.25 terminal, enter `FILES`, choose a file with `LIST` or `INFO <id>`, then enter `GET <id> YAPP`. Start YAPP receive in your terminal. The port's file-size and estimated airtime limits apply. YAPP-C checksums and client-requested offsets work with compatible receivers. Use the same catalog entry when resuming. The BBS records a receipt after the client acknowledges end of transfer. BPQTermTCP callers can use the web catalog.
 
 | Command | Action |
 | --- | --- |
 | `AREAS` | List readable file areas and upload-only areas available to verified callers. |
 | `AREA <id>` | Browse an area. Use `AREA 0` for all readable areas. |
+| `SORT NAME`, `SORT DATE` | On Web Terminal, SSH and Telnet, reorder the current results and return to page one. Repeat to reverse the order. |
 | `LIST` | List files in the selected area and clear search and date filters. |
 | `SEARCH <words>` | Search names and descriptions in the selected area. |
 | `NEW` | Scan files published since your previous Files visit, through the start of this visit (UTC). The first visit displays all available history. | 

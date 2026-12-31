@@ -391,7 +391,7 @@ final class CM_FIDO_Help_Registry
                 ],
                 'links' => ['?caller_files=1' => __('Open Files', 'anything-goes-bbs')],
                 'commands' => ['GUIDE FILE' => __('Search the file catalog.', 'anything-goes-bbs'),
-                    'FILES' => __('Open the Files menu from the Node prompt.', 'anything-goes-bbs'),
+                    'FILES' => __('On Web Terminal, SSH and Telnet, choose a folder by number or with arrows and Enter. SORT NAME and SORT DATE reverse the order when repeated. BACK returns to the directory.', 'anything-goes-bbs'),
                     'GET ID [YAPP]' => __('Download a published file on a connected AX.25 port with YAPP enabled. Start YAPP receive in your terminal. The port applies file size and estimated airtime limits.', 'anything-goes-bbs'),
                     'NEW [date]' => __('Scan since your previous Files visit, or use a publication date in YYYY-MM-DD format.', 'anything-goes-bbs'),
                     'BROWSE ID [page]' => __('List supported ZIP, TAR, 7z, RAR, ARJ and LZH archive contents without extracting files; additional formats require the optional server decoder.', 'anything-goes-bbs'),
