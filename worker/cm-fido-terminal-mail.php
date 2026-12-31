@@ -10,7 +10,19 @@ try {
     [$address,$code] = json_decode(stream_get_contents(STDIN,1024),true,4,JSON_THROW_ON_ERROR);
     if (!is_string($address) || !is_string($code) || !preg_match('/^[A-F0-9]{20}$/D',$code)) exit(1);
     cm_fido_telnet_load_wordpress($argv[1],$argv[2]);
-    if (!is_email($address) || !CM_FIDO_Accounts::deliverCode($address,$code)) exit(1);
+    if (!is_email($address)) exit(1);
+    $configure = [CM_FIDO_Accounts::class, 'terminalMailer'];
+    // Preserve native local mail on unrestricted installations. If Linux hides procfs,
+    // avoid leaving a retrying sendmail process behind after a timeout.
+    $status = PHP_OS_FAMILY === 'Linux' ? @file_get_contents('/proc/self/status') : '';
+    $restricted = $status === false || preg_match('/^NoNewPrivs:[ \t]+1$/m', $status);
+    if ($restricted) add_action('phpmailer_init', $configure, PHP_INT_MAX);
+    try {
+        $sent = CM_FIDO_Accounts::deliverCode($address,$code);
+    } finally {
+        if ($restricted) remove_action('phpmailer_init', $configure, PHP_INT_MAX);
+    }
+    if (!$sent) exit(1);
     fwrite($reply,'sent');
     fclose($reply);
 } catch (Throwable $error) {

@@ -297,6 +297,8 @@ Save the card and restart `cm-fido-axip` to load the settings. Look for `ipv4_ga
 
 ### Packet Port 2 — Telnet and BPQTermTCP
 
+Terminal email verification and password recovery run in a separate PHP process with a 30-second deadline. WordPress mail plugins can supply SMTP or handle the message directly. On Linux, the code sender checks for `NoNewPrivileges=yes` and assumes the restriction is active if process status is unreadable. Under that restriction it routes PHP mail, sendmail and qmail through IPv4 loopback SMTP at `127.0.0.1:25` without authentication or TLS. The local MTA must accept submission from loopback and handle onward delivery. Keep `NoNewPrivileges=yes` and the existing mail queue permissions. The sender does not retry via sendmail on failure. This setting applies only to terminal account codes and is independent of caller Internet mail permissions.
+
 In **Ports & Radio → Telnet & SSH**, save **TCPPORT** and **FBBPORT**. Set **MAXSESSIONS** under **Anything Goes BBS → Station Setup → Terminal preferences**. Typical values are 8010 for Telnet and 8011 for BPQTermTCP. Set **FBBPORT** to `0` to disable that listener. Monitoring uses Port 1 data when `cm-fido-axip` is running.
 
 ```sh

@@ -336,6 +336,10 @@ mkdir($fixture,0700);
 file_put_contents($fixture.'/wp-load.php', <<<'STUB'
 <?php
 function is_email($email) { return filter_var($email,FILTER_VALIDATE_EMAIL); }
+function add_action($name,$callback,$priority) {
+    if ($name !== 'phpmailer_init' || $callback !== ['CM_FIDO_Accounts','terminalMailer'] || $priority !== PHP_INT_MAX) exit(1);
+}
+function remove_action($name,$callback,$priority) {}
 class CM_FIDO_Accounts {
     public static function deliverCode($email,$code) {
         if ($email==='slow@example.org') {

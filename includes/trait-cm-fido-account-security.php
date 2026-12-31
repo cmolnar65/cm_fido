@@ -189,6 +189,22 @@ trait CM_FIDO_Account_Security
         return $deliver ? $deliver($email,$code) : self::deliverCode($email,$code);
     }
 
+    /** Used only inside the one-shot terminal code sender, after site mail plugins. */
+    public static function terminalMailer(object $mailer): void
+    {
+        if (!in_array($mailer->Mailer, ['mail','sendmail','qmail'], true)) return;
+        // NoNewPrivileges prevents setgid postdrop. Keep this unauthenticated hop on loopback.
+        $mailer->isSMTP();
+        $mailer->Host = '127.0.0.1';
+        $mailer->Port = 25;
+        $mailer->SMTPAuth = false;
+        $mailer->SMTPSecure = '';
+        $mailer->SMTPAutoTLS = false;
+        $mailer->SMTPDebug = 0;
+        $mailer->Timeout = 5;
+        $mailer->getSMTPInstance()->Timelimit = 8;
+    }
+
     public static function deliverCode(string $email,string $code): bool
     {
         return wp_mail($email,'Anything Goes BBS verification',"Enter $code in your BBS session within 10 minutes. Do not share this code.");
