@@ -192,6 +192,7 @@ if ($mode==='terminal') {
     }
     exit;
 }
+if ($mode==='lists') { require __DIR__.'/web_message_lists.php'; exit; }
 if ($mode!=='request') exit(2);
 wp_set_current_user($id);
 $request=json_decode(base64_decode($argv[3] ?? ''),true,16,JSON_THROW_ON_ERROR);

@@ -182,20 +182,34 @@ final class CM_FIDO_Mail_Editor
     private static function renderDrafts(CM_FIDO_Mail_Workspace $workspace): void
     {
         $rows=$workspace->drafts();
-        if (!$rows) echo '<p>No saved drafts.</p>';
-        foreach ($rows as $draft) {
-            echo '<section><p>';
-            if (!empty($draft['uncertain'])) echo 'Send outcome uncertain. Check Sent Mail before deleting this draft.';
-            elseif (!empty($draft['restricted'])) echo 'Draft unavailable under current mailbox permissions.';
-            else {
-                $subject = $draft['subject'] ?: ucfirst($draft['operation']).' draft';
-                self::link($subject,['mailbox'=>'compose','draft'=>$draft['id']]);
-                echo esc_html($draft['mode'].' · '.gmdate('Y-m-d H:i',$draft['updated']).' UTC');
-            }
-            echo '</p>';
-            self::form('drafts',$draft['id'],$draft['revision']);
-            echo '<button name="editor_action" value="delete">Delete draft</button></form></section>';
+        if (!$rows) {
+            echo '<p>No saved drafts.</p>';
+            return;
         }
+        $columns = ['Mode', 'Operation', 'Subject', 'Updated (UTC)', 'Actions'];
+        CM_FIDO_Page_Layout::open_list('Saved drafts', 'mail-drafts', $columns);
+        foreach ($rows as $draft) {
+            CM_FIDO_Page_Layout::list_row($columns, [
+                $draft['mode'] ?? '—', ucfirst($draft['operation'] ?? '—'),
+                static function () use ($draft): void {
+                    if (!empty($draft['uncertain'])) {
+                        echo 'Send outcome uncertain. Check Sent Mail before deleting this draft.';
+                    } elseif (!empty($draft['restricted'])) {
+                        echo 'Draft unavailable under current mailbox permissions.';
+                    } else {
+                        $subject = $draft['subject'] ?: ucfirst($draft['operation']).' draft';
+                        $url = CM_FIDO_Mailbox_UI::url(['mailbox'=>'compose','draft'=>$draft['id']]);
+                        echo '<a href="' . esc_url($url) . '">' . esc_html($subject) . '</a>';
+                    }
+                },
+                gmdate('Y-m-d H:i', $draft['updated']),
+                static function () use ($draft): void {
+                    self::form('drafts', $draft['id'], $draft['revision']);
+                    echo '<button class="cm-fido-mail-button" name="editor_action" value="delete">Delete draft</button></form>';
+                },
+            ]);
+        }
+        CM_FIDO_Page_Layout::close_list();
     }
 
     private static function chooseMode(array $modes,string $selected): void

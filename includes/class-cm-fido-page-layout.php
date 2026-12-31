@@ -159,6 +159,52 @@ final class CM_FIDO_Page_Layout
         <?php
     }
 
+    /** Shared mailbox table. Use the same headings for desktop and narrow-screen labels. */
+    public static function open_list(string $label, string $class, array $columns): void
+    {
+        echo '<div class="cm-fido-mailbox"><table class="mailbox-list ' . esc_attr($class) . '" aria-label="' . esc_attr($label) . '"><thead><tr>';
+        foreach ($columns as $heading) {
+            echo '<th scope="col">' . esc_html($heading) . '</th>';
+        }
+        echo '</tr></thead><tbody>';
+    }
+
+    /** Text is escaped here. Closures render their own links, badges or forms. */
+    public static function list_row(array $columns, array $cells, bool $unread = false): void
+    {
+        echo $unread ? '<tr class="is-unread">' : '<tr>';
+        foreach ($columns as $index => $heading) {
+            echo '<td data-label="' . esc_attr($heading) . '">';
+            $cell = $cells[$index];
+            if ($cell instanceof Closure) {
+                $cell();
+            } else {
+                echo esc_html((string) $cell);
+            }
+            echo '</td>';
+        }
+        echo '</tr>';
+    }
+
+    public static function close_list(): void
+    {
+        echo '</tbody></table></div>';
+    }
+
+    public static function area_cell(string $url, string $tag, string $title): void
+    {
+        $title = trim($title) ?: $tag;
+        echo '<a href="' . esc_url($url) . '">' . esc_html($title) . '</a>';
+        if (strcasecmp($title, $tag) !== 0) {
+            echo '<small class="mailbox-detail">' . esc_html($tag) . '</small>';
+        }
+    }
+
+    public static function unread_count(int $count): void
+    {
+        echo '<span class="' . ($count ? 'mailbox-unread' : 'mailbox-state') . '">' . esc_html(number_format_i18n($count)) . '</span>';
+    }
+
     public static function message_navigation(?string $previous_url, ?string $next_url): void
     {
         echo '<nav class="cm-fido-echo-message-navigation" aria-label="' . esc_attr__('Message navigation', 'anything-goes-bbs') . '">';

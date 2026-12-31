@@ -141,17 +141,25 @@ final class CM_FIDO_Terminal_Callers
             delete_transient('cm_fido_sysop_contact_' . get_current_user_id());
             echo '<p role="status">' . esc_html($notice) . '</p>';
         }
-        foreach ((array) $messages as $message) {
-            if ($message->from_sysop) self::markMailRead((int)$identity->id,(int)$message->id);
-            echo '<p><strong>' . esc_html(($message->from_sysop ? 'SYSOP: ' : 'You: ') . $message->subject) . '</strong> · '
-                . esc_html($message->created_at) . ' UTC</p><p>' . nl2br(esc_html($message->body)) . '</p>';
+        if ($messages) {
+            $columns = [__('From', 'anything-goes-bbs'), __('Subject', 'anything-goes-bbs'),
+                __('Message', 'anything-goes-bbs'), __('Date (UTC)', 'anything-goes-bbs')];
+            CM_FIDO_Page_Layout::open_list(__('Contact Sysop', 'anything-goes-bbs'), 'sysop-mail', $columns);
+            foreach ($messages as $message) {
+                if ($message->from_sysop) self::markMailRead((int)$identity->id,(int)$message->id);
+                CM_FIDO_Page_Layout::list_row($columns, [
+                    $message->from_sysop ? 'SYSOP' : __('You', 'anything-goes-bbs'),
+                    $message->subject, $message->body, $message->created_at,
+                ]);
+            }
+            CM_FIDO_Page_Layout::close_list();
         }
         echo '<form class="cm-fido-compose-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         wp_nonce_field('cm_fido_contact_sysop');
         echo '<input type="hidden" name="action" value="cm_fido_contact_sysop">';
         echo '<label>' . esc_html__('Subject', 'anything-goes-bbs') . '<input name="subject" maxlength="255" required></label>';
         echo '<label>' . esc_html__('Message', 'anything-goes-bbs') . '<textarea name="body" rows="8" maxlength="16000" required></textarea></label>';
-        submit_button(__('Send private message to SYSOP', 'anything-goes-bbs'));
+        echo '<button class="cm-fido-mail-button cm-fido-mail-primary" type="submit">' . esc_html__('Send private message to SYSOP', 'anything-goes-bbs') . '</button>';
         echo '</form></section>';
     }
 

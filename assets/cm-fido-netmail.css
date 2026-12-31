@@ -909,20 +909,6 @@
     background: #f8fafb;
 }
 
-.cm-fido-echomail .cm-fido-echo-moderation-queue article {
-    margin: 0.75rem 0;
-    padding: 1rem;
-    border: 1px solid #e3e7eb;
-    border-radius: 0.4rem;
-    background: #fff;
-}
-
-.cm-fido-echomail .cm-fido-echo-moderation-queue article > div {
-    margin: 0.75rem 0;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-}
-
 .cm-fido-echomail .cm-fido-compose-form label {
     display: block;
     margin-bottom: 1rem;
@@ -1739,8 +1725,8 @@
     flex-wrap: wrap;
     gap: .5rem 1.5rem;
 }
-.echo-areas .cm-fido-area-choice { justify-content: flex-start; }
-.echo-areas .cm-fido-area-choice > span { display: inline; }
+:is(.echo-areas,.bulletin-areas) .cm-fido-area-choice { justify-content: flex-start; }
+:is(.echo-areas,.bulletin-areas) .cm-fido-area-choice > span { display: inline; }
 .mailbox-list.echo-areas th:first-child { width: 26%; }
 .mailbox-list.echo-areas th:nth-child(2) { width: auto; }
 .mailbox-list.echo-areas th:is(:nth-child(3),:nth-child(4)) { width: 10%; }
@@ -1750,6 +1736,31 @@
 .mailbox-list.echo-messages th:nth-child(5) { width: 13%; }
 .cm-fido-echomail .mailbox-list td:nth-child(2) { text-wrap: wrap; }
 .cm-fido-echomail .cm-fido-mail-heading { overflow-wrap: anywhere; }
+
+/* Column proportions for the public mail lists and the smaller mailbox views. */
+.mailbox-list.bulletin-areas th:first-child { width: auto; }
+.mailbox-list.bulletin-areas th:is(:nth-child(2),:nth-child(3)) { width: 10%; }
+.mailbox-list.bulletin-areas th:nth-child(4) { width: 22%; }
+.mailbox-list.bulletin-areas th:nth-child(5) { width: 19%; }
+.mailbox-list.new-mail-areas th:first-child { width: auto; }
+.mailbox-list.new-mail-areas th:last-child { width: 18%; }
+.mailbox-list.mail-drafts th:first-child { width: 14%; }
+.mailbox-list.mail-drafts th:nth-child(3) { width: auto; }
+.mailbox-list.mail-drafts th:nth-child(4) { width: 21%; }
+.mailbox-list.aprs-messages th:last-child { width: 17%; }
+.mailbox-list.js8-outbox th:nth-child(3) { width: auto; }
+.mailbox-list.js8-outbox th:nth-child(4) { width: 17%; }
+.mailbox-list.js8-outbox th:nth-child(5) { width: 24%; }
+.mailbox-list:is(.sysop-mail,.echo-moderation) th:first-child { width: 14%; }
+.mailbox-list:is(.sysop-mail,.echo-moderation) th:nth-child(3) { width: auto; }
+.mailbox-list:is(.sysop-mail,.echo-moderation) th:nth-child(4) { width: 19%; }
+.mailbox-list:is(.sysop-mail,.echo-moderation) td:nth-child(3) { white-space: pre-wrap; }
+.cm-fido-mailbox .mailbox-list.echo-moderation form .cm-fido-mail-primary {
+    color: #fff;
+    background: #154e89;
+    border-color: #154e89;
+    margin-bottom: .35rem;
+}
 
 .cm-fido-netmail .ansi-art {
     box-sizing: border-box;

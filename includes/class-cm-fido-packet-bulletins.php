@@ -1407,27 +1407,31 @@ final class CM_FIDO_Packet_Bulletins
             return;
         }
         $preferences = CM_FIDO_QWK_Web::open_area_preferences('packet');
-        echo '<ul class="cm-fido-area-index cm-fido-area-index-bulletins'
-            . ($preferences !== null ? ' cm-fido-area-index-preferences' : '') . '" role="list">';
-        CM_FIDO_Page_Layout::area_list_header(false, $preferences !== null);
+        $columns = [__('Area', 'anything-goes-bbs'), __('Unread', 'anything-goes-bbs'),
+            __('Total', 'anything-goes-bbs'), __('Latest bulletin', 'anything-goes-bbs')];
+        if ($preferences !== null) {
+            $columns[] = __('Preferences', 'anything-goes-bbs');
+            echo '<div class="echo-bulk">';
+            CM_FIDO_Page_Layout::area_preference_controls();
+            echo '</div>';
+        }
+        CM_FIDO_Page_Layout::open_list(__('Packet bulletin areas', 'anything-goes-bbs'), 'bulletin-areas', $columns);
         foreach ($areas as $area) {
             $tag = (string) $area->area_tag;
+            $unread = (int) $area->unread_count;
             $latest = $area->latest_received_at !== null ? self::format_received((string) $area->latest_received_at) : '';
-            echo '<li class="cm-fido-area-index-row">';
-            CM_FIDO_Page_Layout::area_list_link(
-                self::area_url($tag),
-                $tag,
-                (string) $area->display_name,
-                (int) $area->unread_count,
-                (int) $area->bulletin_count,
-                $latest
-            );
+            $cells = [
+                static fn() => CM_FIDO_Page_Layout::area_cell(self::area_url($tag), $tag, (string) $area->display_name),
+                static fn() => CM_FIDO_Page_Layout::unread_count($unread),
+                number_format_i18n((int) $area->bulletin_count),
+                $latest ?: __('No messages yet', 'anything-goes-bbs'),
+            ];
             if ($preferences !== null) {
-                CM_FIDO_QWK_Web::area_preference_checkboxes($preferences[(int) $area->id] ?? null, (string) $area->area_tag);
+                $cells[] = static fn() => CM_FIDO_QWK_Web::area_preference_checkboxes($preferences[(int) $area->id] ?? null, $tag);
             }
-            echo '</li>';
+            CM_FIDO_Page_Layout::list_row($columns, $cells, $unread > 0);
         }
-        echo '</ul>';
+        CM_FIDO_Page_Layout::close_list();
         if ($preferences !== null) {
             CM_FIDO_QWK_Web::close_area_preferences();
         }
@@ -1460,16 +1464,26 @@ final class CM_FIDO_Packet_Bulletins
             echo '<div class="cm-fido-mail-empty">' . esc_html($unread_only ? __('No unread bulletins on this page.', 'anything-goes-bbs') : __('There are no bulletins on this page.', 'anything-goes-bbs')) . '</div>';
         }
         if ($rows) {
-            echo '<ul class="cm-fido-message-list">';
+            $columns = [__('ID', 'anything-goes-bbs'), __('From', 'anything-goes-bbs'),
+                __('Subject', 'anything-goes-bbs'), __('Date and time', 'anything-goes-bbs')];
+            CM_FIDO_Page_Layout::open_list(__('Packet bulletins', 'anything-goes-bbs'), 'echo-messages', $columns);
             foreach ($rows as $row) {
                 $number = (int) $row->message_number;
                 $dateUtc = (string) ($row->message_date_utc ?? $row->received_at);
                 $date = self::format_received($dateUtc);
                 $dateLabel = self::bulletin_date_label((string) ($row->message_date_source ?? ''));
-                /* translators: Bulletin message number. */
-                echo '<li class="cm-fido-message-row cm-fido-echo-list-row cm-fido-echo-single-row' . (!empty($row->is_unread) ? ' cm-fido-echo-unread' : '') . '"><span class="cm-fido-echo-message-number">' . esc_html(sprintf(__('Msg #%s', 'anything-goes-bbs'), number_format_i18n($number))) . '</span><a class="cm-fido-message-subject" href="' . esc_url(self::message_url($tag, $number)) . '"><span class="cm-fido-echo-subject-text">' . esc_html(self::display_bulletin_subject((string) $row->subject)) . '</span></a><time class="cm-fido-message-date" datetime="' . esc_attr(gmdate('c', strtotime($dateUtc . ' UTC'))) . '" title="' . esc_attr($dateLabel) . '">' . esc_html($date) . '</time><span class="cm-fido-echo-sender" title="' . esc_attr((string) $row->from_field) . '">' . esc_html((string) $row->from_field) . '</span></li>';
+                CM_FIDO_Page_Layout::list_row($columns, [
+                    '#' . number_format_i18n($number), $row->from_field,
+                    static function () use ($tag, $number, $row): void {
+                        echo '<a href="' . esc_url(self::message_url($tag, $number)) . '">' . esc_html(self::display_bulletin_subject((string) $row->subject)) . '</a>';
+                        if (!empty($row->is_unread)) echo ' <span class="mailbox-unread">' . esc_html__('Unread', 'anything-goes-bbs') . '</span>';
+                    },
+                    static function () use ($dateUtc, $dateLabel, $date): void {
+                        echo '<time datetime="' . esc_attr(gmdate('c', strtotime($dateUtc . ' UTC'))) . '" title="' . esc_attr($dateLabel) . '">' . esc_html($date) . '</time>';
+                    },
+                ], !empty($row->is_unread));
             }
-            echo '</ul>';
+            CM_FIDO_Page_Layout::close_list();
         }
         if ($page > 1 || count($rows) === self::PAGE_SIZE) {
             echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('Bulletin pages', 'anything-goes-bbs') . '">';

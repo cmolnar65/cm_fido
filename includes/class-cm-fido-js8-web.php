@@ -141,31 +141,67 @@ final class CM_FIDO_JS8_Web
         if ($user < 1 || !($operator = CM_FIDO_JS8_Queries::operator($user, 0))) {
             return;
         }
-        $rows = CM_FIDO_JS8_Relay_Outbox::summary($user, $operator);
+        self::renderOutbox(CM_FIDO_JS8_Relay_Outbox::summary($user, $operator));
+    }
+
+    private static function renderOutbox(array $rows): void
+    {
         echo '<details id="js8-outbox"><summary>' . esc_html__('JS8 Outbox', 'anything-goes-bbs') . ' (' . count($rows) . ')</summary><p>'
             . esc_html__('Refresh for status. ACKs do not prove mailbox delivery. Cancel only before submission.', 'anything-goes-bbs') . '</p>';
-        foreach ($rows as $id => $row) {
-            echo '<p>' . esc_html(self::line($id, $row)) . '</p>';
-            if ($row['cancel']) {
-                echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
-                    . '<input type="hidden" name="action" value="cm_fido_js8_query">'
-                    . '<input type="hidden" name="port" value="' . (int) $row['port'] . '">';
-                wp_nonce_field('cm_fido_js8_query', '_wpnonce', false);
-                echo '<button type="submit" name="cancel" value="' . (int) $id . '">' . esc_html__('Cancel', 'anything-goes-bbs') . ' #' . (int) $id . '</button></form>';
+        if ($rows) {
+            $columns = [__('ID', 'anything-goes-bbs'), __('Port / operator', 'anything-goes-bbs'),
+                __('Route', 'anything-goes-bbs'), __('Queued (UTC)', 'anything-goes-bbs'),
+                __('Status', 'anything-goes-bbs'), __('Actions', 'anything-goes-bbs')];
+            CM_FIDO_Page_Layout::open_list(__('JS8 Outbox', 'anything-goes-bbs'), 'js8-outbox', $columns);
+            foreach ($rows as $id => $row) {
+                CM_FIDO_Page_Layout::list_row($columns, [
+                    '#' . $id, $row['port'] . ' · ' . $row['operator'],
+                    static function () use ($row): void {
+                        echo esc_html(implode(' > ', $row['path'])) . '<small class="mailbox-detail">' . esc_html($row['kind']) . '</small>';
+                    },
+                    gmdate('Y-m-d H:i:s', $row['time']),
+                    static function () use ($row): void {
+                        echo '<span class="mailbox-state' . ($row['cancel'] ? ' waiting' : '') . '">' . esc_html($row['state']) . '</span>';
+                        $detail = self::status_details($row);
+                        if ($detail !== '') echo '<small class="mailbox-detail">' . esc_html($detail) . '</small>';
+                    },
+                    static function () use ($row, $id): void {
+                        if (!$row['cancel']) {
+                            echo '—';
+                            return;
+                        }
+                        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">'
+                            . '<input type="hidden" name="action" value="cm_fido_js8_query">'
+                            . '<input type="hidden" name="port" value="' . (int) $row['port'] . '">';
+                        wp_nonce_field('cm_fido_js8_query', '_wpnonce', false);
+                        echo '<button class="cm-fido-mail-button" type="submit" name="cancel" value="' . (int) $id . '">' . esc_html__('Cancel', 'anything-goes-bbs') . ' #' . (int) $id . '</button></form>';
+                    },
+                ]);
             }
+            CM_FIDO_Page_Layout::close_list();
         }
         echo '</details>';
     }
 
     private static function line(int $id, array $row): string
     {
+        $details = self::status_details($row);
         return '#' . $id . ' · ' . gmdate('m-d H:i:s', $row['time']) . ' UTC · Port ' . $row['port']
             . ' · ' . $row['operator'] . ' · ' . implode(' > ', $row['path']) . ' · ' . $row['kind'] . ' · ' . $row['state']
-            . (!empty($row['reason']) ? ' · ' . $row['reason'] : '')
-            . (isset($row['attempts']) ? ' · attempts ' . $row['attempts'] : '')
-            . (isset($row['due']) && $row['cancel'] ? ' · next ' . gmdate('m-d H:i', $row['due']) . ' UTC' : '')
-            . ($row['cancel'] ? ' · expires ' . gmdate('m-d H:i', $row['expires']) . ' UTC' : '')
-            . (isset($row['reply']) ? ' · Personal Mail #' . $row['reply'] : '');
+            . ($details !== '' ? ' · ' . $details : '');
+    }
+
+    private static function status_details(array $row): string
+    {
+        $details = [];
+        if (!empty($row['reason'])) $details[] = $row['reason'];
+        if (isset($row['attempts'])) $details[] = 'attempts ' . $row['attempts'];
+        if ($row['cancel']) {
+            if (isset($row['due'])) $details[] = 'next ' . gmdate('m-d H:i', $row['due']) . ' UTC';
+            $details[] = 'expires ' . gmdate('m-d H:i', $row['expires']) . ' UTC';
+        }
+        if (isset($row['reply'])) $details[] = 'Personal Mail #' . $row['reply'];
+        return implode(' · ', $details);
     }
 
     /** Read only fresh reciprocal links at the current dial. Never retune or request a report. */

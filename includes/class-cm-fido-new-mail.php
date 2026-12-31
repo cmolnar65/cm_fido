@@ -152,17 +152,19 @@ final class CM_FIDO_New_Mail
             if (!$group) {
                 continue;
             }
-            echo '<h2>' . esc_html($label) . '</h2><ul>';
+            echo '<h2>' . esc_html($label) . '</h2>';
+            $columns = [__('Area', 'anything-goes-bbs'), __('Unread', 'anything-goes-bbs')];
+            CM_FIDO_Page_Layout::open_list($label, 'new-mail-areas', $columns);
             foreach ($group as $area) {
                 $path = $network === 'packet' ? 'packet/bulletins/' : 'echomail/';
                 $url = CM_FIDO_BBS_URL::url($path . rawurlencode($area->area_tag) . '/');
                 $url = wp_nonce_url(add_query_arg('cm_fido_messages', 'unread', $url), 'cm_fido_message_filter');
-                /* translators: %s: Number of unread messages in the area. */
-                $count = sprintf(_n('%s unread message', '%s unread messages', $area->unread, 'anything-goes-bbs'), number_format_i18n($area->unread));
-                echo '<li><a href="' . esc_url($url) . '">' . esc_html($area->display_name ?: $area->area_tag)
-                    . '</a> <span>· ' . esc_html($count) . '</span></li>';
+                CM_FIDO_Page_Layout::list_row($columns, [
+                    static fn() => CM_FIDO_Page_Layout::area_cell($url, $area->area_tag, (string) $area->display_name),
+                    static fn() => CM_FIDO_Page_Layout::unread_count((int) $area->unread),
+                ], true);
             }
-            echo '</ul>';
+            CM_FIDO_Page_Layout::close_list();
         }
         echo '<details><summary class="cm-fido-mail-button">' . esc_html__('Catch up / Mark all read', 'anything-goes-bbs') . '</summary>';
         echo '<form method="post" action="' . esc_url(self::url($all)) . '"><p>'

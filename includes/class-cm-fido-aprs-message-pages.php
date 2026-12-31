@@ -96,6 +96,10 @@ final class CM_FIDO_APRS_Message_Pages
         )) ?: [];
         if (!$rows) {
             echo '<p>' . esc_html__('No messages on this page.', 'anything-goes-bbs') . '</p>';
+        } else {
+            $columns = [__('Port', 'anything-goes-bbs'), __('From', 'anything-goes-bbs'), __('To', 'anything-goes-bbs'),
+                __('Message', 'anything-goes-bbs'), __('Date and time', 'anything-goes-bbs'), __('Status', 'anything-goes-bbs')];
+            CM_FIDO_Page_Layout::open_list(__('APRS messages', 'anything-goes-bbs'), 'aprs-messages', $columns);
         }
         $states = [
             'received' => __('Received', 'anything-goes-bbs'), 'queued' => __('Queued', 'anything-goes-bbs'),
@@ -107,14 +111,24 @@ final class CM_FIDO_APRS_Message_Pages
             $call = $row->kind === 'inbound' ? $row->source_call : $row->target_call;
             $state = in_array($row->state, ['queued', 'awaiting_ack'], true) && (int) $row->expires_at <= time()
                 ? 'expired' : $row->state;
-            echo '<article class="cm-fido-message-view"><h2><a href="' . esc_url(self::base() . rawurlencode($call) . '/') .
-                '">' . esc_html($call) . '</a></h2><p>' . esc_html(sprintf(
-                    /* translators: 1: message time. 2: receive port number. 3: APRS message state. */
-                    __('%1$s · Port %2$d · %3$s', 'anything-goes-bbs'),
-                    wp_date(get_option('date_format') . ' ' . get_option('time_format'), (int) $row->created_at),
-                    (int) $row->port, $states[$state] ?? $state
-                )) . '</p><p>' . esc_html($row->body) . '</p></article>';
+            $peerLink = static function () use ($call): void {
+                echo '<a href="' . esc_url(self::base() . rawurlencode($call) . '/') . '">' . esc_html($call) . '</a>';
+            };
+            CM_FIDO_Page_Layout::list_row($columns, [
+                $row->port, $row->kind === 'inbound' ? $peerLink : $row->source_call,
+                $row->kind === 'inbound' ? $row->target_call : $peerLink, $row->body,
+                wp_date(get_option('date_format') . ' ' . get_option('time_format'), (int) $row->created_at),
+                static function () use ($states, $state): void {
+                    $tone = match ($state) {
+                        'received', 'delivered' => 'success',
+                        'queued', 'awaiting_ack' => 'waiting',
+                        default => 'error',
+                    };
+                    echo '<span class="mailbox-state ' . esc_attr($tone) . '">' . esc_html($states[$state] ?? $state) . '</span>';
+                },
+            ]);
         }
+        if ($rows) CM_FIDO_Page_Layout::close_list();
         $url = self::base() . ($view === 'conversation' ? rawurlencode($peer) . '/' : ($view === 'sent' ? 'sent/' : ''));
         if ($page > 1) {
             echo '<a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('aprs_page', $page - 1, $url)) . '">' . esc_html__('Newer', 'anything-goes-bbs') . '</a> ';

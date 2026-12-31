@@ -1178,15 +1178,6 @@ final class CM_FIDO_EchoMail
         exit;
     }
 
-    private static function open_list(string $label, string $class, array $columns): void
-    {
-        echo '<div class="cm-fido-mailbox"><table class="mailbox-list ' . esc_attr($class) . '" aria-label="' . esc_attr($label) . '"><thead><tr>';
-        foreach ($columns as $heading) {
-            echo '<th scope="col">' . esc_html($heading) . '</th>';
-        }
-        echo '</tr></thead><tbody>';
-    }
-
     private static function render_groups(): void
     {
         global $wpdb;
@@ -1217,7 +1208,7 @@ final class CM_FIDO_EchoMail
             CM_FIDO_Page_Layout::area_preference_controls();
             echo '</div>';
         }
-        self::open_list(__('Echomail groups', 'anything-goes-bbs'), 'echo-areas', $columns);
+        CM_FIDO_Page_Layout::open_list(__('Echomail groups', 'anything-goes-bbs'), 'echo-areas', $columns);
         foreach ($areas as $area) {
             $tag = (string) $area->area_tag;
             $title = trim((string) $area->display_name) ?: $tag;
@@ -1244,7 +1235,7 @@ final class CM_FIDO_EchoMail
             </tr>
             <?php
         }
-        echo '</tbody></table></div>';
+        CM_FIDO_Page_Layout::close_list();
         if ($preferences !== null) {
             CM_FIDO_QWK_Web::close_area_preferences();
         }
@@ -1310,7 +1301,7 @@ final class CM_FIDO_EchoMail
             if ($grouped) {
                 $columns['count'] = __('Messages', 'anything-goes-bbs');
             }
-            self::open_list($grouped ? __('Conversations', 'anything-goes-bbs') : __('Messages', 'anything-goes-bbs'), 'echo-messages', $columns);
+            CM_FIDO_Page_Layout::open_list($grouped ? __('Conversations', 'anything-goes-bbs') : __('Messages', 'anything-goes-bbs'), 'echo-messages', $columns);
             foreach ($rows as $row) {
                 $url = $grouped ? self::thread_url((string) $area->area_tag, (int) $row->thread_root_number) : self::message_url((string) $area->area_tag, (int) $row->message_number);
                 $created = CM_FIDO_Packed_Message::origin_time((string) $row->ftn_date);
@@ -1335,7 +1326,7 @@ final class CM_FIDO_EchoMail
                 </tr>
                 <?php
             }
-            echo '</tbody></table></div>';
+            CM_FIDO_Page_Layout::close_list();
         }
         if ($page > 1 || count($rows) === self::PAGE_SIZE) {
             echo '<nav class="cm-fido-mail-pagination">';
@@ -1510,21 +1501,28 @@ final class CM_FIDO_EchoMail
             return;
         }
         echo '<section class="cm-fido-echo-moderation-queue"><h2>' . esc_html__('Posts awaiting approval', 'anything-goes-bbs') . '</h2>';
+        $columns = [__('From', 'anything-goes-bbs'), __('Subject', 'anything-goes-bbs'),
+            __('Message', 'anything-goes-bbs'), __('Origin date', 'anything-goes-bbs'), __('Actions', 'anything-goes-bbs')];
+        CM_FIDO_Page_Layout::open_list(__('Posts awaiting approval', 'anything-goes-bbs'), 'echo-moderation', $columns);
         foreach ($pending as $message) {
-            /* translators: 1: sender name. 2: message time. */
-            echo '<article class="cm-fido-message-row"><h3>' . esc_html($message->subject) . '</h3><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, CM_FIDO_Packed_Message::origin_time((string) $message->ftn_date))) . '</p><div>' . nl2br(esc_html((string) $message->body), false) . '</div>';
-            ?>
-            <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
-                <input type="hidden" name="action" value="cm_fido_echo_message_action" />
-                <input type="hidden" name="message_id" value="<?php echo esc_attr((string) $message->id); ?>" />
-                <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
-                <?php wp_nonce_field('cm_fido_echo_message_' . (int) $message->id); ?>
-                <button class="cm-fido-mail-button cm-fido-mail-primary" name="operation" value="approve" type="submit"><?php esc_html_e('Approve', 'anything-goes-bbs'); ?></button>
-                <button class="cm-fido-mail-button" name="operation" value="reject" type="submit"><?php esc_html_e('Reject', 'anything-goes-bbs'); ?></button>
-            </form>
-            <?php
-            echo '</article>';
+            CM_FIDO_Page_Layout::list_row($columns, [
+                $message->author_name, $message->subject, $message->body,
+                CM_FIDO_Packed_Message::origin_time((string) $message->ftn_date),
+                static function () use ($message, $area): void {
+                    ?>
+                    <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
+                        <input type="hidden" name="action" value="cm_fido_echo_message_action" />
+                        <input type="hidden" name="message_id" value="<?php echo esc_attr((string) $message->id); ?>" />
+                        <input type="hidden" name="area_id" value="<?php echo esc_attr((string) $area->id); ?>" />
+                        <?php wp_nonce_field('cm_fido_echo_message_' . (int) $message->id); ?>
+                        <button class="cm-fido-mail-button cm-fido-mail-primary" name="operation" value="approve" type="submit"><?php esc_html_e('Approve', 'anything-goes-bbs'); ?></button>
+                        <button class="cm-fido-mail-button" name="operation" value="reject" type="submit"><?php esc_html_e('Reject', 'anything-goes-bbs'); ?></button>
+                    </form>
+                    <?php
+                },
+            ]);
         }
+        CM_FIDO_Page_Layout::close_list();
         echo '</section>';
     }
 
