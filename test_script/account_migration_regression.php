@@ -31,8 +31,9 @@ $insert=static function(array $data) use ($wpdb,$cards,$now) {
     return (int)$wpdb->insert_id;
 };
 $term='OldTerminal987';
-$web='WebOriginal5678';
-$next='NewPassword12345';
+update_option(CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION, 9);
+$web='WebPass12';
+$next='NewPass12';
 $caller=['caller_state'=>'approved','caller_password_hash'=>password_hash($term,PASSWORD_DEFAULT)];
 $alice=$insert(['caller_login'=>'alice']+$caller);
 $pending=$insert(['caller_login'=>'pending','caller_state'=>'pending','approved'=>0]+$caller);
@@ -132,7 +133,7 @@ accountCheck(str_contains($browser->output,'Messaging') && CM_FIDO_QWK_State::ca
 $x->output='';
 $x->receive("ACCOUNT CODES\r$next\r");
 accountCheck(preg_match_all('/[0-9A-F]{20}/',$x->output,$matches)===5,'five emergency codes');
-$reset=['login'=>'alice','code'=>$matches[0][0],'new'=>'Replacement654','confirm'=>'Replacement654'];
+$reset=['login'=>'alice','code'=>$matches[0][0],'new'=>'Reset1234','confirm'=>'Reset1234'];
 accountCheck(str_contains(Accounts::security(0,0,'forgot','reset',$reset),'saved')
     && !str_contains(Accounts::security(0,0,'forgot','reset',$reset),'saved') && Accounts::webProof($uid,$reset['new']),'single-use recovery updates shared login');
 $wpdb->update($cards,['approved'=>0,'caller_state'=>'rejected'],['id'=>$alice]);
@@ -159,7 +160,7 @@ $_GET=['view'=>'record','packet'=>$bpq];
 ob_start(); CM_FIDO_Packet_Users::render_admin_page(); $editor=ob_get_clean();
 accountCheck(str_contains($editor,'K1ABC') && !str_contains($editor,'NoEmailPass098'),'unified card renders without passwords');
 wp_set_current_user(0);
-CM_FIDO_Terminal_Callers::useWorkerSetting(true,8);
+CM_FIDO_Terminal_Callers::useWorkerSetting(true,get_option(CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION));
 update_option('cm_fido_accounts_provision','yes');
 $signup=new CM_FIDO_Packet_Terminal_Session($stationData,true,'register',displayTransport:'telnet');
 $signup->receive("NEW\rNo Radio\rnewuser\r\r80012\rAurora\r\r\r$term\r$term\rnewuser\r$term\rACCOUNT CODES\r$term\r");
@@ -182,7 +183,7 @@ accountCheck(preg_match('/Enter ([A-F0-9]{20})/',$letter,$m)===1,'new caller can
 Accounts::security($newId,0,'fresh','email',['current'=>$noEmail,'address'=>'fresh@example.org','code'=>$m[1]]);
 $activation=new CM_FIDO_Packet_Terminal_Session($stationData,true,'fresh',displayTransport:'telnet');
 $activation->receive("\xff\xfd\x01newuser\r$noEmail\rACCOUNT ACTIVATE\r$noEmail\rBad1!\rBad2!\r");
-accountCheck(str_contains($activation->output,'at least 12 characters') && str_contains($activation->output,'Remove special characters')
+accountCheck(str_contains($activation->output,'9-72 characters') && str_contains($activation->output,'at least 9 characters') && str_contains($activation->output,'Remove special characters')
     && str_contains($activation->output,'confirmation do not match') && !str_contains($activation->output,'Bad1!')
     && !str_contains($activation->output,'Bad2!') && Accounts::account($newId)->status==='reserved',
     'Rejected activation reports all failed rules and mismatch privately and leaves the reservation intact');

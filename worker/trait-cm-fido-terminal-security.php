@@ -119,7 +119,7 @@ trait CM_FIDO_Terminal_Security
             $this->printLine('Enter your current terminal password, then choose a different web password.');
         }
         if (in_array('new',$fields[$op],true)) {
-            $minimum = CM_FIDO_Terminal_Callers::accountPasswordMinimum();
+            $minimum = CM_FIDO_Terminal_Callers::passwordMinimum();
             $this->printLine("New password must be $minimum-72 characters. Use only A-Z, a-z and 0-9.");
             $this->printLine('Include an uppercase letter, a lowercase letter and a digit.');
             if ($op==='share') $this->printLine('This replaces both passwords.');

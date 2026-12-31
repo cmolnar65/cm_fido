@@ -42,21 +42,16 @@ final class CM_FIDO_Terminal_Callers
         return $minimum === false ? null : $minimum;
     }
 
-    private static function passwordMinimum(): int
+    public static function passwordMinimum(): int
     {
         return self::$workerPasswordMinimum
             ?? self::parsePasswordMinimum(get_option(self::PASSWORD_MIN_OPTION))
             ?? self::PASSWORD_MIN_DEFAULT;
     }
 
-    public static function accountPasswordMinimum(): int
+    public static function passwordError(string $value, ?string $confirmation = null): string
     {
-        return max(12, self::passwordMinimum());
-    }
-
-    public static function passwordError(string $value, ?string $confirmation = null, bool $account = false): string
-    {
-        $minimum = $account ? self::accountPasswordMinimum() : self::passwordMinimum();
+        $minimum = self::passwordMinimum();
         $errors = [];
         if (strlen($value) < $minimum) {
             $errors[] = "Password too short. Use at least $minimum characters.";
@@ -467,7 +462,7 @@ final class CM_FIDO_Terminal_Callers
             . '> Allow terminal applications</label> ';
         echo '<p><label>Minimum password length <input type="number" name="password_minimum" min="3" max="'
             . esc_attr((string) self::PASSWORD_MAX) . '" value="' . esc_attr((string) self::passwordMinimum()) . '" required></label></p>';
-        echo '<p>New caller passwords use letters and numbers only, with at least one uppercase letter, one lowercase letter, and one number.</p>';
+        echo '<p>This minimum applies to new callers, password changes, recovery, sharing and web account activation through the BBS.</p><p>New caller passwords use letters and numbers only, with at least one uppercase letter, one lowercase letter, and one number.</p>';
         submit_button('Save', 'secondary', 'operation_settings', false);
         echo '</form>';
     }

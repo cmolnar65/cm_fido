@@ -201,7 +201,7 @@ Use a protected connection. Plain Telnet exposes anything you type or receive, i
 
 Interactive terminals with server echo show stars while you type a password. Backspace corrects an entry. Long entries cycle through the space available. After Enter, the mask has a fixed width. Web Terminal uses your browser’s password masking. Masking protects the display only.
 
-New account-security passwords require 12 to 72 letters and digits, including uppercase, lowercase and a number. The station may set a higher minimum. A pending terminal applicant can use `ACCOUNT CODES` after signing in. Sharing is optional and unavailable to privileged callers and stations.
+The sysop sets the minimum password length for registration, activation, password changes, sharing and recovery. The terminal prompt shows the current minimum. Use up to 72 letters and digits, including uppercase, lowercase and a number. A pending terminal applicant can use `ACCOUNT CODES` after signing in. Sharing is optional and unavailable to privileged callers and stations.
 
 If locked out, type `FORGOT` at the Telnet login prompt and enter your username. Then type `RESET` at the login prompt and enter your username, the emailed code and your new password twice. No browser is required. You can also use `RESET` with a private sysop-issued code or emergency code. Use `/FORGOT` and `/RESET` if an existing username matches a command. Temporary sysop codes last 15 minutes. Emergency codes expire after one year. A successful password change or reset cancels old codes, so generate a fresh set.
 

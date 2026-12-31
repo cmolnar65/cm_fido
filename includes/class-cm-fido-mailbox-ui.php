@@ -73,8 +73,9 @@ final class CM_FIDO_Mailbox_UI
                 if ($action==='credential' && !$review) {
                     // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Do not alter the password before hashing.
                     $password=is_string($_POST['terminal_secret']??null)?wp_unslash($_POST['terminal_secret']):'';
-                    if (!is_ssl() || strlen($password)<12 || strlen($password)>72 || str_contains($password,"\0")) {
-                        throw new RuntimeException('Use HTTPS and a 12–72 byte terminal password.');
+                    $minimum = CM_FIDO_Terminal_Callers::passwordMinimum();
+                    if (!is_ssl() || strlen($password)<$minimum || strlen($password)>72 || str_contains($password,"\0")) {
+                        throw new RuntimeException("Use HTTPS and a $minimum-72 byte terminal password.");
                     }
                     if (wp_check_password($password,get_userdata($owner)->user_pass,$owner)) throw new RuntimeException('Choose a password different from the web login.');
                     if (class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::account(0,$owner)?->shared) throw new RuntimeException('Use Account security for shared credentials.');
@@ -167,7 +168,7 @@ final class CM_FIDO_Mailbox_UI
                 if (!$review && is_ssl() && (!class_exists(CM_FIDO_Accounts::class) || !CM_FIDO_Accounts::account(0,$owner)?->shared)) {
                     echo '<details><summary>Separate terminal password</summary><form method="post">';
                     wp_nonce_field("mailbox-$owner-");
-                    echo '<input type="password" name="terminal_secret" autocomplete="new-password" required minlength="12"><button name="box_action" value="credential">Set password</button></form></details>';
+                    echo '<input type="password" name="terminal_secret" autocomplete="new-password" required minlength="' . esc_attr((string) CM_FIDO_Terminal_Callers::passwordMinimum()) . '"><button name="box_action" value="credential">Set password</button></form></details>';
                 }
             }
         } catch (RuntimeException $e) { echo '<p>'.esc_html($e->getMessage()).'</p>'; }

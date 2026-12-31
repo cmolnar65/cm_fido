@@ -265,7 +265,7 @@ trait CM_FIDO_Account_Security
                 }
                 if (!in_array($op,['change','reset','share','activate'],true)) return $failure;
                 $new=$v['new'];
-                $error = CM_FIDO_Terminal_Callers::passwordError($new, $v['confirm'], true);
+                $error = CM_FIDO_Terminal_Callers::passwordError($new, $v['confirm']);
                 if ($error !== '') return $error;
                 $share=$op==='share' || ($a->shared && $op!=='activate');
                 if ($share && (!$uid || self::separate($uid,$r))) return $failure;
