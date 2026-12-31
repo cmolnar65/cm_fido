@@ -9,6 +9,10 @@ Leave the stable AX/IP environment unchanged until Chris resumes these items.
 
 ## Next session • December 31, 2026 UTC
 
+- [ ] **N5CTS-11 — enabled, awaiting Pascal’s network investigation.** Chris re-enabled the UDP MAP (`172.94.99.40:10093`) and automatic forward and reverse polling. Leave both the MAP and forwarding enabled with normal retries. This supersedes the earlier disabled and closed status.
+  - On December 31 at 21:41:20–21:41:51 UTC, the initial AX.25 attempt and five retries ended before BBS negotiation. Both traceroutes showed repeated hops near Arelion/Voxility. A routing loop remains unconfirmed.
+  - Await Pascal’s VPN and UDP forwarding findings. Check existing logs for a direct link and completed forwarding on a scheduled poll. Keep the AX/IP development holds in place.
+
 - [ ] **Installed acceptance after the menu redesign.** Follow the [current verification list](Anything_Goes_BBS_Development_Handoff_058.md#installed-verification) and retain every earlier open item. The 0.6.1 rollback point predates the menu changes.
 - [ ] **Health follow-up.** Chris later reported AreaFix replies. Correlate protected inbound REPLY values with outbound MSGIDs if available. Confirm which requests were processed before attributing recovery to ZIP or naming. Keep the installed credential-editor check. Coordinate further station activity with Chris.
 
