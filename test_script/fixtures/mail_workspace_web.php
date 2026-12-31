@@ -88,6 +88,7 @@ if ($mode==='echo') {
     foreach ([1,2] as $number) {
         if (!$wpdb->insert(CM_FIDO_EchoMail::messages_table(), [
             'area_id'=>$area, 'message_number'=>$number, 'thread_root_number'=>1,
+            'ftn_date'=>$number === 1 ? '30 Dec 26  02:12:11' : '03 Jan 98 17:42:51',
             'subject'=>$number === 1 ? str_repeat('LongSubject',12) : 'Fixture reply',
             'author_name'=>'Test caller', 'body'=>$number === 1
                 ? "Discussion body [11C is a literal example"

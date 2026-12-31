@@ -126,7 +126,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                 }
                 $message = [
                     'subject' => $row->subject, 'from' => $row->author_name, 'to' => $state['area'],
-                    'date' => $row->created_at, 'body' => $row->body, 'headers' => implode("\n", array_unique($headers)),
+                    'date' => CM_FIDO_Packed_Message::origin_time($row->ftn_date), 'body' => $row->body, 'headers' => implode("\n", array_unique($headers)),
                     'reply' => !$this->pendingCaller && CM_FIDO_EchoMail::terminal_can_post($owner, $area),
                 ];
             }
@@ -351,13 +351,14 @@ trait CM_FIDO_Terminal_Mail_Reader
             $columns = in_array($state['kind'], ['echo', 'bulletin'], true) && $this->columns >= 68;
             if ($columns) {
                 $this->terminalColoredLine('information',
-                    sprintf('%10s %2s %-14s %-16s %s', 'No.', 'St', 'From', 'Date/Time UTC', 'Subject'));
+                    sprintf('%10s %2s %-14s %-16s %s', 'No.', 'St', 'From', $state['kind'] === 'echo' ? 'Origin date/time' : 'Date/Time UTC', 'Subject'));
             }
             $height = $this->readerListHeight();
             $start = intdiv($state['index'], $height) * $height;
             foreach (array_slice($state['rows'], $start, $height, true) as $index => $row) {
                 $this->output .= $index === $state['index'] ? $this->terminalSelection() : $this->terminalColor('menu');
-                $date = $this->readerDate((string) ($row->sent_at ?? ''));
+                $date = $state['kind'] === 'echo' ? CM_FIDO_Packed_Message::origin_time($row->ftn_date)
+                    : $this->readerDate((string) ($row->sent_at ?? ''));
                 preg_match_all('/\X/u', (string) $row->from_field, $sender);
                 $from = implode('', array_slice($sender[0] ?? [], 0, 14));
                 $subject = (string) $row->subject ?: '(no subject)';
@@ -367,7 +368,11 @@ trait CM_FIDO_Terminal_Mail_Reader
                         . $this->readerColumn(substr($date, 0, 16), 16) . ' ';
                 } else {
                     $label = (empty($row->unread) ? '  ' : '* ') . $row->id . ' ';
-                    $label .= $this->columns >= 50 ? $from . ' ' . substr($date, 0, 10) . ' ' : '';
+                    if ($state['kind'] === 'echo') {
+                        $label .= $date . ' ' . ($this->columns >= 50 ? $from . ' ' : '');
+                    } elseif ($this->columns >= 50) {
+                        $label .= $from . ' ' . substr($date, 0, 10) . ' ';
+                    }
                 }
                 $this->printLine($columns ? rtrim($this->readerColumn($label . $subject, $this->columns - 2))
                     : $this->displayLabel($label . $subject));
@@ -386,7 +391,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             $this->output .= "\x1b[0m";
             $this->printLine($this->displayLabel('Subject: ' . ($msg['subject'] ?: '(no subject)')));
             $this->printLine($this->displayLabel('From: ' . $msg['from'] . '  To: ' . $msg['to']));
-            $this->printLine($this->displayLabel($this->readerDate((string) $msg['date'])));
+            $this->printLine($this->displayLabel($state['kind'] === 'echo' ? 'Origin date: ' . $msg['date'] : $this->readerDate((string) $msg['date'])));
             if (!empty($msg['unverified'])) {
                 $this->printLine($this->verificationWarning());
             }

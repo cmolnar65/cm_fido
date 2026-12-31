@@ -149,14 +149,21 @@ final class CM_FIDO_EchoMail
             (object) ['area_tag' => 'ECHO2', 'display_name' => 'ECHO2', 'subscribed' => false, 'unread' => 0, 'total' => 7],
         ];
     }
+    public static function terminal_messages(array $owner, object $area, int $before): array
+    {
+        return [(object) ['message_number'=>2, 'author_name'=>'Echo Author', 'subject'=>'First subject',
+            'unread'=>true, 'ftn_date'=>'03 Jan 98  17:42:51']];
+    }
     public static function terminal_reader_rows(array $owner, object $area, int $before, bool $unread): array
     {
-        return readerFixtures($before, $unread);
+        $rows = readerFixtures($before, $unread);
+        foreach ($rows as $row) $row->ftn_date = '03 Jan 98  17:42:51';
+        return $rows;
     }
     public static function terminal_message(array $owner, object $area, int $id, bool $mark): object
     {
         return (object) ['subject' => 'Echomail #' . $id, 'author_name' => 'Echo Author', 'body' => 'Echo body',
-            'created_at' => '2026-12-10 19:00:00', 'msgid' => '1:104/125 abcdef', 'origin_address' => '1:104/125',
+            'created_at' => '2026-12-10 19:00:00', 'ftn_date' => '03 Jan 98  17:42:51', 'msgid' => '1:104/125 abcdef', 'origin_address' => '1:104/125',
             'control_data' => '{"path":["104/125"],"seen_by":["104/126"]}'];
     }
     public static function terminal_can_post(array $owner, object $area): bool { return false; }
@@ -309,6 +316,9 @@ check(str_contains($telnet->output, 'Chat > DX') && str_contains($telnet->output
 
 $plain = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 0, 'telnet');
 $plain->receive("test\rpassword\rDISPLAY ASCII\r");
+$plain->receive("FIDO\rAREA ECHO1\rL\rNODE\r");
+check(str_contains($plain->output, '* 2  1998-01-03 17:42  Echo Author  First subject'),
+    'Plain Telnet lists original Echomail date and time with the unread marker');
 $plain->output = '';
 $plain->receive("CHAT\r");
 check($plain->output === "\r\nJoined General. Enter /H for chat commands.\r\nCHAT> ",
@@ -371,8 +381,10 @@ foreach ([
     check(str_contains($readerSession->output, $expected), $description);
 }
 $readerSession->receive("BBS\rNODE\rFIDO\rAREA ECHO1\rL\r");
+check(str_contains($readerSession->output, '1998-01-03 17:42'), 'Echomail list shows the FTN author clock');
 $readerSession->output = '';
 $readerSession->receive("\rH");
+check(str_contains($readerSession->output, 'Origin date: 1998-01-03 17:42'), 'Echomail reader matches the list');
 check(str_contains($readerSession->output, 'Subject: Echomail #2') && str_contains($readerSession->output, 'MSGID: 1:104/125 abcdef')
     && str_contains($readerSession->output, 'PATH: 104/125'), 'Echomail reader shows FTN transport metadata');
 check($readerSession->browserReaderMode() === 'detail', 'Echomail uses immediate reader keys');

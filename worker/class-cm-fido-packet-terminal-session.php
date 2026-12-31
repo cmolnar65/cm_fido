@@ -11,6 +11,7 @@ if (!defined('ABSPATH')) {
 if (!class_exists(CM_FIDO_ANSI::class, false)) {
     require_once dirname(__DIR__) . '/includes/class-cm-fido-ansi.php';
 }
+require_once dirname(__DIR__) . '/includes/class-cm-fido-packed-message.php';
 require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
 require_once __DIR__ . '/trait-cm-fido-terminal-guide.php';
 require_once __DIR__ . '/class-cm-fido-terminal-door.php';
@@ -1376,7 +1377,8 @@ final class CM_FIDO_Packet_Terminal_Session
                 $rows = CM_FIDO_Packet_Bulletins::terminal_reader_rows($reader, $area->area_tag, PHP_INT_MAX, true);
             }
             foreach (array_slice($rows, 0, 20) as $row) {
-                $this->printLine(sprintf('%d %-10s %s', $row->id, $row->from_field, $row->subject));
+                $date = $this->fido ? CM_FIDO_Packed_Message::origin_time($row->ftn_date) . ' ' : '';
+                $this->printLine(sprintf('%d %s%-10s %s', $row->id, $date, $row->from_field, $row->subject));
             }
             $this->printLine('R number reads a message. NEWMAIL returns to the scan.');
             return false;
@@ -3054,7 +3056,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $rows = CM_FIDO_EchoMail::terminal_messages($owner, $area, $this->echoBefore);
             foreach ($rows as $row) {
                 $this->echoBefore = (int) $row->message_number;
-                $this->printLine(($row->unread ? '* ' : '  ') . $row->message_number . '  ' . $row->author_name . '  ' . $row->subject);
+                $this->printLine(($row->unread ? '* ' : '  ') . $row->message_number . '  ' . CM_FIDO_Packed_Message::origin_time($row->ftn_date) . '  ' . $row->author_name . '  ' . $row->subject);
             }
             if (!$rows) {
                 $this->printLine('No more messages. Select the area again to start from its newest posts.');
@@ -3073,6 +3075,7 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         if ($command === 'R') {
             $this->printFidoBody('From: ' . $message->author_name . '  ' . $message->origin_address
+                . "\nOrigin date: " . CM_FIDO_Packed_Message::origin_time($message->ftn_date)
                 . "\nSubject: " . $message->subject, $message);
             return;
         }

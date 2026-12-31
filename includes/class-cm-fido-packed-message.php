@@ -10,6 +10,22 @@ if (!defined('ABSPATH')) {
 /** FTS-0001 Type 2 packed message fields, shared by writers and importers. */
 final class CM_FIDO_Packed_Message
 {
+    /** Preserve the author's wall clock. FTN dates alone do not identify a timezone. */
+    public static function origin_time(string $value): string
+    {
+        $value = preg_replace('/[ \t]+/', ' ', trim($value));
+        if (!preg_match('/^\d{1,2} [A-Za-z]{3} (\d{2}|\d{4}) \d{1,2}:\d{2}(:\d{2})?$/D', $value, $parts)) {
+            return 'Unknown';
+        }
+        $format = '!j M ' . (strlen($parts[1]) === 2 ? 'y' : 'Y') . ' G:i' . (isset($parts[2]) ? ':s' : '');
+        $date = DateTimeImmutable::createFromFormat($format, $value, new DateTimeZone('UTC'));
+        $errors = DateTimeImmutable::getLastErrors();
+        if (!$date || ($errors && ($errors['warning_count'] || $errors['error_count']))) {
+            return 'Unknown';
+        }
+        return $date->format('Y-m-d H:i');
+    }
+
     public static function encode_text_field(string $value, int $width): string
     {
         $value = str_replace("\0", '', $value);

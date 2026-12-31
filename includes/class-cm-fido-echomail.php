@@ -1236,17 +1236,21 @@ final class CM_FIDO_EchoMail
         if ($grouped) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,MAX(m.created_at) AS latest_created_at,MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END) AS unread_count
+                'SELECT root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,
+                    (SELECT last_post.ftn_date FROM %i last_post
+                     WHERE last_post.area_id=root.area_id AND last_post.thread_root_number=root.thread_root_number
+                       AND last_post.status=\'published\' ORDER BY last_post.message_number DESC LIMIT 1) AS ftn_date,
+                    MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END) AS unread_count
                  FROM %i root INNER JOIN %i m ON m.area_id=root.area_id AND m.thread_root_number=root.thread_root_number AND m.status=\'published\'
                  LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=root.area_id AND ts.thread_root_number=root.thread_root_number
                  WHERE root.area_id=%d AND root.status=\'published\' AND root.message_number=root.thread_root_number
-                 GROUP BY root.id,root.message_number,root.thread_root_number,root.author_name,root.subject,root.created_at
+                 GROUP BY root.id,root.area_id,root.message_number,root.thread_root_number,root.author_name,root.subject
                  ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC LIMIT %d OFFSET %d',
-                self::messages_table(), self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
+                self::messages_table(), self::messages_table(), self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         } else {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.created_at,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END AS is_unread FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL'
+                'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.ftn_date,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END AS is_unread FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL'
                 // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
                 . ($unread_only ? ' AND m.message_number>COALESCE(ts.last_read_message_number,0)' : '') . ' ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
                 self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
@@ -1276,7 +1280,7 @@ final class CM_FIDO_EchoMail
                 'number' => __('Msg #', 'anything-goes-bbs'),
                 'author' => $grouped ? __('Started by', 'anything-goes-bbs') : __('From', 'anything-goes-bbs'),
                 'subject' => __('Subject', 'anything-goes-bbs'),
-                'date' => $grouped ? __('Latest post', 'anything-goes-bbs') : __('Date and time', 'anything-goes-bbs'),
+                'date' => $grouped ? __('Latest post', 'anything-goes-bbs') : __('Origin date/time', 'anything-goes-bbs'),
             ];
             if ($grouped) {
                 $columns['count'] = __('Messages', 'anything-goes-bbs');
@@ -1284,8 +1288,7 @@ final class CM_FIDO_EchoMail
             self::open_list($grouped ? __('Conversations', 'anything-goes-bbs') : __('Messages', 'anything-goes-bbs'), 'echo-messages', $columns);
             foreach ($rows as $row) {
                 $url = $grouped ? self::thread_url((string) $area->area_tag, (int) $row->thread_root_number) : self::message_url((string) $area->area_tag, (int) $row->message_number);
-                $created_at = $grouped ? $row->latest_created_at : $row->created_at;
-                $created = get_date_from_gmt($created_at, get_option('date_format') . ' ' . get_option('time_format'));
+                $created = CM_FIDO_Packed_Message::origin_time((string) $row->ftn_date);
                 $unread = $grouped ? (int) $row->unread_count > 0 : !empty($row->is_unread);
                 ?>
                 <tr class="<?php echo $unread ? 'is-unread' : 'is-read'; ?>">
@@ -1340,7 +1343,7 @@ final class CM_FIDO_EchoMail
             self::render_message_navigation(...$navigation);
         }
         /* translators: 1: sender name. 2: message time. */
-        echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
+        echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, CM_FIDO_Packed_Message::origin_time((string) $message->ftn_date))) . '</p></header>';
         CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
         if (self::can_post($area)) {
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'anything-goes-bbs') . '</a></p>';
@@ -1398,7 +1401,7 @@ final class CM_FIDO_EchoMail
         foreach ($messages as $message) {
             $unread = (int) $message->message_number > $last_read;
             /* translators: 1: sender name. 2: message time. */
-            echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p></header>';
+            echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, CM_FIDO_Packed_Message::origin_time((string) $message->ftn_date))) . '</p></header>';
             CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
             if (self::can_post($area)) {
                 echo '<p class="cm-fido-echo-reply-link"><a class="cm-fido-mail-button" href="' . esc_url(add_query_arg('reply_to', (int) $message->id, self::compose_url((string) $area->area_tag))) . '">' . esc_html__('Reply', 'anything-goes-bbs') . '</a></p>';
@@ -1465,14 +1468,14 @@ final class CM_FIDO_EchoMail
         }
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $pending = $wpdb->get_results($wpdb->prepare('SELECT id,author_name,subject,body,created_at FROM %i WHERE area_id=%d AND status=\'pending_moderation\' ORDER BY id ASC LIMIT 50', self::messages_table(), (int) $area->id));
+        $pending = $wpdb->get_results($wpdb->prepare('SELECT id,author_name,subject,body,ftn_date FROM %i WHERE area_id=%d AND status=\'pending_moderation\' ORDER BY id ASC LIMIT 50', self::messages_table(), (int) $area->id));
         if (!$pending) {
             return;
         }
         echo '<section class="cm-fido-echo-moderation-queue"><h2>' . esc_html__('Posts awaiting approval', 'anything-goes-bbs') . '</h2>';
         foreach ($pending as $message) {
             /* translators: 1: sender name. 2: message time. */
-            echo '<article class="cm-fido-message-row"><h3>' . esc_html($message->subject) . '</h3><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, get_date_from_gmt($message->created_at, get_option('date_format') . ' ' . get_option('time_format')))) . '</p><div>' . nl2br(esc_html((string) $message->body), false) . '</div>';
+            echo '<article class="cm-fido-message-row"><h3>' . esc_html($message->subject) . '</h3><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, CM_FIDO_Packed_Message::origin_time((string) $message->ftn_date))) . '</p><div>' . nl2br(esc_html((string) $message->body), false) . '</div>';
             ?>
             <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
                 <input type="hidden" name="action" value="cm_fido_echo_message_action" />
@@ -1909,7 +1912,7 @@ final class CM_FIDO_EchoMail
         $state = self::thread_state_table();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT m.message_number,m.author_name,m.subject,m.message_number>COALESCE(s.last_read_message_number,0) AS unread
+            "SELECT m.message_number,m.author_name,m.subject,m.ftn_date,m.message_number>COALESCE(s.last_read_message_number,0) AS unread
              FROM %i m LEFT JOIN %i s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
              WHERE m.area_id=%d AND m.status='published' AND m.message_number<%d ORDER BY m.message_number DESC LIMIT 20",
             $messages, $state, self::reader_id($owner), (int) $area->id, $before)) ?: [];
@@ -1928,7 +1931,7 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The query expressions come from fixed SQL in this method.
-            "SELECT m.message_number AS id,m.author_name AS from_field,m.subject,m.created_at AS sent_at,{$isUnread} AS unread
+            "SELECT m.message_number AS id,m.author_name AS from_field,m.subject,m.ftn_date,{$isUnread} AS unread
              FROM %i m LEFT JOIN %i s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
              WHERE m.area_id=%d AND m.status='published' AND m.message_number<%d{$filter}
              ORDER BY m.message_number DESC LIMIT 51", $messages, $state, self::reader_id($owner), (int) $area->id, $before));

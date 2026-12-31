@@ -573,7 +573,11 @@ $echo_css = file_get_contents(dirname(__DIR__) . '/assets/cm-fido-netmail.css');
 expect(strpos($echo_source, 'cm_fido_echo_user_thread_state') !== false && strpos($echo_source, 'group_threads') !== false, 'thread read cursors and sticky per-area grouping preference are represented in storage');
 expect(strpos($echo_source, "group_threads tinyint(1) unsigned NOT NULL DEFAULT 1") !== false && strpos($echo_source, 'ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads)') !== false, "grouped view defaults on and the user's selection persists per area");
 expect(strpos($echo_source, 'ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC') !== false && strpos($echo_source, 'cm-fido-echo-unread') !== false, 'conversation list sorts unread threads before newer-to-older read threads and marks unread roots and replies');
-expect(strpos($echo_source, 'MAX(m.created_at) AS latest_created_at') !== false && strpos($echo_source, 'cm-fido-echo-message-count') !== false && strpos($echo_source, 'cm-fido-echo-expand-icon') !== false, 'conversation headers include the latest message time, total count, and compact expand cue');
+expect(CM_FIDO_Packed_Message::origin_time(' 3 Jan 98  17:42:51') === '1998-01-03 17:42'
+    && CM_FIDO_Packed_Message::origin_time('29 Feb 2024 11:12') === '2024-02-29 11:12'
+    && CM_FIDO_Packed_Message::origin_time('31 Feb 25 10:00:00') === 'Unknown'
+    && CM_FIDO_Packed_Message::origin_time('') === 'Unknown', 'FTN origin clock handles rescans and rejects invalid dates');
+expect(strpos($echo_source, 'SELECT last_post.ftn_date') !== false && strpos($echo_source, 'cm-fido-echo-message-count') !== false && strpos($echo_source, 'cm-fido-echo-expand-icon') !== false, 'conversation headers include the latest message time, total count, and compact expand cue');
 expect(strpos($echo_source, 'echo-messages') !== false && strpos($echo_source, 'echo-areas') !== false && strpos($echo_css, '.mailbox-list tr.is-unread') !== false, 'area and message tables share the mailbox unread styling');
 expect(strpos($echo_source, 'if (!self::groups_threads((int) $area->id))') !== false && strpos($echo_css, '.cm-fido-echo-message-navigation [aria-disabled="true"]') !== false, 'adjacent-message controls are limited to the ungrouped view and disabled controls are visibly inactive');
 expect(strpos($echo_source, 'echomail-thread') !== false && strpos($echo_source, 'thread_url') !== false, 'thread links resolve to a conversation view');

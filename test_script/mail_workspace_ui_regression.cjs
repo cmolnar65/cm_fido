@@ -101,14 +101,17 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         }
         await area.locator('a').click();
         await checkEcho('.echo-messages',['Msg #','Started by','Subject','Latest post','Messages']);
+        assert.equal(await page.locator('.echo-messages time').innerText(),'1998-01-03 17:42');
         assert.equal(await page.locator('.cm-fido-echo-message-count').innerText(),'2');
         assert.match(await page.locator('.echo-messages a').getAttribute('href'),/thread\/1\/$/);
         await page.getByRole('button',{name:'Show all messages'}).click();
         await page.getByRole('button',{name:'Group replies'}).waitFor();
-        await checkEcho('.echo-messages',['Msg #','From','Subject','Date and time']);
+        await checkEcho('.echo-messages',['Msg #','From','Subject','Origin date/time']);
+        assert.deepEqual(await page.locator('.echo-messages time').allTextContents(),['1998-01-03 17:42','2026-12-30 02:12']);
         assert.equal(await page.locator('.echo-messages .is-unread').count(),2);
         await page.getByRole('link',{name:'Show Unread'}).click();
         await page.locator('a[aria-current=true]').filter({hasText:'Show Unread'}).waitFor();
+        assert.deepEqual(await page.locator('.echo-messages time').allTextContents(),['1998-01-03 17:42','2026-12-30 02:12']);
         const response = page.waitForResponse(r=>r.request().isNavigationRequest() && r.ok());
         await page.getByRole('link',{name:'Fixture reply'}).click();
         const markup = await (await response).text();
