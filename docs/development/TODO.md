@@ -26,6 +26,11 @@ Leave the stable AX/IP environment unchanged until Chris resumes these items.
 
 Follow the full [seven-phase account checklist](Shared-accounts.md). Development regressions, WordPress Plugin Check, installed acceptance and separately authorized live forwarding remain distinct.
 
+### Deferred development note for ServSys
+
+- [ ] **When Chris reopens the ServSys conversation, share this finding.** During WordPress `determine_current_user`, the BBS managed-session check called `user_can()`. ServSys `Authorization.php` (lines 34 and 23) ran `filter_user_caps()` and `can()`. Its `current_company_id()` in `CompanyContext.php` (line 8) called `get_current_user_id()` and restarted user resolution. The affected browser request exhausted 512 MiB. Chris verified the BBS fix in `a3d9096` on the installed site. Retain that safeguard.
+  - Ask ServSys to handle unresolved users without recursively looking up the current user. Preserve company isolation and authorization checks. Test a fresh Subscriber session, denied access and administrator access with both plugins enabled. No ServSys changes or notification until Chris resumes that work.
+
 ## Next session • December 31, 2026 UTC
 
 - [ ] **N5CTS-11 — enabled, awaiting Pascal’s network investigation.** Chris re-enabled the UDP MAP (`172.94.99.40:10093`) and automatic forward and reverse polling. Leave both the MAP and forwarding enabled with normal retries. This supersedes the earlier disabled and closed status.
