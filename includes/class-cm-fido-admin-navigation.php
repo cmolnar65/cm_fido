@@ -30,6 +30,7 @@ final class CM_FIDO_Admin_Navigation
         'users'=>[
             ['User directory','packet-users','Packet profiles, callsigns, SSIDs, BBS users and SYSOP mail.'],
             ['Pending approvals','packet-users','Review new packet profiles and callsign requests.','bbs-profiles'],
+            ['Account migration','packet-users','Analyze identities, review conflicts, process cards and inspect history.','bbs-accounts'],
             ['Import BPQ users','packet-users','LinBPQ identities and forwarding records.','bbs-import'],
             ['First-time users','terminal-settings','Configure registration and welcome rules.','bbs-registration'],
             ['FidoNet user mappings','settings','Map FTN recipients to WordPress accounts.','recipient-mappings'],
@@ -231,6 +232,11 @@ final class CM_FIDO_Admin_Navigation
             $help = 'Packet Mail is off. Enable it in Station Setup to access this screen.';
         }
         $args = ['page'=>$slug,'bbs_section'=>$disabled?'station':$key];
+        if (!$disabled && $page==='packet-users' && $target) {
+            $args['view']=match ($target) {
+                'bbs-import'=>'tools','bbs-accounts'=>'migration',default=>'pending'
+            };
+        }
         if ($slug===CM_FIDO_Settings::PAGE_SLUG && $target) {
             $args['card']=$target;
             $target='cm-fido-'.$target;
@@ -371,7 +377,7 @@ final class CM_FIDO_Admin_Navigation
             .wp_kses_post(self::link(self::url('maintenance'),'Review queues and recovery')).'</p>';
         echo '<h2>Items to review</h2><ul>';
         $checks = [
-            ['Pending profiles','users','packet-users',$wpdb->prefix.'cm_fido_packet_users','approval_status','pending','#bbs-profiles'],
+            ['Pending profiles','users','packet-users',$wpdb->prefix.'cm_fido_packet_users','approval_status','pending','&view=pending#bbs-profiles'],
             ['Quarantined bulletins','maintenance','packet-quarantine',CM_FIDO_Packet_Bulletins::quarantine_table(),'message_type','B',''],
             ['Failed netmail','reports','fidonet-report',$wpdb->prefix.'cm_fido_outbox','status','failed',''],
         ];

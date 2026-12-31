@@ -40,6 +40,8 @@ final class CM_FIDO_Packet_Terminal_Auth
                 return $hash!=='' && strlen($password)<=72 && password_verify($password,$hash);
             }
         }
+        if (class_exists(CM_FIDO_Accounts::class) && !CM_FIDO_Accounts::useWeb((int)$user->ID,
+            CM_FIDO_Terminal_Callers::forWordPress((int)$user->ID))) return false;
         $verified=wp_authenticate((string)$user->user_login,$password);
         return $verified instanceof WP_User && (int)$verified->ID===(int)$user->ID;
     }
@@ -54,6 +56,18 @@ final class CM_FIDO_Packet_Terminal_Auth
         if (class_exists('CM_FIDO_Terminal_Callers')) {
             $caller = CM_FIDO_Terminal_Callers::byLogin($login);
             $webUser = get_user_by('login', $login);
+            $card=$caller?:$identity;
+            if ($card && class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::shared($card)) {
+                $a=CM_FIDO_Accounts::account((int)$card->id);
+                $uid=(int)$a->wp_id;
+                if (($caller && $identity && (int)$caller->id!==(int)$identity->id)
+                    || ($webUser && $uid!==(int)$webUser->ID)
+                    || !CM_FIDO_Accounts::useWeb($uid,$card) || !CM_FIDO_Accounts::webProof($uid,$password)) return null;
+                if ($card->caller_login) return self::callerAccount($card);
+                $owner=(int)$card->wordpress_user_id;
+                if ($owner && !CM_FIDO_Packet_Users::terminal_profile($owner)) return null;
+                return ['user_id'=>$owner,'packet_id'=>(int)$card->id,'callsign'=>(string)$card->callsign,'expert'=>false];
+            }
             if ($caller && (!$identity || (int) $identity->id === (int) $caller->id)
                 && CM_FIDO_Terminal_Callers::active($caller)
                 && password_verify($password, (string) $caller->caller_password_hash)) {
@@ -98,7 +112,8 @@ final class CM_FIDO_Packet_Terminal_Auth
         if ($profile && $identity && strcasecmp((string) $profile->callsign, (string) $identity->callsign_key) !== 0) {
             return null;
         }
-        $accepted = $identity && CM_FIDO_BPQ_Import::verify_identity_password($identity, $password);
+        $accepted = $identity && (!class_exists(CM_FIDO_Accounts::class) || !CM_FIDO_Accounts::shared($identity))
+            && CM_FIDO_BPQ_Import::verify_identity_password($identity, $password);
         if (!$accepted && $profile) {
             $accepted = self::verifyWeb($user,$password);
         }

@@ -77,6 +77,7 @@ final class CM_FIDO_Mailbox_UI
                         throw new RuntimeException('Use HTTPS and a 12–72 byte terminal password.');
                     }
                     if (wp_check_password($password,get_userdata($owner)->user_pass,$owner)) throw new RuntimeException('Choose a password different from the web login.');
+                    if (class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::account(0,$owner)?->shared) throw new RuntimeException('Use Account security for shared credentials.');
                     update_user_meta($owner,'_cm_fido_terminal_secret',password_hash($password,PASSWORD_DEFAULT));
                     $notice='Terminal credential saved.';
                 } else {
@@ -163,7 +164,7 @@ final class CM_FIDO_Mailbox_UI
                 foreach ([-1=>'Previous',1=>'Next'] as $delta=>$label) {
                     if ($delta<0?$page>1:count($rows)>CM_FIDO_Mailbox::PAGE) echo '<a href="'.esc_url(self::url(['mbpage'=>$page+$delta]+$args)).'">'.esc_html($label).'</a> ';
                 }
-                if (!$review && is_ssl()) {
+                if (!$review && is_ssl() && (!class_exists(CM_FIDO_Accounts::class) || !CM_FIDO_Accounts::account(0,$owner)?->shared)) {
                     echo '<details><summary>Separate terminal password</summary><form method="post">';
                     wp_nonce_field("mailbox-$owner-");
                     echo '<input type="password" name="terminal_secret" autocomplete="new-password" required minlength="12"><button name="box_action" value="credential">Set password</button></form></details>';

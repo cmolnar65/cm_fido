@@ -104,6 +104,7 @@ require_once CM_FIDO_DIR . 'includes/class-cm-fido-bbs-directory-web.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-packet-wp-outbound.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-bpq-import.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-terminal-callers.php';
+require_once CM_FIDO_DIR . 'includes/class-cm-fido-accounts.php';
 require_once CM_FIDO_DIR . 'doors/signal-fleet/bootstrap.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-nodelist.php';
 require_once CM_FIDO_DIR . 'includes/class-cm-fido-ansi-web.php';
@@ -249,6 +250,7 @@ add_action('plugins_loaded', static function (): void {
     add_action('wp_ajax_cm_fido_packet_white_pages', [CM_FIDO_Packet_White_Pages::class, 'search_ajax']);
     CM_FIDO_BPQ_Import::init();
     CM_FIDO_Terminal_Callers::init();
+    CM_FIDO_Accounts::init();
     CM_FIDO_Fleet_Web::init();
     add_action('admin_menu', [CM_FIDO_Door_Settings::class, 'menu']);
     add_action('admin_post_cm_fido_save_doors', [CM_FIDO_Door_Settings::class, 'save']);

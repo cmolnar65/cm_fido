@@ -246,6 +246,8 @@
         }
         const closing = socket;
         socket = null;
+        input.value = '';
+        input.type = 'text';
         ready = false;
         setInputMode('');
         if (closing && closing.readyState < WebSocket.CLOSING) closing.close();
@@ -296,6 +298,11 @@
                     update('Connected', true);
                     input.focus();
                     sendSize();
+                } else if (event.data === 'secret-on' || event.data === 'secret-off') {
+                    input.value = '';
+                    input.type = event.data === 'secret-on' ? 'password' : 'text';
+                    input.autocomplete = 'off';
+                    setInputMode('');
                 } else if (event.data === 'door-general-on') {
                     setInputMode('door-general');
                 } else if (event.data === 'door-on') {
@@ -314,6 +321,8 @@
                 if (socket !== current) return;
                 append(decoder.decode());
                 socket = null;
+                input.value = '';
+                input.type = 'text';
                 ready = false;
                 setInputMode('');
                 update(event.reason || (event.wasClean ? 'Disconnected' : 'Connection failed. Check the web terminal service.'), false);
@@ -338,7 +347,7 @@
             return;
         }
         socket.send(message);
-        appendText(line + '\n');
+        appendText((input.type === 'password' ? '' : line) + '\n');
         input.value = '';
         status.textContent = 'Connected';
     }

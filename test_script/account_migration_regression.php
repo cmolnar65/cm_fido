@@ -1,0 +1,194 @@
+<?php
+declare(strict_types=1);
+
+// Run only on an empty, disposable single-site install. No SMTP, listeners, sockets or RF.
+if (PHP_SAPI!=='cli' || getenv('CM_FIDO_ACCOUNT_TEST')!=='disposable' || !getenv('CM_FIDO_TEST_WP_ROOT')) exit(2);
+$_SERVER['SERVER_NAME']=$_SERVER['HTTP_HOST']='localhost';
+$_SERVER['REQUEST_METHOD']='GET';
+$_SERVER['REQUEST_URI']='/';
+foreach (['AUTH_KEY','SECURE_AUTH_KEY','AUTH_SALT','SECURE_AUTH_SALT','NONCE_SALT'] as $key) {
+    if (!defined($key)) define($key,bin2hex(random_bytes(32)));
+}
+require getenv('CM_FIDO_TEST_WP_ROOT').'/wp-load.php';
+require_once ABSPATH.'wp-admin/includes/template.php';
+require_once dirname(__DIR__).'/worker/cm-fido-axip-worker.php';
+use CM_FIDO_Accounts as Accounts;
+use CM_FIDO_Packet_Terminal_Auth as Auth;
+global $wpdb;
+$cards=CM_FIDO_BPQ_Import::users_table();
+if ((int)$wpdb->get_var("SELECT COUNT(*) FROM $cards") || count_users()['total_users']!==1) exit(2);
+function accountCheck(bool $ok,string $label): void {
+    global $wpdb;
+    if (!$ok || $wpdb->last_error) throw new RuntimeException('FAIL '.$label.' '.$wpdb->last_error);
+    echo "PASS $label\n";
+}
+$letter='';
+add_filter('pre_wp_mail',static function($v,$mail) use (&$letter) { $letter=$mail['message']; return true; },10,2);
+$now=gmdate('Y-m-d H:i:s');
+$insert=static function(array $data) use ($wpdb,$cards,$now) {
+    if (!$wpdb->insert($cards,$data+['callsign'=>'','callsign_key'=>'CALLER:'.strtoupper($data['caller_login']??''),
+        'imported_at'=>$now,'updated_at'=>$now,'approved'=>1,'source_flags'=>0x40000])) throw new RuntimeException($wpdb->last_error);
+    return (int)$wpdb->insert_id;
+};
+$term='OldTerminal987';
+$web='WebOriginal5678';
+$next='NewPassword12345';
+$caller=['caller_state'=>'approved','caller_password_hash'=>password_hash($term,PASSWORD_DEFAULT)];
+$alice=$insert(['caller_login'=>'alice']+$caller);
+$pending=$insert(['caller_login'=>'pending','caller_state'=>'pending','approved'=>0]+$caller);
+$station=$insert(['callsign'=>'K1BBS','callsign_key'=>'K1BBS','source_flags'=>16]);
+$bpq=$insert(['callsign'=>'K1ABC','callsign_key'=>'K1ABC']);
+CM_FIDO_BPQ_Import::replaceTerminalPassword(CM_FIDO_BPQ_Import::identity_by_id($bpq),$term);
+$blocked=$insert(['caller_login'=>'blocked','source_flags'=>1]+$caller);
+$sysop=$insert(['caller_login'=>'operator','source_flags'=>8]+$caller);
+$conflict=$insert(['caller_login'=>'duplicate']+$caller);
+$subscriber=wp_insert_user(['user_login'=>'duplicate','user_pass'=>$web,'role'=>'subscriber']);
+$both=wp_insert_user(['user_login'=>'twoaccounts','user_pass'=>$web,'role'=>'subscriber']);
+$dual=$insert(['caller_login'=>'twoaccounts','wordpress_user_id'=>$both]+$caller);
+$admin=(int)get_users(['role'=>'administrator','fields'=>'ID'])[0];
+$priv=$insert(['caller_login'=>'sysaccount','wordpress_user_id'=>$admin]+$caller);
+for ($i=0;$i<14;$i++) $insert(['callsign'=>'BBS'.$i,'callsign_key'=>'BBS'.$i,'source_flags'=>16]);
+wp_set_current_user($admin);
+$route=['callsign'=>'K1BBS','enabled'=>true,'fbb_blocked'=>true,'allow_binary'=>true,'use_b1'=>true];
+$poll=static function() use ($route) {
+    $eligible=CM_FIDO_AXIP_Inbound_FBB::eligibleRoute('K1BBS-7',[$route]);
+    if (!$eligible) return '';
+    $dir=sys_get_temp_dir().'/station-'.bin2hex(random_bytes(8));
+    mkdir($dir,0700);
+    $mail=new CM_FIDO_AXIP_Inbound_FBB('K1BBS-7','K0BBS-1',$eligible,$dir,
+        static fn($frame)=>$frame['queue_id'],static fn()=>true,static fn()=>true,'K1BBS-7');
+    $mail->receive("[BPQ-6-B1F$]\rFF\r",['queue_id'=>'20261207190000-0000000000000001']);
+    $out=$mail->output;
+    $mail->end();
+    return $out;
+};
+$wire=$poll();
+accountCheck(str_contains($wire,'B1FHIM') && str_contains($wire,"FQ\r") && !str_contains($wire,'Password'),'authorized station polls without interactive authentication');
+$before=$wpdb->get_results("SELECT * FROM $cards ORDER BY id",ARRAY_A);
+$job=Accounts::batch('analyze');
+accountCheck(!$job['done'] && $job['cursor']===20,'batch checkpoint');
+while (!$job['done']) $job=Accounts::batch('next');
+accountCheck($job['conflicts']===[$conflict] && !username_exists('alice') && !Accounts::account($alice),'read-only analysis finds ambiguous names');
+$job=Accounts::batch('run');
+while (!$job['done']) $job=Accounts::batch('next');
+accountCheck($before===$wpdb->get_results("SELECT * FROM $cards ORDER BY id",ARRAY_A),'migration preserves every packet column including hashes, flags and links');
+accountCheck($poll()===$wire,'migrated BBS station produces byte-identical passwordless poll');
+accountCheck(Accounts::account($station)->status==='station' && !username_exists('K1BBS') && !Auth::authenticate('K1BBS','','test'),'station retained without web or anonymous interactive login');
+accountCheck(!username_exists('blocked') && !username_exists('pending') && !username_exists('operator')
+    && !Accounts::account($conflict)->wp_id,'protected, pending, disabled and conflicting accounts not provisioned');
+$archive=$wpdb->prefix.'cm_fido_accounts_archive';
+$copy=$wpdb->get_var("SELECT snapshot FROM $archive WHERE packet_id=$bpq");
+$bytes=base64_decode($copy);
+$original=sodium_crypto_secretbox_open(substr($bytes,24),substr($bytes,0,24),hash_hmac('sha256','bbs archive v1',wp_salt('auth'),true));
+accountCheck($original===serialize($before[$bpq-1]) && !str_contains($copy,$term),'authenticated archive restores original BPQ card');
+$uid=(int)Accounts::account($alice)->wp_id;
+accountCheck($uid && !Accounts::guardSession($uid) && !Accounts::guardReset(true,$uid)
+    && (bool)Auth::authenticate('alice',$term,'test') && (bool)Auth::authenticate('K1ABC',$term,'test'),'reserved account blocked, native and BPQ passwords preserved');
+accountCheck(Accounts::rollback($alice)==='Rolled back' && !Accounts::guardSession($uid)
+    && Accounts::migrate($alice)==='reserved' && (int)Accounts::account($alice)->wp_id===$uid,'quarantine and reprocess reuse reservation');
+accountCheck(Accounts::migrate($bpq)==='reserved' && $copy===$wpdb->get_var("SELECT snapshot FROM $archive WHERE packet_id=$bpq"),'immutable archive on repeat');
+$_GET=[];
+ob_start(); CM_FIDO_Packet_Users::render_admin_page(); $directory=ob_get_clean();
+accountCheck(str_contains($directory,'alice') && str_contains($directory,'K1BBS') && !str_contains($directory,'imported'),'single directory with ordinary labels');
+$secrets=['current'=>$term,'new'=>$next,'confirm'=>$next,'web'=>$web];
+accountCheck((bool)Auth::authenticate('twoaccounts',$term,'dual') && !Auth::authenticate('twoaccounts',$web,'dual')
+    && Accounts::webProof($both,$web),'existing dual passwords work on their own interfaces');
+accountCheck(!str_contains(Accounts::security($priv,$admin,'admin','share',$secrets),'saved')
+    && !str_contains(Accounts::security($sysop,0,'operator','share',$secrets),'saved'),'administrator and sysop cannot consolidate');
+update_user_meta($both,'_cm_fido_terminal_secret',password_hash('OtherTerminal777',PASSWORD_DEFAULT));
+accountCheck((bool)Auth::authenticate('twoaccounts','OtherTerminal777','secondary'),'existing extra terminal credential preserved until user action');
+$change=['current'=>'OtherTerminal777','new'=>'TerminalOnly4321','confirm'=>'TerminalOnly4321'];
+accountCheck(str_contains(Accounts::security($dual,$both,'dual','change',$change),'changed')
+    && !Auth::authenticate('twoaccounts','OtherTerminal777','secondary') && !Auth::authenticate('twoaccounts',$term,'secondary')
+    && Auth::authenticate('twoaccounts',$change['new'],'secondary') && Accounts::webProof($both,$web),'terminal change retires both terminal secrets and keeps WordPress password');
+$secrets['current']=$change['new'];
+accountCheck(!str_contains(Accounts::security($dual,$both,'dual','share',['web'=>'wrong']+$secrets),'saved'),'web proof required');
+accountCheck(str_contains(Accounts::security($dual,$both,'dual','share',$secrets),'saved') && Accounts::webProof($both,$next)
+    && Auth::authenticate('twoaccounts',$next,'dual') && !Auth::authenticate('twoaccounts',$change['new'],'dual'),'explicit dual-proof consolidation retires old terminal password');
+wp_set_current_user(0);
+$stationData=['node'=>'TEST','callsign'=>'TEST','alias'=>'TEST','nodecall'=>'TEST','bbs'=>'TEST','welcome'=>''];
+$x=new CM_FIDO_Packet_Terminal_Session($stationData,true,'acct',displayTransport:'telnet');
+$x->receive("\xff\xfd\x01alice\r$term\rACCOUNT VERIFY\r$term\ralice@example.org\r");
+accountCheck(!str_contains($x->output,$term) && preg_match('/Enter ([A-F0-9]{20})/',$letter,$m)===1,'terminal verification prompt suppresses echo');
+$x->receive("ACCOUNT EMAIL\r$term\ralice@example.org\r$m[1]\rACCOUNT SHARE\r$term\r$next\r$next\r");
+accountCheck(str_contains($x->output,'Shared password saved') && !str_contains($x->output,$next)
+    && Accounts::native($uid)===$alice && Accounts::webProof($uid,$next) && Auth::authenticate('alice',$next,'activated'),'verified terminal-only activation and shared sign-in');
+$browser=new CM_FIDO_Packet_Terminal_Session($stationData,false,webUserId:$uid,displayTransport:'web');
+accountCheck(str_contains($browser->output,'Messaging') && CM_FIDO_QWK_State::caller($uid)['key']==='packet:'.$alice,'Web Terminal retains packet reader identity');
+$x->output='';
+$x->receive("ACCOUNT CODES\r$next\r");
+accountCheck(preg_match_all('/[0-9A-F]{20}/',$x->output,$matches)===5,'five emergency codes');
+$reset=['login'=>'alice','code'=>$matches[0][0],'new'=>'Replacement654','confirm'=>'Replacement654'];
+accountCheck(str_contains(Accounts::security(0,0,'forgot','reset',$reset),'saved')
+    && !str_contains(Accounts::security(0,0,'forgot','reset',$reset),'saved') && Accounts::webProof($uid,$reset['new']),'single-use recovery updates shared login');
+$wpdb->update($cards,['approved'=>0,'caller_state'=>'rejected'],['id'=>$alice]);
+accountCheck(!Accounts::guardSession($uid) && !Auth::authenticate('alice',$reset['new'],'revoked'),'live revocation blocks managed web and terminal access');
+$wpdb->update($cards,['approved'=>1,'caller_state'=>'approved'],['id'=>$alice]);
+$letter='';
+$forgot=new CM_FIDO_Packet_Terminal_Session($stationData,true,'request',displayTransport:'telnet');
+$forgot->receive("FORGOT\ralice\r");
+accountCheck(preg_match('/Enter ([A-F0-9]{20})/',$letter,$match)===1,'forgot sends a code to a verified address via intercepted mail');
+$forgot->receive("\xff\xfd\x01RESET\ralice\r$match[1]\rForgottenPass234\rForgottenPass234\r");
+accountCheck(!str_contains($forgot->output,$match[1]) && !str_contains($forgot->output,'ForgottenPass234')
+    && Accounts::webProof($uid,'ForgottenPass234'),'email reset on terminal without echo');
+wp_set_current_user($admin);
+$code=Accounts::temporary($bpq,0);
+accountCheck(preg_match('/([A-F0-9]{20})$/',$code,$match)===1,'sysop issues a private code to a BPQ caller without email');
+$reset=['login'=>'K1ABC','code'=>$match[1],'new'=>'NoEmailPass098','confirm'=>'NoEmailPass098'];
+accountCheck(str_contains(Accounts::security(0,0,'bpqreset','reset',$reset),'changed')
+    && Auth::authenticate('K1ABC',$reset['new'],'bpqreset') && !Auth::authenticate('K1ABC',$term,'bpqreset'),'BPQ caller changes terminal password without web or email');
+$code=Accounts::temporary($bpq,0);
+preg_match('/([A-F0-9]{20})$/',$code,$match);
+$wpdb->update($wpdb->prefix.'cm_fido_accounts_codes',['expires'=>1],['purpose'=>'sysop']);
+accountCheck(!str_contains(Accounts::security(0,0,'bpqreset','reset',['code'=>$match[1]]+$reset),'changed'),'expired temporary code fails');
+$_GET=['view'=>'record','packet'=>$bpq];
+ob_start(); CM_FIDO_Packet_Users::render_admin_page(); $editor=ob_get_clean();
+accountCheck(str_contains($editor,'K1ABC') && !str_contains($editor,'NoEmailPass098'),'unified card renders without passwords');
+wp_set_current_user(0);
+CM_FIDO_Terminal_Callers::useWorkerSetting(true,8);
+update_option('cm_fido_accounts_provision','yes');
+$signup=new CM_FIDO_Packet_Terminal_Session($stationData,true,'register',displayTransport:'telnet');
+$signup->receive("NEW\rNo Radio\rnewuser\r\r80012\rAurora\r\r\r$term\r$term\rnewuser\r$term\rACCOUNT CODES\r$term\r");
+$fresh=CM_FIDO_Terminal_Callers::byLogin('newuser');
+accountCheck($fresh && !username_exists('newuser') && preg_match_all('/[A-F0-9]{20}/',$signup->output,$tokens)===5,'terminal signup without email or callsign offers pending emergency codes');
+$wpdb->update($cards,['approved'=>1,'caller_state'=>'approved'],['id'=>$fresh->id]);
+Accounts::approved((int)$fresh->id);
+accountCheck(Accounts::account((int)$fresh->id)->status==='reserved' && username_exists('newuser'),'automatic reservation only after approval');
+$reset=['login'=>'newuser','code'=>$tokens[0][0],'new'=>'NoEmailPass098','confirm'=>'NoEmailPass098'];
+accountCheck(str_contains(Accounts::security(0,0,'fresh','reset',$reset),'changed'),'registration recovery code survives approval');
+accountCheck(!CM_FIDO_BPQ_Import::link_identity('K1ABC',$subscriber),'cannot silently redirect managed identity');
+$wpdb->update($cards,['source_flags'=>17],['id'=>$station]);
+accountCheck($poll()==='','excluded station cannot poll');
+$wpdb->update($cards,['source_flags'=>16],['id'=>$station]);
+$letter='';
+$noEmail=$reset['new'];
+$newId=(int)$fresh->id;
+Accounts::security($newId,0,'fresh','verify',['current'=>$noEmail,'address'=>'fresh@example.org']);
+accountCheck(preg_match('/Enter ([A-F0-9]{20})/',$letter,$m)===1,'new caller can verify their first email');
+Accounts::security($newId,0,'fresh','email',['current'=>$noEmail,'address'=>'fresh@example.org','code'=>$m[1]]);
+$res=Accounts::security($newId,0,'fresh','activate',['current'=>$noEmail,'new'=>$web,'confirm'=>$web]);
+$newWP=(int)Accounts::account($newId)->wp_id;
+accountCheck(str_contains($res,'activated') && Accounts::webProof($newWP,$web) && !Auth::authenticate('newuser',$web,'fresh')
+    && Auth::authenticate('newuser',$noEmail,'fresh'),'separate activation keeps original terminal password');
+$ssh=new CM_FIDO_Packet_Terminal_Session($stationData,false,displayTransport:'ssh');
+$ssh->receive("packet:$newId 80 25\nACCOUNT\r");
+accountCheck(str_contains($ssh->output,'1  Change terminal password') && $ssh->secretInput(),'SSH packet key reaches account menu');
+$ssh->receive("1\r$noEmail\r$next\r$next\r");
+accountCheck(!$ssh->secretInput() && !str_contains($ssh->output,$next) && Auth::authenticate('newuser',$next,'fresh')
+    && Accounts::webProof($newWP,$web),'numbered SSH password change leaves web password intact');
+$browser=new CM_FIDO_Packet_Terminal_Session($stationData,false,webUserId:$newWP,displayTransport:'web');
+$browser->receive("PASSWD\r");
+accountCheck($browser->secretInput(),'web client requests masked input for password flow');
+$browser->receive("/ABORT\r");
+accountCheck(!$browser->secretInput(),'cancel clears masked input');
+$later=$insert(['caller_login'=>'latercaller']+$caller);
+Accounts::approved($later);
+$_GET=['view'=>'pending'];
+wp_set_current_user($admin);
+ob_start(); CM_FIDO_Packet_Users::render_admin_page(); $pendingList=ob_get_clean();
+accountCheck(str_contains($pendingList,'>pending</a>') && !str_contains($pendingList,'>alice</a>'),'pending view filters the unified directory');
+$job=Accounts::batch('undo');
+while (!$job['done']) $job=Accounts::batch('next');
+accountCheck(Accounts::account($later)->status==='reserved','batch rollback ignores later registrations');
+accountCheck(Accounts::native($newWP)===$newId && Accounts::native($uid)===$alice
+    && Accounts::account($bpq)->status==='rolled_back' && $poll()===$wire,'rollback preserves activated users, passwords and station polling');

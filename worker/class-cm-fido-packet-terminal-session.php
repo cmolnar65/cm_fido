@@ -14,6 +14,7 @@ if (!class_exists(CM_FIDO_ANSI::class, false)) {
 require_once dirname(__DIR__) . '/includes/class-cm-fido-packed-message.php';
 require_once __DIR__ . '/trait-cm-fido-terminal-mail-reader.php';
 require_once __DIR__ . '/trait-cm-fido-terminal-guide.php';
+require_once __DIR__ . '/trait-cm-fido-terminal-security.php';
 require_once __DIR__ . '/class-cm-fido-terminal-door.php';
 require_once __DIR__ . '/class-cm-fido-terminal-download.php';
 require_once __DIR__ . '/class-cm-fido-terminal-upload.php';
@@ -87,7 +88,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private string $bulletinArea = '';
     private array $whitePagesResults = [];
     private ?array $draft = null;
-    use CM_FIDO_Terminal_Guide_Session;
+    use CM_FIDO_Terminal_Guide_Session, CM_FIDO_Terminal_Security;
 
     private bool $expert = false;
     private int $userId = 0;
@@ -218,6 +219,15 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
             $this->userId = $webUserId;
+            if (class_exists(CM_FIDO_Accounts::class) && ($native=CM_FIDO_Accounts::native($webUserId))) {
+                $identity=CM_FIDO_BPQ_Import::identity_by_id($native);
+                $this->packetId=$native;
+                $this->userId=0;
+                $this->terminalCaller=CM_FIDO_Terminal_Callers::active($identity);
+                $this->callsign=(string)$identity->callsign;
+                $this->greet();
+                return;
+            }
             $identity = CM_FIDO_Terminal_Callers::forWordPress($webUserId);
             if (CM_FIDO_Terminal_Callers::active($identity)) {
                 $this->terminalCaller = true;
@@ -258,6 +268,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function plainLoginPrompt(): void
     {
+        if ($this->displayTransport==='telnet' && class_exists(CM_FIDO_Accounts::class)) {
+            $this->printLine('FORGOT sends a recovery code. RESET uses a code.');
+        }
         if ($this->terminalApplicationsOffered()) {
             $this->printLine('First time here? Enter NEW at the login prompt.');
         }
@@ -299,12 +312,13 @@ final class CM_FIDO_Packet_Terminal_Session
         $art = $this->screenText($screen['artwork']);
         $art = $this->display === 'UTF8' ? self::convertDisplayText($art, 'CP437', 'UTF-8') : $art;
         $this->output .= "\x1b[0m\x1b[2J\x1b[H" . str_replace(["\n", "\xff"], ["\r\n", "\xff\xff"], $art) . "\x1b[0m";
-        if ($failed) {
+        if ($failed || ($this->displayTransport==='telnet' && class_exists(CM_FIDO_Accounts::class))) {
             $rows = array_column($screen['positions'], 'row');
             for ($row = CM_FIDO_Telnet_Login_Screen::ROWS; in_array($row, $rows, true); $row--) {
                 // Put failure feedback on the lowest row unused by prompts.
             }
-            $this->output .= "\x1b[" . $row . ';1H' . "\x1b[KLogin incorrect.";
+            $this->output .= "\x1b[" . $row . ';1H' . "\x1b[K".($failed?'Login incorrect. ':'');
+            if (class_exists(CM_FIDO_Accounts::class)) $this->output.='FORGOT sends a code. RESET uses a code.';
         }
         if ($this->terminalApplicationsOffered()) {
             $this->drawAnsiLoginPrompt('new');
@@ -445,6 +459,10 @@ final class CM_FIDO_Packet_Terminal_Session
             $mail=$this->pendingCaller?'':CM_FIDO_Caller_Notices::line($this->userId,$this->packetId,'terminal',true);
             $tour=$this->guideFirstCall && CM_FIDO_First_Login::terminalInvitation($this->userId,$this->packetId)
                 ? 'New caller? GUIDE TOUR covers display, navigation, mail and station services.' : '';
+            if (!$this->pendingCaller && class_exists(CM_FIDO_Accounts::class)
+                && CM_FIDO_Accounts::account($this->packetId,$this->userId)?->status==='reserved') {
+                $tour.=($tour!==''?"\n":'').'Optional web login - enter ACCOUNT VERIFY to get started.';
+            }
             $this->guideLoginNotices($mail,$tour);
         }
         $this->prompt();
@@ -762,7 +780,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->lineTooLong = false;
             return;
         }
-        $echo = $this->telnetEcho && $this->loginStage !== 'password' && !str_starts_with($this->loginStage, 'change-')
+        $echo = $this->telnetEcho && $this->loginStage !== 'password' && !$this->secretInput()
             && !in_array($this->applicationField, ['password', 'confirm'], true);
         if ($byte === "\r" || $byte === "\n") {
             $this->afterCr = $byte === "\r";
@@ -776,7 +794,9 @@ final class CM_FIDO_Packet_Terminal_Session
             if (!is_resource($this->remote) && $this->effectiveDisplay() === 'CP437' && preg_match('/[\x80-\xff]/', $this->line)) {
                 $this->line = self::convertDisplayText($this->line, 'CP437', 'UTF-8');
             }
-            if (str_starts_with($this->loginStage, 'change-')) {
+            if ($this->loginStage==='security') {
+                $this->securityInput($this->line);
+            } elseif (str_starts_with($this->loginStage, 'change-')) {
                 $this->passwordInput($this->lineTooLong ? '' : $this->line);
             } elseif ($this->lineTooLong) {
                 if ($this->loginStage === 'application') {
@@ -884,6 +904,14 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         if ($this->loginStage === 'username') {
+            if ($this->displayTransport==='telnet' && !$this->packetId && !$this->userId && class_exists(CM_FIDO_Accounts::class)
+                && (in_array(strtoupper(trim($line)),['/FORGOT','/RESET'],true)
+                    || (in_array(strtoupper(trim($line)),['FORGOT','RESET'],true)
+                    && !CM_FIDO_Terminal_Callers::byLogin(trim($line)) && !get_user_by('login',trim($line)) && !CM_FIDO_BPQ_Import::find_identity($line)))) {
+                $this->leaveAnsiLogin();
+                $this->beginSecurity(strtoupper(ltrim(trim($line),'/'))==='FORGOT'?'send':'reset');
+                return;
+            }
             if (!$this->bpqTerm && strcasecmp(trim($line), 'NEW') === 0
                 && class_exists('CM_FIDO_Terminal_Callers') && CM_FIDO_Terminal_Callers::enabled()) {
                 if ($this->telnet && !$this->packet) {
@@ -981,7 +1009,8 @@ final class CM_FIDO_Packet_Terminal_Session
             }
             $notice = CM_FIDO_Terminal_Callers::submitApplication($this->application, $this->endpoint);
             $this->endApplication($notice !== '' ? $notice : "Application saved. Sign in with your new username and password.\n"
-                . 'Pending approval: read enabled areas and your own mail. Use SP SYSOP to contact the sysop.');
+                . 'Pending approval: read enabled areas and your own mail. Use SP SYSOP to contact the sysop.'
+                . (class_exists(CM_FIDO_Accounts::class) ? "\nSign in and enter ACCOUNT CODES to save emergency recovery codes." : ''));
             return;
         }
         $field = $this->applicationField;
@@ -2366,6 +2395,12 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatchNode(string $command, string $argument): void
     {
+        if ($this->interactiveGuide() && class_exists(CM_FIDO_Accounts::class) &&
+            ($command==='ACCOUNT' || (in_array($command,['PASSWD','PASSWORD'],true) && $argument===''
+                && !$this->pendingCaller && CM_FIDO_Accounts::account($this->packetId,$this->userId)))) {
+            $this->beginSecurity($command==='ACCOUNT'?strtolower(trim($argument)):'change');
+            return;
+        }
         if (in_array($command, ['PASSWD','PASSWORD'], true)) {
             if ($argument !== '' || !$this->terminalCaller || $this->packet
                 || empty(CM_FIDO_BPQ_Import::identity_by_id($this->packetId)->caller_login)) {
@@ -4868,7 +4903,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->drawJs8Console();
             } elseif (!$this->ansiDisplay() && strlen($this->output) !== $outputBefore) {
                 $this->prompt();
-                if ($this->telnetEcho) {
+                if ($this->telnetEcho && !$this->secretInput()) {
                     $this->output .= $this->line;
                 }
             }
@@ -5473,7 +5508,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 } else {
                     $this->prompt();
                 }
-                if (!$this->web && $this->chatSession === '') {
+                if (!$this->web && $this->chatSession === '' && !$this->secretInput()) {
                     $this->output .= $this->encodeDisplay($this->line);
                 }
             }
@@ -6791,6 +6826,7 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function prompt(): void
     {
+        if ($this->loginStage==='security') return;
         if ($this->guideForm) {
             $this->output .= $this->encodeDisplay($this->guideForm['prompt'].'> ');
             return;

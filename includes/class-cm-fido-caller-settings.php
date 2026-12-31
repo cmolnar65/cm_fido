@@ -68,9 +68,10 @@ final class CM_FIDO_Caller_Settings
         $native = !$caller['user_id'] && $identity ? (int)$identity->id : 0;
         if ($native) $sender = CM_FIDO_Terminal_Callers::packetSender($native);
         $profile = $sender['profile'] ?? null;
+        $account=class_exists(CM_FIDO_Accounts::class)?CM_FIDO_Accounts::account((int)$caller['packet_id'],(int)$caller['user_id']):null;
         return [
             __('BBS verification', 'anything-goes-bbs') => $caller['verified'] ? __('Verified', 'anything-goes-bbs') : __('Awaiting verification', 'anything-goes-bbs'),
-            __('Account type', 'anything-goes-bbs') => $caller['user_id'] && $caller['packet_id'] ? __('Linked WordPress and terminal identity', 'anything-goes-bbs')
+            __('Account type', 'anything-goes-bbs') => ($caller['user_id'] && $caller['packet_id']) || ($account && $account->status==='active') ? __('Linked WordPress and terminal identity', 'anything-goes-bbs')
                 : ($caller['user_id'] ? __('WordPress', 'anything-goes-bbs') : __('Terminal only', 'anything-goes-bbs')),
             __('Approved callsign', 'anything-goes-bbs') => ($sender['callsign'] ?? (!empty($identity->approved) ? $identity->callsign : '')) ?: __('None', 'anything-goes-bbs'),
             __('Echomail posting', 'anything-goes-bbs') => $caller['verified'] ? __('Subscribed groups, subject to area rules', 'anything-goes-bbs') : __('Read only', 'anything-goes-bbs'),

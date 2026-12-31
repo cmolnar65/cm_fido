@@ -15,7 +15,7 @@ Use this guide when connected to an Anything Goes BBS station. Type commands at 
 | Transport | How to connect |
 | --- | --- |
 | Web Terminal | Sign in to WordPress with an approved linked packet profile. Choose **Terminal** on the BBS home to open a new tab. Enter commands at the local node prompt and use **Disconnect**, `BYE`, or close the tab when finished. |
-| Telnet | Use the host and TCPPORT supplied by the station operator. Sign in with an imported packet callsign, an approved linked WordPress username, or a terminal account username. Use the password for that account. |
+| Telnet | Use the host and TCPPORT supplied by the station operator. Sign in with a packet callsign, an approved linked WordPress username, or a terminal account username. Use the password for that account. |
 | SSH | Use the host, SSH port, and key supplied by the operator. A mapped key opens the approved account. In the root-managed key entry, use `CM_FIDO_PACKET_USER_ID=packet:17` for terminal caller 17. A bare number still selects a WordPress user. An unmapped key opens the guest menu. |
 | Interactive AX/IP | Connect to the station callsign using your packet client. Follow the station's login prompts when offered. |
 | BPQTermTCP | Use the station's FBBPORT in BPQTermTCP or QtTermTCP and sign in with your packet credentials. Use the client's Monitor menu for the Port 1 trace. |
@@ -171,7 +171,7 @@ ANSI Chat shows the active topic above a scrolling transcript, with colored call
 
 ## Apply for a terminal account
 
-If the sysop enables terminal applications, enter `NEW` at the Telnet login prompt. Follow the prompts for your full name, username, email, ZIP or postal code, QTH, and password. Press Enter to skip the optional callsign and Home BBS. Confirm the password to save the application, then sign in with the username and password you chose. Enter `/ABORT` to cancel. Telnet carries credentials in cleartext. Interactive AX/IP displays an HTTPS application link.
+If the sysop enables terminal applications, enter `NEW` at the Telnet login prompt. Follow the prompts for your full name, username, email, ZIP or postal code, QTH, and password. Press Enter to skip email, callsign or Home BBS. Confirm the password to save the application, then sign in with the username and password you chose. Enter `/ABORT` to cancel. Telnet carries credentials in cleartext. Interactive AX/IP displays an HTTPS application link.
 
 Enter `STATUS` at the node prompt to see the approval state. While pending you can use `FIDO` to read enabled echomail areas and your own netmail, and `BBS` to read enabled bulletin areas and your own local personal mail. In BBS, use `SP SYSOP` to send a private local message. Read sysop replies with `LP` and `RP n`. Pending accounts cannot post or forward mail, enter Chat, or connect to other stations.
 
@@ -185,15 +185,29 @@ The sysop can set mail policy for terminal caller 17 with the scope `packet:17`,
 
 For QWKnet, the peer's `private_users` entry may map an alias to the string `packet:17` for a verified terminal caller. Existing numeric mappings still select WordPress users. Internet mail still requires station authorization and provider routing. JS8 and APRS still require station and port permissions. Use `SETTINGS NOTIFY` to check notification preferences.
 
-### Change a terminal password
+### Account security and recovery
 
-On a private, protected connection, enter `PASSWD` or `PASSWORD` alone at the Node prompt. Enter the current terminal password and the new password twice. Follow the station's length and character rules. Use `/ABORT` to cancel. The server suppresses input echo, but plain Telnet does not encrypt the connection. This command is unavailable on packet radio. If you forgot your password, contact the sysop privately for a reset.
+Use a protected connection. Plain Telnet exposes anything you type or receive, including passwords and recovery codes. Enter `ACCOUNT` at the Node prompt for numbered choices or use the commands below. Enter `/ABORT` to cancel. These features are unavailable over packet radio. SSH still uses its configured key.
 
-### Manage an approved caller
+| Command | Action |
+| --- | --- |
+| `SETTINGS` | Check personal information, menus and display preferences. |
+| `PASSWD` or `ACCOUNT CHANGE` | Enter your current terminal password and the replacement twice. A shared password changes both logins. |
+| `ACCOUNT VERIFY` | Request a code by email. Use your application address if you supplied one. |
+| `ACCOUNT EMAIL` | Confirm the same address using the code within ten minutes. |
+| `ACCOUNT ACTIVATE` | Set a separate password for a reserved web account after verifying email. |
+| `ACCOUNT SHARE` | Choose one new password for both logins. An existing pair requires both current passwords. |
+| `ACCOUNT CODES` | Generate five emergency codes. Keep them offline and private. A new set replaces the old set. |
 
-In **Anything Goes BBS → Users & Security → Caller directory**, expand the approved login under **Terminal callers and web SYSOP mail**. On the packet identity card choose **Edit User**. Check the callsign, profile and packet flags, then select **Save User**. **Excluded** blocks login until cleared. A caller can have a terminal account without a callsign, but needs a callsign for packet sending. The BPQ SYSOP flag does not confer WordPress administration privileges. A linked WordPress packet profile controls its own sending permissions.
+New account-security passwords require 12 to 72 letters and digits, including uppercase, lowercase and a number. The station may set a higher minimum. A pending terminal applicant can use `ACCOUNT CODES` after signing in. Sharing is optional and unavailable to privileged callers and stations.
 
-For a forgotten password, verify the caller's identity, enter a replacement in both password fields and save. Give the replacement to the caller privately and ask them to change it with `PASSWD`. Existing passwords cannot be displayed. Leave both fields empty to keep the current password. A terminal reset leaves WordPress credentials unchanged.
+If locked out, type `FORGOT` at the Telnet login prompt and enter your username. Then type `RESET` at the login prompt and enter your username, the emailed code and your new password twice. No browser is required. You can also use `RESET` with a private sysop-issued code or emergency code. Use `/FORGOT` and `/RESET` if an existing username matches a command. Temporary sysop codes last 15 minutes. Emergency codes expire after one year. A successful password change or reset cancels old codes, so generate a fresh set.
+
+### Manage a caller
+
+Open **Sysop → User management** and search by login, name or callsign. Select one record to review access, edit profile details, approve an application or check related WordPress and packet records. The BBS and SYSOP flags grant no WordPress administrator role. A callsign is optional for ordinary use.
+
+For a caller without email, verify identity independently and select **Issue temporary code** on an eligible record. Deliver it privately. The caller chooses the new password. See the [account migration procedure](development/Shared-accounts.md) for conflict handling, archive details and rollback.
 
 ## Find your way around
 

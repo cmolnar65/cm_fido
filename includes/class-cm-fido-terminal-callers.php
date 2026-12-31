@@ -91,6 +91,7 @@ final class CM_FIDO_Terminal_Callers
         if ($userId > 0 && !user_can($userId, 'read')) {
             return false;
         }
+        if ($userId && class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::native($userId)) return true;
         $identity = $userId > 0 ? self::forWordPress($userId) : null;
         if (!$identity && $userId === 0 && $packetId > 0) {
             $identity = CM_FIDO_BPQ_Import::identity_by_id($packetId);
@@ -241,7 +242,7 @@ final class CM_FIDO_Terminal_Callers
                 ['full_name', 'Full name', 'text', 128, true],
                 ['login', 'Username', 'text', 32, true],
                 ['password', self::passwordLabel(), 'password', self::PASSWORD_MAX, true],
-                ['email', 'Email', 'email', 254, true],
+                ['email', 'Email (optional)', 'email', 254, false],
                 ['postal_code', 'ZIP / postal code', 'text', 32, true],
                 ['qth', 'QTH / location', 'text', 128, true],
                 ['callsign', 'Callsign (optional)', 'text', 6, false],
@@ -265,7 +266,7 @@ final class CM_FIDO_Terminal_Callers
         return [
             'full_name' => 'Full name',
             'login' => 'Username (3-32 characters)',
-            'email' => 'Email',
+            'email' => 'Email (optional, Enter to skip)',
             'postal_code' => 'ZIP / postal code',
             'qth' => 'QTH / location',
             'callsign' => 'Callsign (optional, Enter to skip)',
@@ -285,10 +286,10 @@ final class CM_FIDO_Terminal_Callers
         };
         $valid = match ($field) {
             'full_name' => $value !== '' && strlen($value) <= 128 && !preg_match('/^(sysop|areafix)$/iD', $value),
-            'login' => preg_match('/^[a-z0-9][a-z0-9_.-]{2,31}$/D', $value) && !in_array($value, ['new', 'sysop', 'areafix'], true),
+            'login' => preg_match('/^[a-z0-9][a-z0-9_.-]{2,31}$/D', $value) && !in_array($value, ['new', 'sysop', 'areafix', 'forgot', 'reset'], true),
             'password' => strlen($value) >= self::passwordMinimum() && strlen($value) <= self::PASSWORD_MAX
                 && preg_match('/^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]+$/D', $value),
-            'email' => strlen($value) <= 254 && is_email($value),
+            'email' => $value === '' || (strlen($value) <= 254 && is_email($value)),
             'postal_code' => $value !== '' && strlen($value) <= 32,
             'qth' => $value !== '' && strlen($value) <= 128,
             'callsign' => $value === '' || preg_match('/^(?=.*[A-Z])(?=.*[0-9])[A-Z0-9]{3,6}$/D', $value),
@@ -337,6 +338,7 @@ final class CM_FIDO_Terminal_Callers
             'postal_code' => $data['postal_code'], 'home_bbs' => $data['home_bbs'], 'source_flags' => 0x40000, 'approved' => 0,
             'imported_at' => $now, 'updated_at' => $now,
         ]);
+        if ($saved===1 && class_exists(CM_FIDO_Accounts::class)) CM_FIDO_Accounts::registered((int)$wpdb->insert_id);
         return $saved === 1 ? '' : 'Unable to register those details. Choose another username or contact the sysop.';
     }
 
@@ -477,15 +479,17 @@ final class CM_FIDO_Terminal_Callers
         foreach (self::PROFILE as $field => [$column,$label,$max]) {
             echo '<p><label>' . esc_html($label) . ' <input class="regular-text" name="' . esc_attr($field)
                 . '" maxlength="' . esc_attr((string)$max) . '" value="' . esc_attr((string)$row->$column)
-                . '"' . (in_array($field, ['full_name','email','qth','postal_code'], true) ? ' required' : '') . '></label></p>';
+                . '"' . (in_array($field, ['full_name','qth','postal_code'], true) ? ' required' : '') . '></label></p>';
         }
         echo '<p>An approved callsign receives Packet Personal Mail here. Permit Email enables sending and replying with SP and SRP and Allow sending bulletins enables SB. Linked packet profiles govern their own packet privileges. SYSOP flags do not grant WordPress administrator access.</p>';
         echo '<table class="form-table" role="presentation"><tbody>';
         CM_FIDO_BPQ_Import::render_imported_flags($row->source_flags, 'caller-' . $id);
         echo '</tbody></table>';
-        echo '<h4>Reset terminal password</h4><p>Leave both fields blank to keep the password. The old password cannot be displayed. Callers can use PASSWD at the Node prompt. WordPress credentials are separate.</p>';
-        foreach (['replacement'=>self::passwordLabel(), 'confirmation'=>'Confirm new password'] as $name=>$label) {
-            echo '<p><label>' . esc_html($label) . ' <input type="password" autocomplete="new-password" maxlength="72" name="' . esc_attr($name) . '"></label></p>';
+        if (!class_exists(CM_FIDO_Accounts::class) || !CM_FIDO_Accounts::shared($row)) {
+            echo '<h4>Reset terminal password</h4><p>Leave both fields blank to keep the password. The old password cannot be displayed. Callers can use PASSWD at the Node prompt. WordPress credentials are separate.</p>';
+            foreach (['replacement'=>self::passwordLabel(), 'confirmation'=>'Confirm new password'] as $name=>$label) {
+                echo '<p><label>' . esc_html($label) . ' <input type="password" autocomplete="new-password" maxlength="72" name="' . esc_attr($name) . '"></label></p>';
+            }
         }
         echo '<button type="submit" name="save_caller" value="1" class="button button-primary">Save User</button></form></details></section>';
     }
@@ -545,6 +549,9 @@ final class CM_FIDO_Terminal_Callers
         if ($password !== self::posted($_POST['confirmation'] ?? null) || ($password !== '' && !self::applicationField('password', $password))) {
             wp_die(esc_html(self::passwordLabel() . '. Enter the same password twice.'), '', $error);
         }
+        if ($password!=='' && class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::shared($row)) {
+            wp_die('Use a recovery code for shared credentials.','',$error);
+        }
         if ($password !== '') $changes['caller_password_hash'] = password_hash($password, PASSWORD_DEFAULT);
         $changes['updated_at'] = current_time('mysql', true);
         global $wpdb;
@@ -558,7 +565,7 @@ final class CM_FIDO_Terminal_Callers
         self::returnToCard($id);
     }
 
-    public static function renderAdmin(): void
+    public static function renderAdmin(int $selected=0): void
     {
         if (!current_user_can('manage_options')) {
             return;
@@ -576,11 +583,12 @@ final class CM_FIDO_Terminal_Callers
             "SELECT *
              FROM %i WHERE caller_state<>'' ORDER BY (caller_state='pending') DESC,id DESC LIMIT 26 OFFSET %d",
             $users, min($page - 1, 1000000) * 25));
+        if ($selected) $rows=array_filter([CM_FIDO_BPQ_Import::identity_by_id($selected)]);
         foreach (array_slice((array) $rows, 0, 25) as $row) {
             $id = (int) $row->id;
             $account = $row->caller_login ?: (get_userdata((int) $row->wordpress_user_id)->user_login ?? 'WordPress #' . $row->wordpress_user_id);
             $saved = absint($_GET['saved_caller'] ?? 0) === $id;
-            echo '<details id="caller-' . esc_attr((string)$id) . '"' . ($saved ? ' open' : '') . '><summary>' . esc_html("$account — $row->caller_state") . '</summary>';
+            echo '<details id="caller-' . esc_attr((string)$id) . '"' . ($selected || $saved ? ' open' : '') . '><summary>' . esc_html("$account — $row->caller_state") . '</summary>';
             if ($row->caller_login && $row->caller_state === 'approved' && $row->approved) {
                 if ($saved) echo '<p role="status">Terminal caller saved.</p>';
                 self::identityCard($row);
@@ -608,13 +616,14 @@ final class CM_FIDO_Terminal_Callers
                 echo '<p><label>Subject <input name="subject" maxlength="255"></label></p>';
                 echo '<p><label>Message<br><textarea name="body" maxlength="16000"></textarea></label></p>';
                 submit_button('Send private reply', 'secondary', 'operation_reply', false);
-                if ($row->caller_login && !$row->wordpress_user_id) {
+                if ($row->caller_login && !$row->wordpress_user_id && (!class_exists(CM_FIDO_Accounts::class) || !CM_FIDO_Accounts::account($id)?->managed)) {
                     echo '<p><label>WordPress username <input name="link_login" autocomplete="off"></label></p>';
                     submit_button('Link WordPress account', 'secondary', 'operation_link', false);
                 }
             }
             echo '</form></details>';
         }
+        if ($selected) return;
         $pageUrl = admin_url('admin.php?page=cm-fido-packet-users');
         if ($page > 1) {
             echo '<a href="' . esc_url(add_query_arg('caller_page', $page - 1, $pageUrl)) . '">Previous callers</a> ';
@@ -651,6 +660,8 @@ final class CM_FIDO_Terminal_Callers
             if (isset($_POST['operation_link'])) {
                 $login = isset($_POST['link_login']) && is_string($_POST['link_login']) ? sanitize_text_field(wp_unslash($_POST['link_login'])) : '';
                 $user = get_user_by('login', $login);
+                if (class_exists(CM_FIDO_Accounts::class) && (CM_FIDO_Accounts::managed($id)
+                    || ($user && get_user_meta($user->ID,'_cm_fido_owner',true)))) wp_die('This account is already reserved.');
                 if (!$user || !$row->caller_login || $row->wordpress_user_id || self::forWordPress((int) $user->ID)
                     || $wpdb->update(CM_FIDO_BPQ_Import::users_table(), ['wordpress_user_id' => (int) $user->ID], // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Update live plugin table state shared by web and long-running workers.
                         ['id' => $id, 'wordpress_user_id' => null, 'caller_state' => $row->caller_state]) !== 1) {
@@ -683,6 +694,7 @@ final class CM_FIDO_Terminal_Callers
                     wp_die('Application status could not be updated. Reload the account list.', '', ['response' => 409]);
                 }
                 if ($approve) {
+                    if (class_exists(CM_FIDO_Accounts::class)) CM_FIDO_Accounts::approved($id);
                     CM_FIDO_EchoMail::adopt_packet_reader($id, (int) $row->wordpress_user_id);
                     if ($row->caller_login) self::returnToCard($id);
                 }

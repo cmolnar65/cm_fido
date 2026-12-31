@@ -108,14 +108,15 @@ final class CM_FIDO_Web_Terminal_Connection
             $this->close(1000, 'Game ended', $now);
             return;
         }
-        $inputMode = $this->session->browserDoorMode() ?: $this->session->browserReaderMode();
+        $inputMode = $this->session->secretInput() ? 'secret' : ($this->session->browserDoorMode() ?: $this->session->browserReaderMode());
         if ($inputMode !== $this->inputMode) {
             $signal = match ($inputMode) {
+                'secret' => 'secret-on',
                 'door' => 'door-on',
                 'door-general' => 'door-general-on',
                 'list' => 'reader-list',
                 'detail' => 'reader-detail',
-                default => str_starts_with($this->inputMode, 'door') ? 'door-off' : 'reader-off',
+                default => $this->inputMode==='secret' ? 'secret-off' : (str_starts_with($this->inputMode, 'door') ? 'door-off' : 'reader-off'),
             };
             $this->inputMode = $inputMode;
             $this->queue(0x1, $signal, $now);

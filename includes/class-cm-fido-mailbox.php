@@ -14,6 +14,10 @@ final class CM_FIDO_Mailbox
     public function __construct(private int $user, int $packet = 0, int $reviewer = 0, private string $guest = '', private bool $radio = false, private int $accessPort = 0)
     {
         if ($user && PHP_SAPI==='cli') wp_cache_delete($user,'user_meta');
+        if (!$reviewer && !$radio && $user && class_exists(CM_FIDO_Accounts::class) && ($native=CM_FIDO_Accounts::native($user))) {
+            $packet=$native;
+            $this->user=$user=0;
+        }
         $this->review = $reviewer > 0;
         if ($this->review && ($reviewer !== get_current_user_id() || !user_can($reviewer,'manage_options'))) {
             throw new RuntimeException('Access denied.');

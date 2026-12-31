@@ -235,8 +235,24 @@ final class CM_FIDO_BPQ_Import
         return is_object($row) ? $row : null;
     }
 
+    public static function replaceTerminalPassword(object $row,string $new): bool
+    {
+        global $wpdb;
+        if ($row->caller_login) {
+            $data=['caller_password_hash'=>password_hash($new,PASSWORD_DEFAULT)];
+        } else {
+            $key=self::encryption_key();
+            if (!$key) return false;
+            $data=['bpq_password_cipher'=>self::encrypt_password($new,$key)];
+        }
+        $data['updated_at']=gmdate('Y-m-d H:i:s');
+        return 1===$wpdb->update(self::users_table(),$data,['id'=>$row->id,'approved'=>(int)$row->approved,'caller_state'=>$row->caller_state,'wordpress_user_id'=>$row->wordpress_user_id,
+            'caller_password_hash'=>$row->caller_password_hash,'bpq_password_cipher'=>$row->bpq_password_cipher]);
+    }
+
     public static function verify_identity_password(object $identity, string $password): bool
     {
+        if (($identity->caller_password_hash??'')==='!shared') return false;
         if ($password === '' || (string) ($identity->bpq_password_cipher ?? '') === '') { return false; }
         $stored = self::decrypt_password((string) $identity->bpq_password_cipher);
         return is_string($stored) && hash_equals($stored, $password);
@@ -245,6 +261,8 @@ final class CM_FIDO_BPQ_Import
     public static function link_identity(string $call, int $user_id): bool
     {
         global $wpdb;
+        if (class_exists(CM_FIDO_Accounts::class) && (get_user_meta($user_id,'_cm_fido_owner',true)
+            || CM_FIDO_Accounts::managed((int)(self::find_identity($call)->id??0)))) return false;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $updated = $wpdb->query($wpdb->prepare(
             'UPDATE %i SET wordpress_user_id=%d, updated_at=%s WHERE callsign_key=%s AND caller_login IS NULL AND (wordpress_user_id IS NULL OR wordpress_user_id=%d)',
@@ -268,7 +286,7 @@ final class CM_FIDO_BPQ_Import
         return $updated !== false;
     }
 
-    /** Convert LinBPQ user flags with direct packet-profile equivalents. */
+    /** Convert LinPacket permissions with direct packet-profile equivalents. */
     public static function profile_flags(?int $flags): array
     {
         $flags = max(0, (int) $flags);
@@ -295,7 +313,7 @@ final class CM_FIDO_BPQ_Import
         return current_user_can('manage_options') && absint($_GET['edit_bpq'] ?? 0) > 0;
     }
 
-    public static function render_admin_panel(): void
+    public static function render_admin_panel(bool $toolsOnly=false): void
     {
         if (!current_user_can('manage_options')) {
             return;
@@ -333,7 +351,7 @@ final class CM_FIDO_BPQ_Import
         self::render_upload_form('cm_fido_bpq_import_users', __('Import Users', 'anything-goes-bbs'));
         self::render_upload_form('cm_fido_bpq_import_forwarding', __('Import Forwarding', 'anything-goes-bbs'));
         echo '</section>';
-        if ($user_count > 0) {
+        if (!$toolsOnly && $user_count > 0) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $identities = $wpdb->get_results($wpdb->prepare('SELECT id,callsign,full_name,home_bbs,qra,postal_code,source_flags,approved,stats_total,stats_last,wordpress_user_id,imported_at,updated_at FROM %i WHERE caller_login IS NULL ORDER BY callsign_key ASC LIMIT 5000', self::users_table()));
             echo '<h2>' . esc_html__('Packet-only and imported BPQ identities', 'anything-goes-bbs') . '</h2><table class="widefat striped"><thead><tr>';
@@ -455,7 +473,7 @@ final class CM_FIDO_BPQ_Import
         self::redirect_identity_editor((int) $wpdb->insert_id, '1');
     }
 
-    private static function render_identity_editor(int $identity_id): void
+    public static function render_identity_editor(int $identity_id): void
     {
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
@@ -486,9 +504,9 @@ final class CM_FIDO_BPQ_Import
         if ($notice === '1') {
             echo '<div class="notice notice-success inline"><p>' . esc_html__('Packet identity saved.', 'anything-goes-bbs') . '</p></div>';
         } elseif ($notice === 'error') {
-            echo '<div class="notice notice-error inline"><p>' . esc_html__('The imported BPQ user could not be saved. Check the callsign, account link, and field values.', 'anything-goes-bbs') . '</p></div>';
+            echo '<div class="notice notice-error inline"><p>' . esc_html__('The user could not be saved. Check the callsign, account link, and field values.', 'anything-goes-bbs') . '</p></div>';
         }
-        echo '<p>' . esc_html__('Linking associates this imported packet identity with an existing WordPress account; it does not change the WordPress password.', 'anything-goes-bbs') . '</p>';
+        echo '<p>' . esc_html__('Verify ownership before linking to a WordPress account. Existing passwords are preserved.', 'anything-goes-bbs') . '</p>';
         echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
         echo '<input type="hidden" name="action" value="cm_fido_bpq_save_identity" /><input type="hidden" name="identity_id" value="' . esc_attr((string) $identity_id) . '" />';
         wp_nonce_field('cm_fido_bpq_save_identity_' . $identity_id);
@@ -501,23 +519,31 @@ final class CM_FIDO_BPQ_Import
         self::render_imported_flags($identity->source_flags === null ? null : (string) $identity->source_flags);
         echo '<tr><th scope="row"><label for="cm-fido-bpq-stats-total">' . esc_html__('Total statistics', 'anything-goes-bbs') . '</label></th><td><textarea class="large-text" rows="2" id="cm-fido-bpq-stats-total" name="stats_total">' . esc_textarea((string) ($identity->stats_total ?? '')) . '</textarea></td></tr>';
         echo '<tr><th scope="row"><label for="cm-fido-bpq-stats-last">' . esc_html__('Last session statistics', 'anything-goes-bbs') . '</label></th><td><textarea class="large-text" rows="2" id="cm-fido-bpq-stats-last" name="stats_last">' . esc_textarea((string) ($identity->stats_last ?? '')) . '</textarea></td></tr>';
-        echo '<tr><th scope="row"><label for="cm-fido-bpq-new-password">' . esc_html__('Set BPQ password', 'anything-goes-bbs') . '</label></th><td><input class="regular-text" type="password" autocomplete="new-password" id="cm-fido-bpq-new-password" name="bpq_password" value="" /><p class="description">' . esc_html__('Leave blank to keep the current encrypted password. The existing password is never displayed.', 'anything-goes-bbs') . '</p></td></tr>';
-        echo '<tr><th scope="row"><label for="cm-fido-bpq-account">' . esc_html__('Linked WordPress account', 'anything-goes-bbs') . '</label></th><td><select class="regular-text" id="cm-fido-bpq-account" name="wordpress_user_id"><option value="0">' . esc_html__('Not linked', 'anything-goes-bbs') . '</option>';
-        foreach (is_array($accounts) ? $accounts : [] as $account) {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-            $other = $wpdb->get_row($wpdb->prepare(
-                'SELECT callsign FROM %i WHERE wordpress_user_id=%d AND id<>%d LIMIT 1',
-                self::users_table(), (int) $account->ID, $identity_id));
-            $label = (string) $account->display_name . ' (' . (string) $account->user_login . ')';
-            /* translators: Callsign of the identity already linked to this account. */
-            if (is_object($other)) { $label .= ' — ' . sprintf(__('already linked to %s', 'anything-goes-bbs'), (string) $other->callsign); }
-            $value = (int) $account->ID;
-            if ($value === $suggested_user_id && !$selected_user_id && !$other) {
-                $label .= ' — ' . __('Matching packet callsign', 'anything-goes-bbs');
-            }
-            echo '<option value="' . esc_attr((string) $value) . '"' . selected($selected_user_id, $value, false) . (is_object($other) ? ' disabled="disabled"' : '') . '>' . esc_html($label) . '</option>';
+        $directory=class_exists(CM_FIDO_Accounts::class)?CM_FIDO_Accounts::account($identity_id):null;
+        if (empty($directory->shared)) {
+            echo '<tr><th scope="row"><label for="cm-fido-bpq-new-password">' . esc_html__('Set terminal password', 'anything-goes-bbs') . '</label></th><td><input class="regular-text" type="password" autocomplete="new-password" id="cm-fido-bpq-new-password" name="bpq_password" value="" /><p class="description">' . esc_html__('Leave blank to keep the current encrypted password. The existing password is never displayed.', 'anything-goes-bbs') . '</p></td></tr>';
         }
-        echo '</select><p class="description">' . esc_html__('Only one imported BPQ identity can be linked to each WordPress account.', 'anything-goes-bbs') . '</p></td></tr>';
+        if (!empty($directory->managed) || !empty($directory->shared)) {
+            echo '<tr><th>WordPress login</th><td>'.esc_html(get_userdata((int)$directory->wp_id)->user_login??'Unavailable')
+                .'<input type="hidden" name="wordpress_user_id" value="'.(int)$selected_user_id.'"></td></tr>';
+        } else {
+            echo '<tr><th scope="row"><label for="cm-fido-bpq-account">' . esc_html__('Linked WordPress account', 'anything-goes-bbs') . '</label></th><td><select class="regular-text" id="cm-fido-bpq-account" name="wordpress_user_id"><option value="0">' . esc_html__('Not linked', 'anything-goes-bbs') . '</option>';
+            foreach (is_array($accounts) ? $accounts : [] as $account) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+                $other = $wpdb->get_row($wpdb->prepare(
+                    'SELECT callsign FROM %i WHERE wordpress_user_id=%d AND id<>%d LIMIT 1',
+                    self::users_table(), (int) $account->ID, $identity_id));
+                $label = (string) $account->display_name . ' (' . (string) $account->user_login . ')';
+                /* translators: Callsign of the identity already linked to this account. */
+                if (is_object($other)) { $label .= ' — ' . sprintf(__('already linked to %s', 'anything-goes-bbs'), (string) $other->callsign); }
+                $value = (int) $account->ID;
+                if ($value === $suggested_user_id && !$selected_user_id && !$other) {
+                    $label .= ' — ' . __('Matching packet callsign', 'anything-goes-bbs');
+                }
+                echo '<option value="' . esc_attr((string) $value) . '"' . selected($selected_user_id, $value, false) . (is_object($other) ? ' disabled="disabled"' : '') . '>' . esc_html($label) . '</option>';
+            }
+            echo '</select><p class="description">' . esc_html__('Verify ownership before linking. Only one packet identity can be linked to each WordPress account.', 'anything-goes-bbs') . '</p></td></tr>';
+        }
         echo '<tr><th scope="row">' . esc_html__('Packet identity approval', 'anything-goes-bbs') . '</th><td><label><input type="checkbox" name="approved" value="1"' . checked(!empty($identity->approved), true, false) . ' /> ' . esc_html__('Approved for packet login', 'anything-goes-bbs') . '</label></td></tr>';
         echo '</tbody></table>';
         submit_button(__('Save packet identity', 'anything-goes-bbs'));
@@ -597,8 +623,8 @@ final class CM_FIDO_BPQ_Import
     public static function render_imported_flags(?string $stored, string $suffix = ''): void
     {
         $word = self::low_flag_word($stored);
-        echo '<tr><th scope="row">' . esc_html__('BPQ user flags', 'anything-goes-bbs') . '</th><td><fieldset>';
-        echo '<legend class="screen-reader-text">' . esc_html__('BPQ user flags', 'anything-goes-bbs') . '</legend>';
+        echo '<tr><th scope="row">' . esc_html__('Packet permissions', 'anything-goes-bbs') . '</th><td><fieldset>';
+        echo '<legend class="screen-reader-text">' . esc_html__('Packet permissions', 'anything-goes-bbs') . '</legend>';
         echo '<input type="hidden" name="edit_bpq_flags" value="1" />';
         foreach (self::imported_flag_fields() as $key => [$bit, $label, $inverted]) {
             $enabled = (($word & $bit) !== 0) !== $inverted;
@@ -609,7 +635,7 @@ final class CM_FIDO_BPQ_Import
         printf('<input id="cm-fido-bpq-aprs-ssid' . esc_attr($suffix) . '" name="bpq_aprs_ssid" type="number" min="0" max="15" step="1" value="%d" />',
             (int) (($word >> 28) & 15));
         echo '</fieldset><p class="description">' . esc_html__('These settings apply to this packet identity. BPQ flags without an Anything Goes BBS equivalent are stored for compatibility.', 'anything-goes-bbs') . '</p>';
-        echo '<p>' . esc_html__('Saved numeric BPQ flags', 'anything-goes-bbs') . ' <code>' . esc_html($stored ?? '—') . '</code></p></td></tr>';
+        echo '<p>' . esc_html__('Stored flags', 'anything-goes-bbs') . ' <code>' . esc_html($stored ?? '—') . '</code></p></td></tr>';
     }
 
     private static function editor_text_row(string $key, string $label, string $value, int $max, bool $readonly = false): void
@@ -644,6 +670,11 @@ final class CM_FIDO_BPQ_Import
             $flags = self::editedFlags($flags, $submitted, (int)$ssid);
         }
         $link_user_id = absint($_POST['wordpress_user_id'] ?? 0);
+        if (class_exists(CM_FIDO_Accounts::class) && (($link_user_id && (CM_FIDO_Accounts::managed($identity_id)
+            || get_user_meta($link_user_id,'_cm_fido_owner',true))) || (CM_FIDO_Accounts::shared($identity)
+            && ($link_user_id!==(int)$identity->wordpress_user_id || !empty($_POST['bpq_password']))))) {
+            wp_die('This account is managed in Account security. Keep its current link and use a recovery code for password changes.');
+        }
         if (!self::valid_call($call) || $name === '') {
             self::redirect_identity_editor($identity_id, 'error');
         }
@@ -929,7 +960,7 @@ final class CM_FIDO_BPQ_Import
                     if ((string) $existing->{$column} === '' && (string) $record[$column] !== '') { $fill[$column] = $record[$column]; }
                 }
                 if ($existing->source_flags === null && $record['source_flags'] !== null) { $fill['source_flags'] = $record['source_flags']; }
-                if ((string) ($existing->bpq_password_cipher ?? '') === '' && $password_cipher !== null) { $fill['bpq_password_cipher'] = $password_cipher; }
+                if ((string) ($existing->bpq_password_cipher ?? '') === '' && $password_cipher !== null && $existing->caller_password_hash!=='!shared') { $fill['bpq_password_cipher'] = $password_cipher; }
                 if ($fill) {
                     $fill['updated_at'] = current_time('mysql', true);
                     // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.

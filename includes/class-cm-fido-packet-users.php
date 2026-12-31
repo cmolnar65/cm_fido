@@ -1504,9 +1504,9 @@ final class CM_FIDO_Packet_Users
         self::render_user_checkbox('expert', __('Expert (menus on request)', 'anything-goes-bbs'), !empty($profile->expert));
         self::render_user_checkbox('hold_messages', __('Hold Messages', 'anything-goes-bbs'), !empty($profile->hold_messages));
         echo '</fieldset>';
-        echo '<p><strong>' . esc_html__('Imported BPQ callsign', 'anything-goes-bbs') . '</strong> ' . esc_html__('To link an imported callsign, enter its BPQ packet password. Your WordPress password remains unchanged. If you cannot remember the BPQ password, select administrator review; the callsign stays pending until reviewed.', 'anything-goes-bbs') . '</p>';
-        echo '<p><label for="cm-fido-bpq-password">' . esc_html__('BPQ packet password', 'anything-goes-bbs') . '</label><br /><input class="regular-text" id="cm-fido-bpq-password" name="bpq_password" type="password" autocomplete="off" maxlength="128" value="" /></p>';
-        echo '<p><label><input type="checkbox" name="bpq_password_forgotten" value="1" /> ' . esc_html__('I cannot remember the BPQ password; request administrator review.', 'anything-goes-bbs') . '</label></p>';
+        echo '<p><strong>' . esc_html__('Existing packet callsign', 'anything-goes-bbs') . '</strong> ' . esc_html__('To link an existing callsign, enter its packet password or request administrator review. Your WordPress password remains unchanged.', 'anything-goes-bbs') . '</p>';
+        echo '<p><label for="cm-fido-bpq-password">' . esc_html__('Packet password', 'anything-goes-bbs') . '</label><br /><input class="regular-text" id="cm-fido-bpq-password" name="bpq_password" type="password" autocomplete="off" maxlength="128" value="" /></p>';
+        echo '<p><label><input type="checkbox" name="bpq_password_forgotten" value="1" /> ' . esc_html__('Request administrator review for a forgotten packet password.', 'anything-goes-bbs') . '</label></p>';
         submit_button(__('Save and submit for approval', 'anything-goes-bbs'));
         echo '</form>';
         CM_FIDO_Winlink::renderAccount((string) ($profile->callsign ?? ''));
@@ -1576,7 +1576,7 @@ final class CM_FIDO_Packet_Users
         if ($imported_identity) {
             $identity_owner = (int) ($imported_identity->wordpress_user_id ?? 0);
             if ($identity_owner > 0 && $identity_owner !== $user_id) {
-                self::set_notice($user_id, 'error', __('That imported BPQ callsign is already linked to a WordPress account.', 'anything-goes-bbs'));
+                self::set_notice($user_id, 'error', __('That packet callsign is already linked to a WordPress account.', 'anything-goes-bbs'));
                 self::redirect_profile();
             }
             if ($identity_owner === $user_id) {
@@ -1712,9 +1712,9 @@ final class CM_FIDO_Packet_Users
             CM_FIDO_BPQ_Import::adopt_echo_reader((int) $imported_identity->id, $user_id);
         }
         $success_message = $manual_bpq_review
-            ? __('Packet profile saved. Your imported BPQ callsign is awaiting administrator review because its password was not verified.', 'anything-goes-bbs')
+            ? __('Packet profile saved. Your packet callsign is awaiting administrator review because its password was not verified.', 'anything-goes-bbs')
             : ($verified_imported_identity
-                ? __('Packet profile saved and imported BPQ callsign linked.', 'anything-goes-bbs')
+                ? __('Packet profile saved and packet callsign linked.', 'anything-goes-bbs')
                 : __('Packet profile saved and submitted for review.', 'anything-goes-bbs'));
         self::set_notice($user_id, 'success', $success_message);
         self::redirect_profile();
@@ -1750,8 +1750,8 @@ final class CM_FIDO_Packet_Users
         }
         add_submenu_page(
             CM_FIDO_Settings::PAGE_SLUG,
-            __('Packet Users', 'anything-goes-bbs'),
-            __('Packet Users', 'anything-goes-bbs'),
+            __('BBS Users', 'anything-goes-bbs'),
+            __('BBS Users', 'anything-goes-bbs'),
             'manage_options',
             'cm-fido-packet-users',
             [self::class, 'render_admin_page'],
@@ -1765,18 +1765,10 @@ final class CM_FIDO_Packet_Users
             wp_die(esc_html__('You do not have permission to manage packet users.', 'anything-goes-bbs'));
         }
         global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $profiles = $wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY (approval_status=\'pending\' OR requested_callsign<>\'\') DESC,submitted_at DESC,id DESC LIMIT 100', self::profiles_table()));
-        echo '<div class="wrap"><h1>' . esc_html__('Packet Users', 'anything-goes-bbs') . '</h1>';
-        echo '<p>' . esc_html__('WordPress accounts handle web login. Packet-only and imported BPQ identities can sign in at the packet terminal. The BBS, SYSOP, exclusion, and forwarding flags are administrator-controlled.', 'anything-goes-bbs') . '</p>';
-        if (class_exists('CM_FIDO_BPQ_Import')) {
-            CM_FIDO_Terminal_Callers::renderAdmin();
-            CM_FIDO_BPQ_Import::render_admin_panel();
-            if (CM_FIDO_BPQ_Import::is_editing_identity()) {
-                echo '</div>';
-                return;
-            }
-        }
+        echo '<div class="wrap">';
+        $selected=CM_FIDO_Accounts::admin();
+        if (!$selected || !($profile=self::profile_for_user($selected))) { echo '</div>'; return; }
+        $profiles=[$profile];
         echo '<h2 id="bbs-profiles">Packet profiles</h2>';
         if (!$profiles) {
             echo '<p>' . esc_html__('No packet user profiles have been submitted.', 'anything-goes-bbs') . '</p></div>';
@@ -1811,7 +1803,7 @@ final class CM_FIDO_Packet_Users
                     self::callsigns_table(), (int) $profile->user_id, $pending_call, 'pending'
                 ));
                 if (is_object($pending_claim) && (string) $pending_claim->claim_reason === 'bpq_password_forgotten') {
-                    echo '<p><strong>' . esc_html__('Manual BPQ ownership review requested: the user could not verify the imported password.', 'anything-goes-bbs') . '</strong></p>';
+                    echo '<p><strong>' . esc_html__('Manual review requested because the packet password could not be verified.', 'anything-goes-bbs') . '</strong></p>';
                 }
             }
             /* translators: 1: inbound connections. 2: outbound connections. 3: inbound messages. 4: outbound messages. 5: inbound rejects. 6: outbound rejects. 7: inbound bytes. 8: outbound bytes. 9: last connection time. 10: last listed message number. */
@@ -2013,13 +2005,13 @@ final class CM_FIDO_Packet_Users
             if (!CM_FIDO_BPQ_Import::unlink_other_identities($user_id, (string) $pending->callsign)) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
-                wp_die(esc_html__('The previous imported BPQ identity could not be unlinked.', 'anything-goes-bbs'), '', ['response' => 500]);
+                wp_die(esc_html__('The previous packet identity could not be unlinked.', 'anything-goes-bbs'), '', ['response' => 500]);
             }
             if (CM_FIDO_BPQ_Import::find_identity((string) $pending->callsign)
                 && !CM_FIDO_BPQ_Import::link_identity((string) $pending->callsign, $user_id)) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
-                wp_die(esc_html__('That imported BPQ identity is already linked to another WordPress account.', 'anything-goes-bbs'), '', ['response' => 409]);
+                wp_die(esc_html__('That packet identity is already linked to another WordPress account.', 'anything-goes-bbs'), '', ['response' => 409]);
             }
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.

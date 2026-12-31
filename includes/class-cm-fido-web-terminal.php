@@ -56,6 +56,7 @@ final class CM_FIDO_Web_Terminal
         if ($userId <= 0 || !user_can($userId, 'read')) {
             return false;
         }
+        if (class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::native($userId)) return true;
         $identity = CM_FIDO_Terminal_Callers::forWordPress($userId);
         if ($identity && $identity->caller_state !== '') {
             return CM_FIDO_Terminal_Callers::active($identity);

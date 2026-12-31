@@ -156,6 +156,10 @@ final class CM_FIDO_QWK_State
         if (($userId <= 0 && $packetId <= 0) || $userId < 0 || $packetId < 0) {
             return null;
         }
+        if (!$packetId && $userId && class_exists(CM_FIDO_Accounts::class) && ($native=CM_FIDO_Accounts::native($userId))) {
+            $packetId=$native;
+            $userId=0;
+        }
         $identity = $packetId > 0 ? CM_FIDO_BPQ_Import::identity_by_id($packetId)
             : CM_FIDO_Terminal_Callers::forWordPress($userId);
         if ($packetId > 0 && (!$identity || ($userId > 0 && (int) $identity->wordpress_user_id !== $userId))) {

@@ -148,7 +148,7 @@ verify(str_contains($signup->output, 'Enter NEW'), 'Enabled Telnet signup is adv
 $signup->output = '';
 $signup->receive("\xff\xfd\x01NEW\rTerminal Caller\rsecondcaller\rinvalid\r");
 verify(str_contains($signup->output, 'Full name: ') && str_contains($signup->output, 'Invalid entry.')
-    && str_ends_with($signup->output, 'Email: '), 'NEW collects details at the terminal and retries invalid fields');
+    && str_ends_with($signup->output, 'Email (optional, Enter to skip): '), 'NEW collects details at the terminal and retries invalid fields');
 $secret = 'NeverEcho987';
 $signup->output = '';
 $signup->receive("second@example.org\r80012\rAurora\r\r\r{$secret}\rmismatch-password\r");

@@ -106,7 +106,7 @@ final class CM_FIDO_Terminal_Guide
         $page('prefs','Settings', [
             'Account and preferences'=>'SETTINGS HELP','Display and prompts'=>'@display',
             'Reading and scans'=>'@reading','File transfers'=>'@transfer','Profile help'=>'GUIDE PROFILE','Change password'=>'PASSWD',
-            'Mail notifications'=>'SETTINGS NOTIFY',
+            'Mail notifications'=>'SETTINGS NOTIFY','Account security'=>'ACCOUNT',
         ]);
         $page('display','Display and prompts', [
             'Prompt only'=>'SETTINGS MENUS text','Automatic menus'=>'SETTINGS MENUS menu',
