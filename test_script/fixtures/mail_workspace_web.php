@@ -87,7 +87,9 @@ if ($mode==='echo') {
         if (!$wpdb->insert(CM_FIDO_EchoMail::messages_table(), [
             'area_id'=>$area, 'message_number'=>$number, 'thread_root_number'=>1,
             'subject'=>$number === 1 ? str_repeat('LongSubject',12) : 'Fixture reply',
-            'author_name'=>'Test caller', 'body'=>'Discussion body', 'control_data'=>'{}',
+            'author_name'=>'Test caller', 'body'=>$number === 1
+                ? "Discussion body [11C is a literal example"
+                : "[0m[11C[36m#[5C[1;32mFamily BBS[0;36m#\n[11C#[15C#[0m\n<img src=x>", 'control_data'=>'{}',
             'dedupe_key'=>hash('sha256',"fixture-$id-$number"), 'created_at'=>$now,
         ])) throw new RuntimeException($wpdb->last_error);
     }

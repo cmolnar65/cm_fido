@@ -6,6 +6,15 @@ final class CM_FIDO_Mailbox_UI
 {
     public static function init(): void
     {
+        add_action('wp_enqueue_scripts', static function (): void {
+            $route = (string) get_query_var('cm_fido_route');
+            if (!in_array($route, ['echomail-message', 'echomail-thread', 'netmail-message', 'netmail-outgoing-message',
+                'packet-bulletin-message', 'packet-personal-message', 'packet-personal', 'bbs-home'], true)) {
+                return;
+            }
+            $asset = 'assets/cm-fido-ansi-message.js';
+            wp_enqueue_script('cm-fido-ansi-message', CM_FIDO_URL . $asset, [], (string) filemtime(CM_FIDO_DIR . $asset), true);
+        });
         add_action('cm_fido_mail_scan',[CM_FIDO_Mail_Policy::class,'scan'],10,2);
         add_action('admin_menu',static function () {
             add_submenu_page(CM_FIDO_Settings::PAGE_SLUG,'Personal Mail Security','Personal Mail','manage_options',
@@ -104,7 +113,7 @@ final class CM_FIDO_Mailbox_UI
                 $r=$box->open($key,true,$trash);
                 $port=$port ?: (int)$r['port'];
                 echo '<p role="status">'.esc_html(self::indicatorLine($box)).'</p>';
-                echo '<h2>'.esc_html($r['subject']).'</h2><p>'.esc_html(self::summary($r)).'</p><pre style="white-space:pre-wrap">'.esc_html($r['body']).'</pre>';
+                echo '<h2>'.esc_html($r['subject']).'</h2><p>'.esc_html(self::summary($r)).'</p><pre class="cm-fido-mailbox-body">'.esc_html($r['body']).'</pre>';
                 if (!empty($r['scan'])) echo '<p>Attachment scan: '.esc_html($r['scan']).'</p>';
                 if (!$review && !$trash && str_starts_with($key,'ip')) {
                     echo '<a href="'.esc_url(CM_FIDO_BBS_URL::url('packet/personal/'.(int)substr($key,2).'/')).'">Original message and attachments</a>';

@@ -18,6 +18,9 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         let caller = first;
         await page.route('**/*', async route => {
             const request = route.request();
+            if (new URL(request.url()).pathname.endsWith('/assets/cm-fido-ansi-message.js')) {
+                return route.fulfill({path:resolve(__dirname,'../assets/cm-fido-ansi-message.js'),contentType:'application/javascript'});
+            }
             if (!request.isNavigationRequest()) return route.abort();
             const url = new URL(request.url());
             assert.equal(url.hostname, 'fixture.invalid');
@@ -81,12 +84,26 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         await page.getByRole('link',{name:'Show Unread'}).click();
         await page.locator('a[aria-current=true]').filter({hasText:'Show Unread'}).waitFor();
         await page.getByRole('link',{name:'Fixture reply'}).click();
-        await page.getByText('Discussion body').first().waitFor();
+        const art = page.locator('.ansi-art');
+        await art.waitFor();
+        await page.addStyleTag({path:resolve(__dirname,'../assets/cm-fido-netmail.css')});
+        assert.equal(await art.textContent(),'           #     Family BBS#\n           #               #\n<img src=x>');
+        assert.equal(await art.locator('img').count(),0);
+        assert.equal(await art.getByText('Family BBS',{exact:true}).evaluate(el=>getComputedStyle(el).color),'rgb(85, 255, 85)');
+        assert.equal(await art.evaluate(el=>getComputedStyle(el).whiteSpace),'pre');
+        await page.getByText('Show original text').click();
+        assert.match(await page.locator('.cm-fido-message-body').textContent(),/\[11C\[36m#/);
+        await page.getByText('Show ANSI').click();
+        assert.equal(await art.count(),1);
         caller = second;
         await page.goto(new URL('echomail/',first.home).href);
         await area.locator('a').click();
         await page.locator('.echo-messages a').click();
         await page.locator('.cm-fido-echo-thread-heading').waitFor();
+        await art.waitFor();
+        assert.equal(await art.count(),1);
+        assert.equal(await page.locator('.cm-fido-message-body:not(.ansi-art)').textContent(),'Discussion body [11C is a literal example');
+        console.log('PASS: ANSI color, spacing, literal text, original view and thread isolation');
         assert.equal(await page.locator('.cm-fido-echo-thread-message.cm-fido-echo-unread').count(),2);
         await page.goto(new URL('echomail/',first.home).href);
         assert.equal(await area.locator('td').nth(2).innerText(),'0');
