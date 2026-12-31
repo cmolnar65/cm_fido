@@ -68,6 +68,10 @@ In **Anything Goes BBS → Mail & Forwarding → Remote nodes**, enter **Poll No
 
 ### Netmail inbox
 
+Netmail schema 10 adds `reply_msgid` and `control_data` to the prefixed `cm_fido_netmail` table. New inbound FTN messages retain the sender's REPLY identifier when present. Compare the full identifier with the outbound `msgid` and verify both network addresses before attributing a response. A robot may omit REPLY.
+
+The private JSON metadata follows Echomail's `kludges`, `seen_by`, `path` and `charset` fields. SOH lines retain their order, including repeated and unknown entries. Original numeric SEEN-BY lines are in `seen_by_lines` when present. For non-UTF-8 lines, `raw_base64` stores the original bytes by field and line index. Treat these values as private, untrusted input. Older messages keep their existing contents and have NULL control data. The upgrade cannot reconstruct discarded headers.
+
 The user-facing BBS portal lives under the site's `/cm-fido/` URL prefix, rendered through WordPress rather than served from a physical directory. By default, `/cm-fido/` shows a branded landing page. An administrator can select a published WordPress page in **BBS Home Page** to replace that built-in content at this URL. The selected page remains available at its regular WordPress permalink as well. Current portal and netmail routes are:
 
 - `/cm-fido/` — public BBS landing page.

@@ -607,6 +607,24 @@ expect(import_netmail_fixture(packet_bytes(packed_private_message('Alice',$priva
 $net = end($wpdb->netmail);
 expect($net['recipient_user_id'] === 42 && $net['body'] === $expected && base64_decode(explode('.', $net['ansi_source'])[0]) === $private,
     'Private Netmail retains exact source and ownership');
+expect($net['reply_msgid'] === '' && json_decode($net['control_data'], true)['charset'] === 'CP437',
+    'No invented reply identifier for unthreaded Netmail');
+$lines = ["\x01INTL 1:2/4 1:2/3", "\x01MSGID: 1:2/3 abcd0123", "\x01REPLY: 1:2/4 6B35B705",
+    "\x01TZUTC: -0700", "\x01PID: Test", "\x01TID: Test", "\x01CHRS: UTF-8 4",
+    "\x01Via test A", "\x01Via test B", "\x01X-UNKNOWN: test", "\x01PATH: 2/3", "\x01PATH:2/5"];
+$private = implode("\r\n", $lines) . "\r\nVisible reply\rSEEN-BY: 2/3 4\rSEEN-BY 2/5";
+expect(import_netmail_fixture(packet_bytes(packed_private_message('Alice',$private)))['imported'] === 1,
+    'Netmail import with extended FTN controls');
+$net = end($wpdb->netmail);
+$meta = json_decode($net['control_data'], true, 32, JSON_THROW_ON_ERROR);
+expect($net['reply_msgid'] === '1:2/4 6B35B705' && $net['msgid'] === '1:2/3 abcd0123'
+    && $meta['kludges'] === $lines && $meta['charset'] === 'UTF-8'
+    && $meta['path'] === ['2/3','2/5'] && $meta['seen_by'] === ['2/3 4','2/5']
+    && $net['body'] === 'Visible reply', 'Reply link and repeated or unknown controls stored separately in wire order');
+$legacyLine = "\x01Vendor: \x82";
+expect(import_netmail_fixture(packet_bytes(packed_private_message('Alice',$legacyLine . "\rPlain")))['imported'] === 1
+    && base64_decode(json_decode(end($wpdb->netmail)['control_data'],true)['raw_base64']['kludges'][0]) === $legacyLine,
+    'Non-UTF8 kludge bytes survive JSON storage');
 expect(CM_FIDO_Messages::quote_body("\x1b[31mReply\x1b[0m", '') === "> Reply\n",
     'Quoted ANSI contains only readable text');
 

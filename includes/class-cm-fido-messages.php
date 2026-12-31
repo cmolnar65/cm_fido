@@ -15,7 +15,7 @@ require_once __DIR__ . '/class-cm-fido-ftn-networks.php';
 
 final class CM_FIDO_Messages
 {
-    private const DB_VERSION = '9';
+    private const DB_VERSION = '10';
     private const DB_VERSION_OPTION = 'cm_fido_messages_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_messages_route_version';
     private const OUTBOUND_CRON_HOOK = 'cm_fido_process_outbound_queue';
@@ -145,6 +145,8 @@ final class CM_FIDO_Messages
             body longtext NOT NULL,
             ansi_source longtext NULL,
             msgid varchar(255) NOT NULL DEFAULT '',
+            reply_msgid varchar(255) NOT NULL DEFAULT '',
+            control_data longtext NULL,
             dedupe_key char(64) NOT NULL,
             packet_sha256 char(64) NOT NULL,
             packet_source varchar(40) NOT NULL DEFAULT '',
@@ -409,7 +411,9 @@ final class CM_FIDO_Messages
                     'is_unverified' => $unverified ? 1 : 0,
                 ];
                 $record['ansi_source'] = $source;
-                $formats = ['%d','%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%d','%s'];
+                $record['reply_msgid'] = self::clean_field($parsed['reply_msgid'], 255);
+                $record['control_data'] = $parsed['control_data'];
+                $formats = ['%d','%d','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%s','%d','%d','%s','%s','%s'];
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
                 $inserted = $wpdb->insert($table, $record, $formats);
                 if ($inserted === false) {
@@ -1397,7 +1401,8 @@ final class CM_FIDO_Messages
 
     private static function parse_body(string $body): array
     {
-        $lines = preg_split('/\r/', $body) ?: [];
+        $lines = preg_split('/\r\n?|\n/', $body) ?: [];
+        $controls = ['kludges' => [], 'seen_by' => [], 'path' => []];
         $visible = [];
         $meta = ['msgid' => '', 'reply_msgid' => '', 'intl_to' => '', 'intl_from' => '', 'fmpt' => 0, 'topt' => 0, 'charset' => '', 'is_echo' => false];
         foreach ($lines as $line) {
@@ -1406,7 +1411,12 @@ final class CM_FIDO_Messages
                 continue;
             }
             if (isset($line[0]) && $line[0] === "\x01") {
+                // Keep the wire line, including SOH, unknown extensions and repeated routing entries.
+                $controls['kludges'][] = $line;
                 $kludge = trim(substr($line, 1));
+                if (preg_match('/^PATH(?:\s*:\s*|\s+|$)(.*)$/i', $kludge, $m)) {
+                    $controls['path'][] = trim($m[1]);
+                }
                 if (preg_match('/^MSGID:\s*(.+)$/i', $kludge, $m)) { $meta['msgid'] = trim($m[1]); }
                 elseif (preg_match('/^REPLY:\s*(.+)$/i', $kludge, $m)) { $meta['reply_msgid'] = trim($m[1]); }
                 elseif (preg_match('/^INTL\s+(\S+)\s+(\S+)/i', $kludge, $m)) { $meta['intl_to'] = $m[1]; $meta['intl_from'] = $m[2]; }
@@ -1415,8 +1425,23 @@ final class CM_FIDO_Messages
                 elseif (preg_match('/^CHRS:\s*([^\s]+)/i', $kludge, $m)) { $meta['charset'] = $m[1]; }
                 continue;
             }
+            if (preg_match('/^\s*SEEN-BY(?:\s*:\s*|\s+)([0-9].*)$/i', $line, $m)) {
+                $controls['seen_by'][] = trim($m[1]);
+                $controls['seen_by_lines'][] = $line;
+                continue;
+            }
             $visible[] = $line;
         }
+        $controls['charset'] = $meta['charset'];
+        // JSON must be UTF-8. Preserve legacy bytes separately when a line needs substitution.
+        foreach (['kludges', 'seen_by_lines'] as $key) {
+            foreach ($controls[$key] ?? [] as $index => $line) {
+                if (!preg_match('//u', $line)) {
+                    $controls['raw_base64'][$key][$index] = base64_encode($line);
+                }
+            }
+        }
+        $meta['control_data'] = wp_json_encode($controls, JSON_INVALID_UTF8_SUBSTITUTE | JSON_THROW_ON_ERROR);
         $meta['body'] = implode("\n", $visible);
         return $meta;
     }

@@ -184,6 +184,24 @@ try {
             ['primary_aka'=>$source], [$message]));
         return cm_fido_binkp_inspect_packet($incoming_path, $system, $announced, $peer, $authenticated);
     };
+    $private_id = "$zone:100/100 " . substr($token,0,8);
+    $reply_id = "$zone:100/999 6B35B705";
+    file_put_contents($incoming_path, CM_FIDO_BinkP_Client::build_packet(
+        ['address'=>$local,'packet_password'=>$isolated_peer['packet_password']],
+        ['primary_aka'=>$hub], [['to_name'=>'Sysop','from_name'=>'AreaFix','subject'=>$token,
+        'body'=>"Fixture response\r\x01Via node A\r\x01Via node B",'msgid'=>$private_id,'reply_msgid'=>$reply_id]]));
+    $private_inspection = cm_fido_binkp_inspect_packet($incoming_path, $system, [$hub], $isolated_peer, true);
+    ftn_check(CM_FIDO_Messages::import_packet($incoming_path,$private_inspection,true)['imported'] === 1,
+        'private reply imported through the authenticated isolated link');
+    $private_row = $wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE msgid=%s AND subject=%s',
+        $wpdb->prefix . 'cm_fido_netmail', $private_id, $token));
+    $controls = json_decode($private_row->control_data,true,32,JSON_THROW_ON_ERROR);
+    ftn_check($private_row->reply_msgid === $reply_id && trim($private_row->body) === 'Fixture response'
+        && in_array("\x01REPLY: $reply_id",$controls['kludges'],true)
+        && array_slice($controls['kludges'],-2) === ["\x01Via node A","\x01Via node B"],
+        'SQL round trip preserves reply metadata without leaking controls into the message');
+    ftn_check(CM_FIDO_Messages::import_packet($incoming_path,$private_inspection,true)['duplicates'] === 1,
+        'duplicate private reply retains original record');
     $inspection = $prepare($hub,$local,$isolated_peer,[$hub]);
     ftn_check($inspection['status'] === 'validated_pending_toss' && $inspection['packet_source'] === $hub
         && $inspection['packet_destination'] === $local, 'authenticated packet resolves the isolated link domain');
@@ -413,6 +431,7 @@ try {
     foreach ([$wire_tag,$local_tag,'NEW.' . $token] as $tag) {
         $wpdb->delete($quarantine_table,['area_tag'=>$tag]);
     }
+    if (isset($private_id)) $wpdb->delete($wpdb->prefix . 'cm_fido_netmail',['msgid'=>$private_id,'subject'=>$token]);
     $wpdb->delete($outbox,['subject'=>$token]);
     $wpdb->delete($outbox,['subject'=>$second_subject]);
     $wpdb->delete($outbox,['body'=>$areafix_command]);
