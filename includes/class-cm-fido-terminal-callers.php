@@ -104,6 +104,14 @@ final class CM_FIDO_Terminal_Callers
             || CM_FIDO_Packet_Users::has_approved_profile($userId));
     }
 
+    /** Only after an authenticated terminal connection. Reuse the SYSOP mailbox and approval queue. */
+    public static function connectWordPress(int $userId): ?object
+    {
+        if (CM_FIDO_Accounts::webAccess($userId)==='blocked') return null;
+        $row=self::webMailbox($userId);
+        return self::active($row) && (int)$row->wordpress_user_id===$userId ? $row : null;
+    }
+
     private static function webMailbox(int $userId): ?object
     {
         $identity = self::forWordPress($userId);
@@ -120,7 +128,7 @@ final class CM_FIDO_Terminal_Callers
              VALUES (%d, 'pending', '', %s, %s, %s, 0, 0, %s, %s)
              ON DUPLICATE KEY UPDATE id=id",
             CM_FIDO_BPQ_Import::users_table(), $userId, 'WEB:' . $userId,
-            substr($user->display_name, 0, 128), $user->user_email, $now, $now
+            wp_check_invalid_utf8(substr($user->display_name, 0, 128), true), $user->user_email, $now, $now
         ));
         return self::forWordPress($userId);
     }
@@ -240,7 +248,7 @@ final class CM_FIDO_Terminal_Callers
             wp_nonce_field(self::FORM);
             foreach ([
                 ['full_name', 'Full name', 'text', 128, true],
-                ['login', 'Username', 'text', 32, true],
+                ['login', 'Username or email address', 'text', 254, true],
                 ['password', self::passwordLabel(), 'password', self::PASSWORD_MAX, true],
                 ['email', 'Email (optional)', 'email', 254, false],
                 ['postal_code', 'ZIP / postal code', 'text', 32, true],
@@ -265,7 +273,7 @@ final class CM_FIDO_Terminal_Callers
     {
         return [
             'full_name' => 'Full name',
-            'login' => 'Username (3-32 characters)',
+            'login' => 'Username (3-32 characters) or email address',
             'email' => 'Email (optional, Enter to skip)',
             'postal_code' => 'ZIP / postal code',
             'qth' => 'QTH / location',
@@ -286,7 +294,9 @@ final class CM_FIDO_Terminal_Callers
         };
         $valid = match ($field) {
             'full_name' => $value !== '' && strlen($value) <= 128 && !preg_match('/^(sysop|areafix)$/iD', $value),
-            'login' => preg_match('/^[a-z0-9][a-z0-9_.-]{2,31}$/D', $value) && !in_array($value, ['new', 'sysop', 'areafix', 'forgot', 'reset'], true),
+            'login' => (strlen($value) <= 254 && is_email($value))
+                || (preg_match('/^[a-z0-9][a-z0-9_.-]{2,31}$/D', $value)
+                    && !in_array($value, ['new', 'sysop', 'areafix', 'forgot', 'reset'], true)),
             'password' => strlen($value) >= self::passwordMinimum() && strlen($value) <= self::PASSWORD_MAX
                 && preg_match('/^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]+$/D', $value),
             'email' => $value === '' || (strlen($value) <= 254 && is_email($value)),
@@ -313,6 +323,12 @@ final class CM_FIDO_Terminal_Callers
         return self::createApplication($fields);
     }
 
+    private static function callerKey(string $login): string
+    {
+        // Keep email addresses out of the public callsign namespace and within its 128-byte key.
+        return str_contains($login, '@') ? 'EMAIL:' . hash('sha256', strtolower($login)) : 'CALLER:' . strtoupper($login);
+    }
+
     private static function createApplication(array $fields): string
     {
         global $wpdb;
@@ -326,7 +342,7 @@ final class CM_FIDO_Terminal_Callers
         }
         $login = $data['login'];
         $call = $data['callsign'];
-        if (get_user_by('login', $login) || CM_FIDO_BPQ_Import::find_identity($login) || !self::availableCall($call)) {
+        if (get_user_by('login', $login) || (is_email($login) && get_user_by('email', $login)) || CM_FIDO_BPQ_Import::find_identity($login) || !self::availableCall($call)) {
             return 'Unable to register those details. Choose another username or contact the sysop.';
         }
         $now = current_time('mysql', true);
@@ -334,7 +350,7 @@ final class CM_FIDO_Terminal_Callers
         $saved = $wpdb->insert(CM_FIDO_BPQ_Import::users_table(), [
             'caller_login' => $login, 'caller_state' => 'pending', 'caller_password_hash' => password_hash($data['password'], PASSWORD_DEFAULT),
             'caller_email' => $data['email'], 'caller_qth' => $data['qth'], 'caller_requested_call' => $call,
-            'callsign' => '', 'callsign_key' => 'CALLER:' . strtoupper($login), 'full_name' => $data['full_name'],
+            'callsign' => '', 'callsign_key' => self::callerKey($login), 'full_name' => $data['full_name'],
             'postal_code' => $data['postal_code'], 'home_bbs' => $data['home_bbs'], 'source_flags' => 0x40000, 'approved' => 0,
             'imported_at' => $now, 'updated_at' => $now,
         ]);
@@ -536,7 +552,7 @@ final class CM_FIDO_Terminal_Callers
                 wp_die('Check callsign ownership and linked packet profiles.', '', $error);
             }
         }
-        $changes['callsign_key'] = $call ?: 'CALLER:' . strtoupper($row->caller_login);
+        $changes['callsign_key'] = $call ?: self::callerKey($row->caller_login);
         $changes['caller_requested_call'] = $call;
         $ssid = self::posted($_POST['bpq_aprs_ssid'] ?? null);
         $flags = wp_unslash($_POST['bpq_flags'] ?? []);
@@ -687,7 +703,7 @@ final class CM_FIDO_Terminal_Callers
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
                 $result = $wpdb->update(CM_FIDO_BPQ_Import::users_table(), [
                     'caller_state' => $approve ? 'approved' : 'rejected', 'approved' => (int) $approve,
-                    'callsign' => $call, 'callsign_key' => $call ?: ($row->caller_login ? 'CALLER:' . strtoupper($row->caller_login) : 'WEB:' . $row->wordpress_user_id),
+                    'callsign' => $call, 'callsign_key' => $call ?: ($row->caller_login ? self::callerKey($row->caller_login) : 'WEB:' . $row->wordpress_user_id),
                     'caller_reviewed_by' => get_current_user_id(), 'updated_at' => current_time('mysql', true),
                 ], ['id' => $id, 'caller_state' => $row->caller_state]);
                 if ($result !== 1) {

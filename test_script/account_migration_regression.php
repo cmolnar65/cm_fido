@@ -201,3 +201,53 @@ while (!$job['done']) $job=Accounts::batch('next');
 accountCheck(Accounts::account($later)->status==='reserved','batch rollback ignores later registrations');
 accountCheck(Accounts::native($newWP)===$newId && Accounts::native($uid)===$alice
     && Accounts::account($bpq)->status==='rolled_back' && $poll()===$wire,'rollback preserves activated users, passwords and station polling');
+
+// Web-first callers have no radio identity. Use the same pending mailbox on every transport.
+$login='existing.web.caller.with.a.long.name@example.org';
+$wid=wp_insert_user(['user_login'=>$login,'user_pass'=>$web,'role'=>'subscriber']);
+$browserId=wp_insert_user(['user_login'=>'browserfirst','user_pass'=>$web,'role'=>'subscriber']);
+$noAccess=wp_insert_user(['user_login'=>'excludedweb','user_pass'=>$web,'role'=>'subscriber']);
+$profiles=$wpdb->prefix.'cm_fido_packet_users';
+$wpdb->insert($profiles,['user_id'=>$noAccess,'excluded'=>1,'updated_at'=>$now]);
+$job=Accounts::batch('analyze');
+while (!$job['done']) $job=Accounts::batch('next');
+$rows=array_column($job['preview']['web'],6,2);
+accountCheck(str_contains($rows[$login],'Needs BBS profile') && str_contains($rows['excludedweb'],'Blocked')
+    && !CM_FIDO_Terminal_Callers::forWordPress($wid),'preview reports access without creating callers');
+accountCheck(!Auth::authenticate($login,'wrong','webfirst') && !Auth::authenticate($login,$web,'webfirst',false)
+    && !CM_FIDO_Terminal_Callers::forWordPress($wid),'failed and packet attempts cannot provision WordPress callers');
+accountCheck(!Auth::authenticate('excludedweb',$web,'excluded') && !CM_FIDO_Web_Terminal::callerCanConnect($noAccess)
+    && !CM_FIDO_Terminal_Callers::forWordPress($noAccess),'excluded user cannot create a mailbox');
+$tel=new CM_FIDO_Packet_Terminal_Session($stationData,true,'webfirst',displayTransport:'telnet');
+$tel->receive("$login\r$web\rSTATUS\r");
+$record=CM_FIDO_Terminal_Callers::forWordPress($wid);
+accountCheck($record && $record->caller_state==='pending' && !$record->approved && !$record->callsign
+    && str_contains(strtolower($tel->output),'pending') && !CM_FIDO_Terminal_Callers::verified($wid),'WordPress username and password open a restricted pending terminal session');
+$ssh=new CM_FIDO_Packet_Terminal_Session($stationData,false,displayTransport:'ssh');
+$ssh->receive("$wid 80 24\nSTATUS\r");
+accountCheck(str_contains(strtolower($ssh->output),'pending') && Auth::authenticate($login,$web,'webfirst')['packet_id']==$record->id,'SSH mapping and repeat password login share pending identity');
+accountCheck(CM_FIDO_Web_Terminal::callerCanConnect($browserId) && !CM_FIDO_Terminal_Callers::forWordPress($browserId),'web menu is read-only');
+$browser=new CM_FIDO_Packet_Terminal_Session($stationData,false,webUserId:$browserId,displayTransport:'web');
+$browser->receive("STATUS\r");
+accountCheck(str_contains(strtolower($browser->output),'pending') && !CM_FIDO_Terminal_Callers::verified($browserId),'Web Terminal first connection stays restricted');
+$wpdb->update($cards,['approved'=>1,'caller_state'=>'approved'],['id'=>$record->id]);
+Accounts::approved((int)$record->id);
+accountCheck(Auth::authenticate($login,$web,'webfirst') && CM_FIDO_Terminal_Callers::verified($wid)
+    && !CM_FIDO_Packet_Users::terminal_profile($wid) && Accounts::webProof($wid,$web),'approval preserves WordPress password without radio access');
+$wpdb->update($cards,['approved'=>0,'caller_state'=>'rejected'],['id'=>$record->id]);
+accountCheck(!Auth::authenticate($login,$web,'webfirst') && !CM_FIDO_Web_Terminal::callerCanConnect($wid),'rejected caller cannot reapply through WordPress sign-in');
+$address='person+tag@'.str_repeat('a',60).'.'.str_repeat('b',60).'.org';
+$signup=new CM_FIDO_Packet_Terminal_Session($stationData,true,'emaillogin',displayTransport:'telnet');
+$signup->receive("NEW\rEmail Caller\r$address\r\r80012\rAurora\r\r\r$term\r$term\r");
+$emailCard=CM_FIDO_Terminal_Callers::byLogin($address);
+accountCheck($emailCard && $emailCard->caller_login===$address && !$emailCard->caller_email
+    && Auth::authenticate($address,$term,'emaillogin') && !CM_FIDO_Terminal_Callers::verified(0,(int)$emailCard->id),
+    'long plus-address login works without treating it as verified contact email');
+$wpdb->update($cards,['approved'=>1,'caller_state'=>'approved'],['id'=>$emailCard->id]);
+Accounts::approved((int)$emailCard->id);
+accountCheck(Auth::authenticate($address,$term,'emaillogin') && !username_exists($address),'incompatible WordPress usernames retain approved terminal access');
+$privileged=wp_insert_user(['user_login'=>'protectedadmin','user_pass'=>$web,'role'=>'administrator']);
+accountCheck(!Auth::authenticate('protectedadmin',$web,'adminonly') && !CM_FIDO_Terminal_Callers::forWordPress($privileged),'administrator WordPress password cannot open a terminal profile');
+$wpdb->insert($profiles,['user_id'=>$browserId,'excluded'=>1,'updated_at'=>$now]);
+$browser->receive("STATUS\r");
+accountCheck($browser->closing,'exclusion closes an existing callsign-free session');

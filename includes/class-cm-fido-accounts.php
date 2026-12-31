@@ -108,6 +108,23 @@ final class CM_FIDO_Accounts
         return !empty($profile->bbs_user) || ((int)($row->source_flags??0)&16)!==0;
     }
 
+    /** Read-only eligibility for ordinary BBS access. Packet privileges still require terminal_profile(). */
+    public static function webAccess(int $uid): string
+    {
+        if (!$uid || !user_can($uid,'read') || get_user_meta($uid,'_cm_fido_owner',true)) return 'blocked';
+        $profile=self::profile($uid);
+        if (!empty($profile->excluded) || ($profile->approval_status??'')==='rejected') return 'blocked';
+        $row=CM_FIDO_Terminal_Callers::forWordPress($uid);
+        if ($row && $row->caller_state!=='') {
+            return CM_FIDO_Terminal_Callers::active($row)?$row->caller_state:'blocked';
+        }
+        if (CM_FIDO_Packet_Users::terminal_profile($uid)) return 'approved';
+        // Never substitute a pending mailbox for a disabled card, station or broken packet mapping.
+        if ($row || !empty($profile->bbs_user) || !empty($profile->callsign)
+            || ($profile->approval_status??'')==='approved') return 'blocked';
+        return 'new';
+    }
+
     private static function protectedUser(int $user,?object $row): bool
     {
         $profile=self::profile($user);

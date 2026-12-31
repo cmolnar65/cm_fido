@@ -52,9 +52,27 @@ trait CM_FIDO_Account_Admin
                     if ((int)($row->source_flags??0)&16) $flags[]='Packet BBS flag';
                     if (!empty($profile->bbs_user)) $flags[]='WordPress BBS flag';
                     if (!empty($profile->excluded)) $flags[]='Excluded';
+                    if ($uid && $user && (!$p || ($row->caller_state && !$row->caller_login))) {
+                        $flags[]=match (self::webAccess($uid)) {
+                            'new'=>'Needs BBS profile · pending on first sign-in',
+                            'approved'=>'Existing terminal access',
+                            'pending'=>'Pending approval',
+                            default=>'Blocked · review access',
+                        };
+                        if (self::separate($uid,null) || get_user_meta($uid,'_cm_fido_terminal_secret',true)) {
+                            $flags[]='Separate terminal password';
+                        }
+                        if (CM_FIDO_Terminal_Callers::byLogin($user->user_login) || CM_FIDO_BPQ_Import::find_identity($user->user_login)) {
+                            $flags[]='Login collision · review before use';
+                        }
+                    }
+                    if ($status==='conflict' && is_email($row->caller_login??'')
+                        && (strlen($row->caller_login)>60 || sanitize_user($row->caller_login,true)!==$row->caller_login)) {
+                        $flags[]='Email works for terminal login. WordPress requires a different username.';
+                    }
                     // Allowlist display fields only. Never serialize a card or WP_User here.
                     $job['preview'][$status][]=[$p?:'—', ($row->callsign??'')?:($profile->callsign??''),
-                        $row?self::login($row):'', $row->full_name??$user->display_name??'',
+                        ($row?self::login($row):'')?:($user->user_login??''), $row->full_name??$user->display_name??'',
                         $uid?'#'.$uid.' '.($user->user_login??'(missing)'):'',
                         $status==='create'?self::login($row):'', implode(', ',$flags)];
                 }
@@ -132,11 +150,14 @@ trait CM_FIDO_Account_Admin
             'protected'=>['Protected accounts','No automatic Subscriber reservation.'],
             'linked'=>['Linked accounts','Keep the existing WordPress link.'],
             'create'=>['Proposed Subscriber logins','Reserve these usernames with web access locked until activation.'],
-            'web'=>['Web accounts','Index existing WordPress accounts.'],
+            'web'=>['Web accounts','Keep existing WordPress logins. A first BBS connection can create a restricted profile for sysop approval. No callsign is required.'],
             'reserved'=>['Reserved accounts','Keep existing reservations.'],
             'active'=>['Activated accounts','Keep existing activations.'],
             'resume'=>['Incomplete reservations','Resume existing reservations.'],
         ];
+        if (!empty($job['preview']['web']) && empty($job['preview']['web'][0][2])) {
+            echo '<p>Select <strong>Analyze accounts</strong> again to include WordPress terminal access details.</p>';
+        }
         echo '<h3>Read-only migration preview · '.(int)array_sum($job['counts']).' records</h3>';
         echo '<p>These rows reflect the last analysis. If accounts change, analyze again before migration. Expand each group to review its records.</p>';
         foreach ($groups+array_fill_keys(array_keys($job['preview']),null) as $key=>$group) {
@@ -146,7 +167,7 @@ trait CM_FIDO_Account_Admin
             echo '<details'.($key==='station'?' open':'').'><summary style="cursor:pointer;padding:8px 0"><strong>'.
                 esc_html($label.' ('.count($rows).')').'</strong></summary><p>'.esc_html($note).'</p>';
             echo '<div style="overflow-x:auto"><table class="widefat striped"><thead><tr>';
-            foreach (['Packet ID','Callsign','Terminal login','Name','WordPress ID and login','Proposed login','Flags'] as $heading) {
+            foreach (['Packet ID','Callsign','Terminal login','Name','WordPress ID and login','Proposed login','Flags and terminal access'] as $heading) {
                 echo '<th scope="col">'.esc_html($heading).'</th>';
             }
             echo '</tr></thead><tbody>';
@@ -261,7 +282,7 @@ trait CM_FIDO_Account_Admin
         $row=$p?CM_FIDO_BPQ_Import::identity_by_id($p):null;
         $a=self::account($p,$u);
         if ($row) $u=(int)($row->wordpress_user_id?:($a->wp_id??0));
-        echo '<h2>'.esc_html($row?self::login($row):(get_userdata($u)->user_login??'Account')).'</h2>';
+        echo '<h2>'.esc_html(($row?self::login($row):'')?:(get_userdata($u)->user_login??'Account')).'</h2>';
         if ($a && $a->status==='conflict') {
             echo '<p>Check login, callsign, email and existing account links. Verify ownership independently before linking. Reprocess the record after resolving conflicts.</p>';
         }

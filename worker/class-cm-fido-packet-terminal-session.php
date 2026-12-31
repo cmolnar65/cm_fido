@@ -229,6 +229,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
             $identity = CM_FIDO_Terminal_Callers::forWordPress($webUserId);
+            if (!$identity && class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::webAccess($webUserId)==='new') {
+                $identity=CM_FIDO_Terminal_Callers::connectWordPress($webUserId);
+                if (!$identity) { $this->closing=true; return; }
+            }
             if (CM_FIDO_Terminal_Callers::active($identity)) {
                 $this->terminalCaller = true;
                 $this->packetId = (int) $identity->id;
@@ -511,10 +515,18 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
             $profile = CM_FIDO_Packet_Users::terminal_profile((int) $id);
-            if ($profile && class_exists('CM_FIDO_Mail_Policy') && user_can((int)$id,'manage_options')
+            if (($profile || ($this->displayTransport==='ssh' && (int)$id)) && class_exists('CM_FIDO_Mail_Policy') && user_can((int)$id,'manage_options')
                 && !CM_FIDO_Mail_Policy::allows('admin_ssh',(int)$id)) {
                 $this->closing=true;
                 return;
+            }
+            if (!$profile && $this->displayTransport==='ssh' && (int)$id && class_exists(CM_FIDO_Accounts::class)) {
+                // Only the root-managed authorized key mapping supplies this WordPress ID.
+                $identity=CM_FIDO_Terminal_Callers::connectWordPress((int)$id);
+                if (!$identity) { $this->closing=true; return; }
+                $this->terminalCaller=true;
+                $this->packetId=(int)$identity->id;
+                if (!$this->refreshCallerAccess()) return;
             }
             if ($profile) {
                 $this->userId = (int) $id;
@@ -937,7 +949,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         try {
-            $account = CM_FIDO_Packet_Terminal_Auth::authenticate($this->loginName, $line, $this->endpoint);
+            $account = CM_FIDO_Packet_Terminal_Auth::authenticate($this->loginName, $line, $this->endpoint, !$this->packet && !$this->bpqTerm);
             $transport = $this->bpqTerm ? 'bpq' : ($this->packet ? 'packet' : ($this->displayTransport==='ssh'?'ssh':'telnet'));
             if ($account && class_exists('CM_FIDO_Mail_Policy') && $account['user_id'] && user_can($account['user_id'],'manage_options')
                 && !CM_FIDO_Mail_Policy::allows('admin_'.$transport,$account['user_id'])) $account=null;
@@ -2383,7 +2395,9 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->pendingCaller = $identity->caller_state === 'pending';
         $this->userId = (int) $identity->wordpress_user_id;
-        if ($this->userId > 0 && !user_can($this->userId, 'read')) {
+        if ($this->userId > 0 && (!user_can($this->userId, 'read')
+            || (!$identity->caller_login && class_exists(CM_FIDO_Accounts::class)
+                && CM_FIDO_Accounts::webAccess($this->userId)==='blocked'))) {
             $this->printLine('Linked BBS account unavailable.');
             $this->closing = true;
             return false;

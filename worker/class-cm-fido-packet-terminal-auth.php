@@ -47,7 +47,7 @@ final class CM_FIDO_Packet_Terminal_Auth
     }
 
     /** A legacy identity without a verified local mapping gets user-level menus only. */
-    public static function authenticate(string $login, string $password, string $endpoint): ?array
+    public static function authenticate(string $login, string $password, string $endpoint, bool $interactive=true): ?array
     {
         if (!self::allowAttempt($endpoint) || $login === '' || $password === '') {
             return null;
@@ -74,6 +74,18 @@ final class CM_FIDO_Packet_Terminal_Auth
                 return self::callerAccount($caller);
             }
 
+            // A WordPress-only user can enter the ordinary BBS without claiming a radio identity.
+            // Resolve collisions first and never create a mailbox for a failed password attempt.
+            if ($interactive && $webUser && !$card && class_exists(CM_FIDO_Accounts::class)) {
+                $uid=(int)$webUser->ID;
+                $access=CM_FIDO_Accounts::webAccess($uid);
+                if ($access==='blocked') return null;
+                if ($access==='new') {
+                    if (!self::verifyWeb($webUser,$password)) return null;
+                    $mailbox=CM_FIDO_Terminal_Callers::connectWordPress($uid);
+                    return $mailbox && !$mailbox->caller_login ? self::callerAccount($mailbox) : null;
+                }
+            }
             $linked = $webUser ? CM_FIDO_Terminal_Callers::forWordPress((int) $webUser->ID) : null;
             if ($linked && user_can((int) $webUser->ID, 'read') && (!$identity || (int) $identity->id === (int) $linked->id)
                 && CM_FIDO_Terminal_Callers::active($linked)) {

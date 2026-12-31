@@ -10,7 +10,7 @@ require_once __DIR__ . '/class-cm-fido-schema.php';
 
 final class CM_FIDO_BPQ_Import
 {
-    private const DB_VERSION = '5';
+    private const DB_VERSION = '6';
     private const DB_VERSION_OPTION = 'cm_fido_bpq_import_db_version';
     private const FORWARDING_OPTION = 'cm_fido_packet_forwarding_partners';
     private const FORWARDING_MIGRATION_OPTION = 'cm_fido_bpq_forwarding_migrated';
@@ -34,7 +34,7 @@ final class CM_FIDO_BPQ_Import
             $users = self::users_table();
             if (!CM_FIDO_Schema::apply("CREATE TABLE {$users} (
                 id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
-                caller_login varchar(32) NULL,
+                caller_login varchar(254) NULL,
                 caller_state varchar(12) NOT NULL DEFAULT '',
                 caller_password_hash varchar(255) NOT NULL DEFAULT '',
                 caller_email varchar(254) NOT NULL DEFAULT '',
@@ -84,6 +84,9 @@ final class CM_FIDO_BPQ_Import
                 || $wpdb->get_var($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s', $callerMail, 'read_at')) !== 'read_at') {
                 return;
             }
+            // Schema::complete checks column names and keys, not widths.
+            $loginColumn=$wpdb->get_row($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s',$users,$wpdb->esc_like('caller_login')));
+            if (strtolower($loginColumn->Type??'')!=='varchar(254)') return;
             CM_FIDO_Schema::mark(self::DB_VERSION_OPTION, self::DB_VERSION);
         }
         self::migrate_legacy_forwarding_table();

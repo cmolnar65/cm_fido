@@ -57,6 +57,7 @@ final class CM_FIDO_Web_Terminal
             return false;
         }
         if (class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::native($userId)) return true;
+        if (class_exists(CM_FIDO_Accounts::class)) return CM_FIDO_Accounts::webAccess($userId)!=='blocked';
         $identity = CM_FIDO_Terminal_Callers::forWordPress($userId);
         if ($identity && $identity->caller_state !== '') {
             return CM_FIDO_Terminal_Callers::active($identity);
@@ -213,7 +214,7 @@ final class CM_FIDO_Web_Terminal
                     </form>
                 </section>
             <?php else: ?>
-                <p><?php esc_html_e('An approved linked packet profile and an enabled HTTPS web terminal are required.', 'anything-goes-bbs'); ?></p>
+                <p><?php esc_html_e('An eligible BBS account and an enabled HTTPS web terminal are required.', 'anything-goes-bbs'); ?></p>
             <?php endif; ?>
         </main>
         <?php
