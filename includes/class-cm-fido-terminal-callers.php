@@ -422,7 +422,7 @@ final class CM_FIDO_Terminal_Callers
     public static function packetSender(int $id): ?array
     {
         $row = $id > 0 ? CM_FIDO_BPQ_Import::identity_by_id($id) : null;
-        if (!self::active($row) || !$row->approved || empty($row->caller_login) || $row->wordpress_user_id
+        if (!$row || !self::verified(0, $id) || $row->wordpress_user_id
             || empty($row->callsign) || !self::availableCall($row->callsign, $id)) return null;
         $profile = (object) CM_FIDO_BPQ_Import::profile_flags((int)$row->source_flags);
         $profile->callsign = $row->callsign;
@@ -479,7 +479,7 @@ final class CM_FIDO_Terminal_Callers
                 . '" maxlength="' . esc_attr((string)$max) . '" value="' . esc_attr((string)$row->$column)
                 . '"' . (in_array($field, ['full_name','email','qth','postal_code'], true) ? ' required' : '') . '></label></p>';
         }
-        echo '<p>Packet sending requires an approved callsign. Permit Email enables SP and Allow sending bulletins enables SB. Linked packet profiles govern their own packet privileges. SYSOP flags do not grant WordPress administrator access.</p>';
+        echo '<p>An approved callsign receives Packet Personal Mail here. Permit Email enables sending and replying with SP and SRP and Allow sending bulletins enables SB. Linked packet profiles govern their own packet privileges. SYSOP flags do not grant WordPress administrator access.</p>';
         echo '<table class="form-table" role="presentation"><tbody>';
         CM_FIDO_BPQ_Import::render_imported_flags($row->source_flags, 'caller-' . $id);
         echo '</tbody></table>';

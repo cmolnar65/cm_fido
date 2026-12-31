@@ -15,7 +15,7 @@ final class CM_FIDO_Mailbox_UI
             $asset = 'assets/cm-fido-ansi-message.js';
             wp_enqueue_script('cm-fido-ansi-message', CM_FIDO_URL . $asset, [], (string) filemtime(CM_FIDO_DIR . $asset), true);
         });
-        add_action('cm_fido_mail_scan',[CM_FIDO_Mail_Policy::class,'scan'],10,2);
+        add_action('cm_fido_mail_scan',[CM_FIDO_Mail_Policy::class,'scan'],10,3);
         add_action('admin_menu',static function () {
             add_submenu_page(CM_FIDO_Settings::PAGE_SLUG,'Personal Mail Security','Personal Mail','manage_options',
                 'cm-fido-mail-security',[CM_FIDO_Mail_Policy::class,'admin']);

@@ -55,7 +55,7 @@ final class CM_FIDO_APRS_Messenger
             $wpdb->update($table, ['state' => 'expired'], $where);
             return;
         }
-        if (CM_FIDO_APRS_Messages::identity((int) $row->owner_id) !== $row->source_call) {
+        if (CM_FIDO_APRS_Messages::identity((int) $row->owner_id, (int)($row->packet_id ?? 0)) !== $row->source_call) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live worker state and apply queue changes without an object cache.
             $wpdb->update($table, ['state' => 'blocked'], $where);
             return;

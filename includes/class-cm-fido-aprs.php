@@ -13,7 +13,7 @@ final class CM_FIDO_APRS
     private const GROUP = 'cm_fido_aprs';
     private const SCHEMA_OPTION = 'cm_fido_aprs_schema';
     private const ROUTE_OPTION = 'cm_fido_aprs_routes';
-    private const SCHEMA_VERSION = '4';
+    private const SCHEMA_VERSION = '5';
     private const ROUTE_VERSION = '3';
     private const RETENTION = 'cm_fido_aprs_prune_packets';
 

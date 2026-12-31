@@ -90,7 +90,11 @@ final class CM_FIDO_Mail_For
              SELECT DISTINCT route_peer FROM %i WHERE message_type='P' AND route_peer<>'' AND state='ready_route'
              ORDER BY 1 LIMIT 500", $local, $profiles, $wpdb->usermeta, $outgoing)
         );
-        return is_array($calls) ? $calls : [];
+        if (class_exists('CM_FIDO_Caller_Notices')) {
+            $calls = array_unique(array_merge((array)$calls,array_column(CM_FIDO_Caller_Notices::packetNotices('packet'),'callsign')));
+            sort($calls);
+        }
+        return is_array($calls) ? array_slice($calls,0,500) : [];
     }
 
     public static function forStation(array $recipients, string $node, string $bbs): bool

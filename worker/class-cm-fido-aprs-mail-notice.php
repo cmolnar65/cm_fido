@@ -60,6 +60,9 @@ final class CM_FIDO_APRS_Mail_Notice
              ORDER BY m.received_at,m.id LIMIT 1",
             $mail, $profiles, gmdate('Y-m-d H:i:s', $now - 300), $wpdb->usermeta, $queue
         ));
+        if (!$row && class_exists('CM_FIDO_Caller_Notices')) {
+            $row = CM_FIDO_Caller_Notices::packetNotices('aprs',$now)[0] ?? null;
+        }
         if (!$row) {
             return false;
         }

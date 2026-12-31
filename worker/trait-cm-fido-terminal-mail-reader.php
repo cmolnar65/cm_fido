@@ -32,7 +32,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                 return false;
             }
             $kind = $area === '' ? 'netmail' : 'echo';
-        } elseif ($this->mail && ($this->terminalCaller || CM_FIDO_Packet_Users::terminal_profile($this->userId))) {
+        } elseif ($this->mail && ($this->terminalCaller || $this->packetProfile())) {
             $area = in_array($command, ['LP', 'RP'], true) ? '' : $this->bulletinArea;
             $kind = $area === '' ? 'personal' : 'bulletin';
         } else {
@@ -83,7 +83,9 @@ trait CM_FIDO_Terminal_Mail_Reader
         } elseif ($this->usesLocalCallerMailbox()) {
             $rows = (array) CM_FIDO_Terminal_Callers::mail($this->packetId, 0, false, 1, $before - 1, $unread);
         } else {
-            $rows = CM_FIDO_Packet_Users::terminal_reader_rows($this->userId, $before, $unread);
+            $rows = $this->nativePacketId()
+                ? CM_FIDO_Packet_Users::nativeRows($this->packetId, 1, $before - 1, false, $unread, 51)
+                : CM_FIDO_Packet_Users::terminal_reader_rows($this->userId, $before, $unread);
         }
         $page = array_slice($rows, 0, 50);
         $state['more'] = count($rows) > 50 || ($this->usesLocalCallerMailbox() && $state['kind'] === 'personal' && count($rows) === 50);
@@ -131,7 +133,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                 ];
             }
         } else {
-            $profile = $this->usesLocalCallerMailbox() ? null : CM_FIDO_Packet_Users::terminal_profile($this->userId);
+            $profile = $this->packetProfile();
             $row = null;
             $canReply = false;
             if ($state['kind'] === 'bulletin' && ($profile || $this->terminalCaller)) {
@@ -140,7 +142,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                     && CM_FIDO_Packet_Bulletins::reply_callsign((string) $row->from_field) !== '';
             } elseif ($state['kind'] === 'personal') {
                 $row = $this->usesLocalCallerMailbox() ? CM_FIDO_Terminal_Callers::mail($this->packetId, $id)
-                    : CM_FIDO_Packet_Users::terminal_reader_message($this->userId, $id);
+                    : CM_FIDO_Packet_Users::terminal_reader_message($this->userId, $id, $this->nativePacketId());
                 $canReply = !empty($profile->permit_email);
             }
             if ($row) {

@@ -28,7 +28,7 @@ foreach ([STDIN, STDOUT, $socket] as $stream) {
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $identity = (string) getenv('CM_FIDO_PACKET_USER_ID');
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-$identity = preg_match('/^[1-9][0-9]{0,17}$/D', $identity) ? $identity : '0';
+$identity = preg_match('/^(?:packet:)?[1-9][0-9]{0,17}$/D', $identity) ? $identity : '0';
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $ttyMode = function_exists('shell_exec') && stream_isatty(STDIN) ? shell_exec('stty -g') : null;
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.

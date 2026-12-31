@@ -16,7 +16,7 @@ Use this guide when connected to an Anything Goes BBS station. Type commands at 
 | --- | --- |
 | Web Terminal | Sign in to WordPress with an approved linked packet profile. Choose **Terminal** on the BBS home to open a new tab. Enter commands at the local node prompt and use **Disconnect**, `BYE`, or close the tab when finished. |
 | Telnet | Use the host and TCPPORT supplied by the station operator. Sign in with an imported packet callsign, an approved linked WordPress username, or a terminal account username. Use the password for that account. |
-| SSH | Use the host, SSH port, and key supplied by the operator. A mapped key opens the linked packet account. An unmapped key opens the guest menu. |
+| SSH | Use the host, SSH port, and key supplied by the operator. A mapped key opens the approved account. In the root-managed key entry, use `CM_FIDO_PACKET_USER_ID=packet:17` for terminal caller 17. A bare number still selects a WordPress user. An unmapped key opens the guest menu. |
 | Interactive AX/IP | Connect to the station callsign using your packet client. Follow the station's login prompts when offered. |
 | BPQTermTCP | Use the station's FBBPORT in BPQTermTCP or QtTermTCP and sign in with your packet credentials. Use the client's Monitor menu for the Port 1 trace. |
 
@@ -160,7 +160,7 @@ Choose **Games → Signal Fleet** in the BBS User Manual or enter `HELP GAME FLE
 | `GAME STATUS 42` | Show boards, the current round, and remaining shots. |
 | `GAME FIRE 42 R20261230 B4` | Fire at B4 in the displayed round. With more than two players, enter the target before the square, for example `... P3 B4`. |
 
-In **Door Settings**, a sysop can enable directed JS8 game requests. The caller enables **JS8 play** on the game page or enters `GAME RF ON` in a signed-in session with an approved linked callsign. `GAME RF OFF` revokes RF access. Use a transmit-enabled JS8Call or JS8Modem port with **Auto Reply to Queries** enabled and the station's normal automatic-response controls satisfied.
+In **Door Settings**, a sysop can enable directed JS8 game requests. The caller enables **JS8 play** on the game page or enters `GAME RF ON` in a signed-in session with an approved callsign. `GAME RF OFF` revokes RF access. Use a transmit-enabled JS8Call or JS8Modem port with **Auto Reply to Queries** enabled and the station's normal automatic-response controls satisfied.
 
 Send `KO4YAW MSG GAME FLEET STATUS 42` over JS8, replacing `KO4YAW` with the BBS callsign. Start a solo game with `MSG GAME FLEET NEW SOLO A17`, or a multiplayer lobby with `MSG GAME FLEET NEW 2 A17`. Pick a fresh request ID for each new game and repeat that ID if you have to retry. Use the same round, target, and coordinate to retry a shot. `MSG GAME FLEET BOARD 42 P2` recovers player 2's grid as five rows of five characters separated by slashes. A reply begins `MSG GAME-RESULT FLEET`. Results and shot coordinates are public on RF, and a decoded callsign does not prove who is transmitting. Hidden fleet positions stay on the BBS.
 
@@ -176,7 +176,13 @@ Enter `STATUS` at the node prompt to see the approval state. While pending you c
 
 On the web BBS home, **Contact Sysop** opens a private local conversation. Sysops read and answer these messages under **Anything Goes BBS → Users & Security → Caller directory → Terminal callers**. If a sysop links your terminal account to a WordPress account, both logins remain available and use the same account approval and SYSOP conversation. In the terminal BBS, `SYSOPMAIL` lists that conversation's SYSOP replies and `SYSOPMAIL n` reads one. A verified caller without an approved callsign can post to subscribed echomail groups and send FidoNet netmail. Posting Packet bulletins or sending Packet Personal Mail also requires the corresponding Packet profile permissions.
 
-Approval enables normal FidoNet terminal access. Linked Chat requires an approved callsign. With an approved terminal callsign and **Permit Email**, enter `BBS` and use `SP callsign[@route]` to send packet personal mail. With **Allow sending bulletins**, select `AREA tag` and enter `SB` to post if the station permits it. These commands do not require a WordPress account. Incoming Packet Personal Mail still uses linked packet profiles. Local SYSOP correspondence remains available separately.
+Approval enables normal FidoNet terminal access. Linked Chat requires an approved callsign. With an approved terminal callsign and **Permit Email**, enter `BBS` and use `SP callsign[@route]` to send packet personal mail. With **Allow sending bulletins**, select `AREA tag` and enter `SB` to post if the station permits it. These commands do not require a WordPress account. Incoming Packet Personal Mail belongs to the approved caller record. With an approved callsign, enter `LP` to list it and `RP n` to read message n, even with a bulletin area selected. With **Permit Email**, enter `SRP n`, type your reply and finish with `/EX`. Use `SYSOPMAIL` and `SYSOPMAIL n` for local correspondence with the sysop.
+
+The combined inbox (`MAIL IN`), the BBS reader and private QWK pickup share read state. `K n` moves a packet message to trash and `KM` moves read packet mail. In `MAIL TRASH`, find the full ID and use `MAIL RESTORE ip123` to restore that item. Read and trash actions preserve the packet and its BID.
+
+The sysop can set mail policy for terminal caller 17 with the scope `packet:17`, or `packet:17:Packet` for Packet mail alone. Use the caller record number shown on the identity card. A separate WordPress user with the same number has a different inbox. Callsign changes do not transfer old mail to another caller. Previously unmapped packets remain unassigned for sysop review.
+
+For QWKnet, the peer's `private_users` entry may map an alias to the string `packet:17` for a verified terminal caller. Existing numeric mappings still select WordPress users. Internet mail still requires station authorization and provider routing. JS8 and APRS still require station and port permissions. Use `SETTINGS NOTIFY` to check notification preferences.
 
 ### Change a terminal password
 
@@ -241,7 +247,7 @@ Use `?` or `HELP` for help in the current menu. In BBS, `AREA -` returns to pack
 
 For Winlink over AX.25, use the station’s configured RMS application callsign from an authorized MAP peer. See the [Winlink user guide](Winlink-User-and-Sysop-Guide.md#system-gateway-and-ax25-rms).
 
-An approved linked WordPress packet profile is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The monitor shows AX.25 frame headers and lengths or VARA modem events. VARA monitoring works in Listen only mode. Mail and terminal payloads are excluded.
+An approved packet callsign is required for `NODES`, `LINKS`, `ROUTES`, `STATS`, `MHEARD`, `MHU`, `MON`, and `CONNECT`. The link and route displays depend on the current Port 1 status. The monitor shows AX.25 frame headers and lengths or VARA modem events. VARA monitoring works in Listen only mode. Mail and terminal payloads are excluded.
 
 ## Radio ports and monitoring
 
@@ -257,7 +263,7 @@ If the station operator enables UNPROTO transmission, `UNPROTO 4` uses Port 4's 
 
 ## Packet Chat
 
-After signing in, enter `CHAT` at the node prompt to join **General**, or enter a topic directly, such as `CHAT Colorado`. An imported BPQ account accepted by the station or a linked WordPress terminal account can use chat. An SSH guest session must sign in through an authenticated entry point before using chat.
+After signing in, enter `CHAT` at the node prompt to join **General**, or enter a topic directly, such as `CHAT Colorado`. Approved terminal callers with callsigns, imported BPQ callers and linked callers can use chat. An SSH guest session must sign in through an authenticated entry point before using chat.
 
 At the `CHAT>` prompt, type a message and press Enter to send it to the current topic. New messages can arrive while you wait at the prompt. Signed-in WordPress users share the conversation at `/cm-fido/packet/chat/` and can scroll up to read earlier messages. The web Chat page leaves Chat after 15 minutes without caller input. Background polling and incoming messages do not extend that timer. Select **Rejoin Chat** to return without signing into WordPress again.
 
@@ -284,7 +290,7 @@ Chat display preferences apply to the current terminal session. If an administra
 
 ## BBS — packet personal mail and bulletins
 
-Enter `BBS` from the node prompt. A new session starts in personal mail. Packet mailbox, area, and compose commands require an approved linked WordPress packet profile. Bulletin numbers belong to the selected area. The WordPress list can show a different order because it sorts by message date. Use the area and message number shown on the web page to read the same bulletin with `R n`. Use the personal-mail variants to work with your inbox while a bulletin area remains selected.
+Enter `BBS` from the node prompt. A new session starts in personal mail. An approved terminal callsign can use the packet inbox and compose commands according to its permissions. Bulletin numbers belong to the selected area. The WordPress list can show a different order because it sorts by message date. Use the area and message number shown on the web page to read the same bulletin with `R n`. Use the personal-mail variants to work with your inbox while a bulletin area remains selected.
 
 | Command | What it does |
 | --- | --- |
@@ -308,8 +314,8 @@ Enter `BBS` from the node prompt. A new session starts in personal mail. Packet 
 | `WP name`, `WP callsign` | Search White Pages by full or partial name or callsign. Shows up to 50 numbered matches with callsign, name, and Home BBS. |
 | `SWP line` | Start a packet personal-mail draft to a result from your latest `WP` search. The callsign and Home BBS are filled in. Requires **Permit Email**. |
 | `K n` / `KM` | Hide one message or all read messages from your own Packet Personal Mail inbox. Select `AREA -` first. |
-| `N [name]`, `Q [location]`, `ZIP [postal code]` | View or update your linked Packet profile. `NAME` and `QTH` are accepted aliases. |
-| `HOMEBBS` | Show your profile's Home BBS. Change it in WordPress. |
+| `N [name]`, `Q [location]`, `ZIP [postal code]` | View or update your caller profile. `NAME` and `QTH` are accepted aliases. |
+| `HOMEBBS` | Show your Home BBS. Use `HOMEBBS callsign` to change it. |
 | `CMSPASS` | Show where to set your Winlink credential. Enter or update it in your WordPress Packet profile. |
 | `POLLRMS` | Show whether Winlink polling is enabled for your callsign and the last result, if available. This command displays general status; detailed sanitized proposal errors and opt-in ordered server-notice indicators appear in sysop manual polling command output. |
 | `INFO` | Show station information. |
@@ -483,7 +489,7 @@ After signing in over Telnet, enter Packet BBS or FidoNet mail and use:
 - `QWK DOWNLOAD` or `QWK DOWNLOAD ZMODEM` to receive a QWK in your terminal client's ZMODEM receiver.
 - `QWK DOWNLOAD YMODEM` to use YMODEM. Start the client's YMODEM receive command when prompted.
 - `QWK UPLOAD YMODEM` (or `QWK UPLOAD`) or `QWK UPLOAD ZMODEM` to send one REP archive of up to 4 MiB from a binary Telnet client. Start the selected send protocol when prompted. A verified account is required.
-- `QWK PRIVATE ON` or `QWK PRIVATE OFF` opts an eligible verified, linked Packet caller into or out of private Personal Mail in conference 0. `QWK PRIVATE` shows the saved setting. It is off by default.
+- `QWK PRIVATE ON` or `QWK PRIVATE OFF` opts an eligible verified caller into or out of private Personal Mail in conference 0. `QWK PRIVATE` shows the saved setting. It is off by default.
 - `QWK AREAS` to list conference numbers. An asterisk marks an area in your scan. Use `QWK AREAS number` to continue after that number.
 - `QWK SELECT 1,3` sets the QWK download list to conferences 1 and 3. `QWK ALL` downloads from all enabled areas. These commands leave posting subscriptions alone. On the web, **Echomail groups** and **Bulletin areas** use separate **Subscribe** and **Download** checkboxes for each area. **All** and **None** act on one column at a time. Choose **Save area preferences** before opening **Offline mail** to transfer files.
 

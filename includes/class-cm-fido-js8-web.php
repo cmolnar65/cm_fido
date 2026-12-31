@@ -5,17 +5,17 @@ defined('ABSPATH') || exit;
 /** Browser actions share the Console queue, permissions, tracking and worker preflight. */
 final class CM_FIDO_JS8_Web
 {
-    public static function ports(int $user): array
+    public static function ports(int $user, int $packet = 0): array
     {
-        $call = CM_FIDO_JS8_Queries::operator($user, 0);
+        $call = CM_FIDO_JS8_Queries::operator($user, $packet);
         $station = CM_FIDO_JS8_Queries::station();
-        if ($user < 1 || !$call || !$station) {
+        if (($user < 1 && $packet < 1) || !$call || !$station) {
             return [];
         }
         $ports = CM_FIDO_JS8_Queries::ports();
         if ($call !== $station) {
             foreach ($ports as $number => &$card) {
-                if (!CM_FIDO_JS8_Origin::eligible($card['js8_origin'] ?? [], $user, $call)) {
+                if (!CM_FIDO_JS8_Origin::eligible($card['js8_origin'] ?? [], $user, $call, $packet)) {
                     unset($ports[$number]);
                     continue;
                 }
@@ -27,9 +27,9 @@ final class CM_FIDO_JS8_Web
     }
 
     /** Return a tracking notice or an error. Never fall through to a different transport. */
-    public static function queue(int $user, int $port, string $target, string $mode, string $body, string $recipient, string $method, string $via, bool $personal = false)
+    public static function queue(int $user, int $port, string $target, string $mode, string $body, string $recipient, string $method, string $via, bool $personal = false, int $packet = 0)
     {
-        $card = self::ports($user)[$port] ?? [];
+        $card = self::ports($user, $packet)[$port] ?? [];
         $target = strtoupper(trim($target));
         $via = strtoupper(trim($via));
         $recipient = strtoupper(trim($recipient));
@@ -58,15 +58,15 @@ final class CM_FIDO_JS8_Web
             return new WP_Error('js8_syntax', __('Invalid JS8 format, length or loop. Use the dedicated message type and relay fields.', 'anything-goes-bbs'));
         }
         if ($method === 'automatic') {
-            $result = CM_FIDO_JS8_Queries::send($user, 0, $port, $target, $command, $personal);
+            $result = CM_FIDO_JS8_Queries::send($user, $packet, $port, $target, $command, $personal);
             return str_starts_with($result, 'SEND #') ? $result : new WP_Error('js8_send', $result);
         }
         if ($method === 'relay') {
             $command = '>' . $target . '>' . $command;
             $target = $via;
         }
-        $error = CM_FIDO_JS8_Queries::request($user, 0, $port, $target, $command, true,
-            relayNumber: $number, web: true, personal: $personal);
+        $error = CM_FIDO_JS8_Queries::request($user, $packet, $port, $target, $command, true,
+            relayNumber: $number, web: !$packet, personal: $personal);
         if ($error !== null) {
             return new WP_Error('js8_queue', $error);
         }
@@ -74,19 +74,19 @@ final class CM_FIDO_JS8_Web
         return sprintf(__('JS8 request #%s queued. Check JS8 Outbox for progress.', 'anything-goes-bbs'), $number);
     }
 
-    public static function personal(int $user, string $to, string $route, string $body, bool $pickup, array $fields)
+    public static function personal(int $user, string $to, string $route, string $body, bool $pickup, array $fields, int $packet = 0)
     {
-        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'JS8',(int)($fields['js8_port']??0))) return new WP_Error('mail_policy','JS8 sending disabled.');
-        $sender = CM_FIDO_Packet_Users::approved_sender_for_user($user);
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'JS8',(int)($fields['js8_port']??0),null,$packet)) return new WP_Error('mail_policy','JS8 sending disabled.');
+        $sender = $user ? CM_FIDO_Packet_Users::approved_sender_for_user($user) : CM_FIDO_Terminal_Callers::packetSender($packet);
         $mode = $fields['js8_delivery'] ?? '';
-        if (empty($sender['profile']->permit_email) || $sender['callsign'] !== CM_FIDO_JS8_Queries::operator($user, 0)
+        if (empty($sender['profile']->permit_email) || $sender['callsign'] !== CM_FIDO_JS8_Queries::operator($user, $packet)
             || $pickup || trim($route) !== '' || str_contains($to, '@')
             || !in_array($mode, ['direct','automatic','relay','remote'], true)) {
             return new WP_Error('js8_delivery', __('Use an approved profile with Permit Email. For RF delivery clear pickup, @JS8 and Home BBS.', 'anything-goes-bbs'));
         }
         $remote = $mode === 'remote';
         return self::queue($user, (int) ($fields['js8_port'] ?? 0), $remote ? ($fields['mailbox'] ?? '') : $to,
-            $remote ? 'msg_to' : 'msg', $body, $remote ? $to : '', $remote ? 'direct' : $mode, $mode === 'relay' ? ($fields['via'] ?? '') : '', true);
+            $remote ? 'msg_to' : 'msg', $body, $remote ? $to : '', $remote ? 'direct' : $mode, $mode === 'relay' ? ($fields['via'] ?? '') : '', true, $packet);
     }
 
     public static function methods(array $ports, bool $personal = false): void

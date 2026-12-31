@@ -129,7 +129,7 @@ $policy['rules']['user:'.$user]['read_pickup']=true;
 mailbox_check(str_contains($get(),'MSG HELLO'),'authorized Internet retrieval over RF');
 add_filter('pre_option_cm_fido_settings',static fn()=>['enable_packet_mail'=>1]);
 add_filter('pre_option_cm_fido_isp_settings',static fn()=>['enabled'=>1,'smtp'=>['enabled'=>1],'send_calls'=>['K1ABC']]);
-add_filter('pre_option_cm_fido_isp_version',static fn()=>'2');
+add_filter('pre_option_cm_fido_isp_version',static fn()=>'3');
 $box=new CM_FIDO_Mailbox($user);
 mailbox_check(str_contains($box->send('ip'.$id,'reply','','',0,'Reply sent'),'Queued'),'default Internet reply goes to the ISP queue');
 mailbox_check($box->indicators()['pending']>=1 && str_contains(CM_FIDO_Mailbox_UI::indicatorLine($box),'Pending delivery:'),

@@ -21,7 +21,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '17';
+    private const DB_VERSION = '18';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '4';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -230,6 +230,7 @@ final class CM_FIDO_Packet_Bulletins
         $updated = $wpdb->update($table, [
             'route_target' => (string) $resolution['route_target'],
             'route_peer' => (string) $resolution['route_peer'],
+            'recipient_packet_id' => $resolution['recipient_packet_id'] ?? null,
             'recipient_user_id' => (int) $resolution['recipient_user_id'] ?: null,
             'recipient_status' => (string) $resolution['recipient_status'],
             'state' => (string) $resolution['state'],
@@ -250,6 +251,7 @@ final class CM_FIDO_Packet_Bulletins
         $deferred = self::deferred_table();
         $bid = strtoupper((string) $row->bid_key);
         $recipient_id = (int) $resolution['recipient_user_id'];
+        $packet_id = (int) ($resolution['recipient_packet_id'] ?? 0);
         $recipient_call = strtoupper((string) $row->to_callsign);
         $callsigns_table = $wpdb->prefix . 'cm_fido_packet_callsigns';
         $profiles_table = $wpdb->prefix . 'cm_fido_packet_users';
@@ -269,12 +271,23 @@ final class CM_FIDO_Packet_Bulletins
             && strtoupper((string) $recipient_profile->callsign) === $recipient_call
                 ? 'approved'
                 : 'pending';
+        if ($packet_id) {
+            $owner = $wpdb->get_var($wpdb->prepare(
+                'SELECT id FROM %i WHERE id=%d AND callsign_key=%s FOR UPDATE',
+                CM_FIDO_BPQ_Import::users_table(), $packet_id, $recipient_call));
+            if (!$owner || $claim || !CM_FIDO_Terminal_Callers::packetSender($packet_id)) {
+                $wpdb->query('ROLLBACK');
+                return;
+            }
+            $recipient_status = 'approved';
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $existing = $wpdb->get_row($wpdb->prepare("SELECT id,message_type,recipient_user_id,recipient_callsign,raw_message FROM %i WHERE bid_key=%s LIMIT 1", $deferred, $bid));
+        $existing = $wpdb->get_row($wpdb->prepare("SELECT id,message_type,recipient_user_id,recipient_packet_id,recipient_callsign,raw_message FROM %i WHERE bid_key=%s LIMIT 1", $deferred, $bid));
         $was_inserted = false;
         if (is_object($existing)) {
             $same_message = (string) $existing->message_type === 'P'
                 && (int) $existing->recipient_user_id === $recipient_id
+                && (int) $existing->recipient_packet_id === $packet_id
                 && strtoupper((string) $existing->recipient_callsign) === $recipient_call
                 && hash_equals(hash('sha256', (string) $existing->raw_message), hash('sha256', (string) $row->raw_message));
             if (!$same_message) {
@@ -313,7 +326,8 @@ final class CM_FIDO_Packet_Bulletins
                 'raw_message' => (string) $row->raw_message,
                 'source_map_peer' => '',
                 'source_bbs' => (string) $row->from_callsign,
-                'recipient_user_id' => $recipient_id,
+                'recipient_user_id' => $recipient_id ?: null,
+                'recipient_packet_id' => $packet_id ?: null,
                 'recipient_callsign' => $recipient_call,
                 'recipient_status' => $recipient_status,
                 'state' => 'delivered_local',
@@ -332,7 +346,8 @@ final class CM_FIDO_Packet_Bulletins
         $now = current_time('mysql', true);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $queue_updated = $wpdb->update($outgoing_table, [
-            'recipient_user_id' => $recipient_id,
+            'recipient_user_id' => $recipient_id ?: null,
+            'recipient_packet_id' => $packet_id ?: null,
             'recipient_status' => $recipient_status,
             'route_target' => '',
             'route_peer' => '',
@@ -358,7 +373,7 @@ final class CM_FIDO_Packet_Bulletins
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $out_count = !empty($row->from_packet_id) ? 0 : $wpdb->query($wpdb->prepare("UPDATE %i SET messages_out=messages_out+1 WHERE user_id=%d", $users_table, (int) $row->from_user_id));
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-            $in_count = $wpdb->query($wpdb->prepare("UPDATE %i SET messages_in=messages_in+1 WHERE user_id=%d", $users_table, $recipient_id));
+            $in_count = $packet_id ? 0 : $wpdb->query($wpdb->prepare("UPDATE %i SET messages_in=messages_in+1 WHERE user_id=%d", $users_table, $recipient_id));
             if ($out_count === false || $in_count === false) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- This statement controls the current database transaction.
                 $wpdb->query('ROLLBACK');
@@ -1683,7 +1698,8 @@ final class CM_FIDO_Packet_Bulletins
         }
 
         // Leave known recipients to the ordinary Personal Mail resolver.
-        if (!empty(CM_FIDO_Packet_Users::resolve_personal_recipient($callsign)['user_id'])
+        $local = CM_FIDO_Packet_Users::packetRecipient($callsign);
+        if (!empty($local['user_id']) || !empty($local['packet_id'])
             || (class_exists('CM_FIDO_Packet_White_Pages')
                 && CM_FIDO_Packet_White_Pages::home_bbs_for_callsign($callsign) !== '')) {
             return '';
@@ -2170,11 +2186,12 @@ final class CM_FIDO_Packet_Bulletins
         }
         if (!$wp_transit && $message_type === 'P' && $recipient !== '' && class_exists('CM_FIDO_Packet_Users')
             && ($explicit_route === '' || in_array($explicit_bbs, $local_addresses, true))) {
-            $local = CM_FIDO_Packet_Users::resolve_personal_recipient($recipient);
-            if (!empty($local['user_id'])) {
+            $local = CM_FIDO_Packet_Users::packetRecipient($recipient);
+            if (!empty($local['user_id']) || !empty($local['packet_id'])) {
                 return [
                     'state' => 'ready_local',
                     'recipient_user_id' => (int) $local['user_id'],
+                    'recipient_packet_id' => $local['packet_id'] ?? null,
                     'recipient_status' => (string) $local['status'],
                     'route_target' => '',
                     'route_peer' => '',
@@ -2464,6 +2481,7 @@ final class CM_FIDO_Packet_Bulletins
             'subject' => sanitize_text_field((string) ($message['subject'] ?? '')),
             'raw_headers' => (string) ($message['raw_headers'] ?? ''),
             'raw_message' => $raw_message,
+            'recipient_packet_id' => $resolution['recipient_packet_id'] ?? null,
             'recipient_user_id' => (int) $resolution['recipient_user_id'] ?: null,
             'recipient_status' => (string) $resolution['recipient_status'],
             'state' => (string) $resolution['state'],
@@ -2555,6 +2573,7 @@ final class CM_FIDO_Packet_Bulletins
         );
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         $updated = $wpdb->update(self::outgoing_table(), [
+            'recipient_packet_id' => $resolution['recipient_packet_id'] ?? null,
             'recipient_user_id' => (int) $resolution['recipient_user_id'] ?: null,
             'recipient_status' => (string) $resolution['recipient_status'],
             'route_target' => (string) $resolution['route_target'],
@@ -3030,7 +3049,10 @@ final class CM_FIDO_Packet_Bulletins
             raw_message longblob NOT NULL,
             source_map_peer varchar(16) NOT NULL DEFAULT '',
             source_bbs varchar(32) NOT NULL DEFAULT '',
+            recipient_packet_id bigint(20) unsigned NULL DEFAULT NULL,
             recipient_user_id bigint(20) unsigned NULL DEFAULT NULL,
+            packet_read tinyint(1) NOT NULL DEFAULT 0,
+            packet_deleted bigint(20) unsigned NOT NULL DEFAULT 0,
             recipient_callsign varchar(128) NOT NULL DEFAULT '',
             recipient_status varchar(16) NOT NULL DEFAULT 'unmapped',
             state varchar(24) NOT NULL DEFAULT 'pending',
@@ -3047,6 +3069,7 @@ final class CM_FIDO_Packet_Bulletins
             KEY js8_guest (message_type,recipient_callsign,js8_guest_until),
             KEY js8_guest_expiry (message_type,js8_guest_until),
             KEY js8_ack_queue (js8_port,js8_ack,received_at),
+            KEY recipient_packet_status (recipient_packet_id,recipient_status),
             KEY recipient_user_status (recipient_user_id,recipient_status)
         ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
             return;
@@ -3112,6 +3135,7 @@ final class CM_FIDO_Packet_Bulletins
             subject varchar(255) NOT NULL DEFAULT '',
             raw_headers longtext NOT NULL,
             raw_message longblob NOT NULL,
+            recipient_packet_id bigint(20) unsigned NULL DEFAULT NULL,
             recipient_user_id bigint(20) unsigned NULL DEFAULT NULL,
             recipient_status varchar(16) NOT NULL DEFAULT '',
             state varchar(24) NOT NULL DEFAULT 'awaiting_route',

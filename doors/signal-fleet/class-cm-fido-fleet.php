@@ -60,10 +60,14 @@ final class CM_FIDO_Fleet
             return null;
         }
         $userId = CM_FIDO_JS8_Mail::owner($call);
-        if ($userId <= 0) {
-            return null;
-        }
         global $wpdb;
+        if ($userId <= 0) {
+            $packet = (int)(CM_FIDO_Packet_Users::packetRecipient($call)['packet_id'] ?? 0);
+            if (!$packet) return null;
+            $opt = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',
+                $wpdb->options, self::RF_PREFERENCE.'_packet_'.$packet));
+            return $opt === $call ? self::player(0,$packet) : null;
+        }
         // The RF worker is long-running, so check live revocation rather than its metadata cache.
         $preference = $wpdb->get_var($wpdb->prepare('SELECT meta_value FROM %i WHERE user_id=%d AND meta_key=%s ORDER BY umeta_id LIMIT 1',
             $wpdb->usermeta, $userId, self::RF_PREFERENCE));
@@ -83,6 +87,13 @@ final class CM_FIDO_Fleet
 
     public static function setRadioPreference(string $player, bool $enabled): string
     {
+        if (preg_match('/^p([1-9][0-9]*)$/D', $player, $parts)) {
+            $packet = (int)$parts[1];
+            $call = CM_FIDO_Terminal_Callers::packetSender($packet)['callsign'] ?? '';
+            if ($enabled && !$call) return 'An approved callsign is required for JS8 play.';
+            update_option(self::RF_PREFERENCE.'_packet_'.$packet, $enabled ? $call : '', false);
+            return $enabled ? 'JS8 play enabled for ' . $call . '.' : 'JS8 play disabled.';
+        }
         $userId = str_starts_with($player, 'w') ? (int) substr($player, 1) : 0;
         $call = $userId > 0 ? (CM_FIDO_Packet_Users::approved_sender_for_user($userId)['callsign'] ?? '') : '';
         if ($userId <= 0 || ($enabled && ($call === '' || CM_FIDO_JS8_Mail::owner($call) !== $userId))) {
@@ -126,6 +137,7 @@ final class CM_FIDO_Fleet
     {
         $call = str_starts_with($player, 'w')
             ? (CM_FIDO_Packet_Users::approved_sender_for_user((int) substr($player, 1))['callsign'] ?? '') : '';
+        if (str_starts_with($player, 'p')) $call = CM_FIDO_Terminal_Callers::packetSender((int)substr($player,1))['callsign'] ?? '';
         if (!preg_match('/\A[A-Z0-9\/-]{1,16}\z/D', $call)) {
             $call = '';
         }

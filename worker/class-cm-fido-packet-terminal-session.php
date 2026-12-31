@@ -347,7 +347,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if (!$this->screenIdentity && ($this->userId > 0 || $this->packetId > 0)) {
             $wp = $this->userId > 0 && function_exists('get_userdata') ? get_userdata($this->userId) : null;
             $identity = $this->packetId > 0 && class_exists('CM_FIDO_BPQ_Import') ? CM_FIDO_BPQ_Import::identity_by_id($this->packetId) : null;
-            $profile = $this->userId > 0 && class_exists('CM_FIDO_Packet_Users') ? CM_FIDO_Packet_Users::terminal_profile($this->userId) : null;
+            $profile = $this->userId > 0 && class_exists('CM_FIDO_Packet_Users') ? $this->packetProfile() : null;
             $first = trim((string) ($wp->first_name ?? ''));
             if ($first === '') {
                 $full = trim((string) (($identity->full_name ?? '') ?: ($profile->full_name ?? '')));
@@ -453,18 +453,30 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->awaitingIdentity) {
             $this->identity .= $bytes;
             $end = strpos($this->identity, "\n");
-            if ($end === false && strlen($this->identity) <= ($this->displayTransport === 'ssh' ? 30 : 24)) {
+            if ($end === false && strlen($this->identity) <= ($this->displayTransport === 'ssh' ? 37 : 24)) {
                 return;
             }
             $id = $end === false ? '' : substr($this->identity, 0, $end);
             if ($this->displayTransport === 'ssh'
-                && preg_match('/^([0-9]{1,18}) ([0-9]{1,5}) ([0-9]{1,5})$/D', $id, $dimensions)) {
+                && preg_match('/^((?:packet:)?[0-9]{1,18}) ([0-9]{1,5}) ([0-9]{1,5})$/D', $id, $dimensions)) {
                 $id = $dimensions[1];
                 $this->telnetEcho = (int) $dimensions[2] > 0 || (int) $dimensions[3] > 0;
                 if (!$this->telnetEcho) {
                     $this->display = 'ASCII';
                 }
                 $this->resizeDisplay((int) $dimensions[2], (int) $dimensions[3]);
+            }
+            if ($this->displayTransport === 'ssh' && preg_match('/^packet:([1-9][0-9]{0,17})$/D',$id,$match)) {
+                $this->packetId = (int)$match[1];
+                $identity = CM_FIDO_BPQ_Import::identity_by_id($this->packetId);
+                if (!$identity || $identity->wordpress_user_id || !CM_FIDO_Terminal_Callers::verified(0,$this->packetId)) {
+                    $this->closing = true;
+                    return;
+                }
+                $this->terminalCaller = !empty($identity->caller_login);
+                $this->callsign = (string)$identity->callsign;
+                $this->expert = !empty($this->packetProfile()->expert);
+                $id = '0';
             }
             if (!preg_match('/^[0-9]{1,18}$/D', $id)) {
                 $this->closing = true;
@@ -2336,8 +2348,8 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine($maintenance);
                     return;
                 }
-                if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
-                    $this->printLine('Sign in as an approved linked packet user.');
+                if (!$this->packetProfile()) {
+                    $this->printLine('Sign in as an approved packet caller.');
                 } else {
                     $this->printLine(CM_FIDO_Packet_Terminal_Data::topology($command, $argument, (string) ($this->station['status_path'] ?? '')));
                 }
@@ -2349,7 +2361,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     $this->printLine($maintenance);
                     return;
                 }
-                $this->printLine(CM_FIDO_Packet_Users::terminal_profile($this->userId)
+                $this->printLine($this->packetProfile()
                     ? CM_FIDO_Packet_Terminal_Data::heard($command, $argument, [
                         1 => ['enabled' => !empty($this->station['mheard']), 'path' => (string) ($this->station['status_path'] ?? '')],
                         2 => ['enabled' => !empty($this->station['port2_mheard']), 'rows' => [CM_FIDO_Packet_Terminal_Activity::class, 'heardRows']],
@@ -2357,7 +2369,7 @@ final class CM_FIDO_Packet_Terminal_Session
                         : (in_array($port['driver'] ?? '', ['js8','js8net','js8modem'], true)
                             ? ['enabled'=>!empty($port['enabled']), 'js8_log'=>true]
                             : ['enabled'=>true, 'kiss_log'=>true]), CM_FIDO_KISS_Port_Settings::ports()))
-                    : 'Sign in as an approved linked packet user.');
+                    : 'Sign in as an approved packet caller.');
                 return;
             case 'USERS':
                 if ($this->callsign === '') {
@@ -3146,10 +3158,21 @@ final class CM_FIDO_Packet_Terminal_Session
         ]);
     }
 
+    private function packetProfile(): ?object
+    {
+        if ($this->pendingCaller) return null;
+        if ($this->userId) return CM_FIDO_Packet_Users::terminal_profile($this->userId);
+        return $this->packetId ? (CM_FIDO_Terminal_Callers::packetSender($this->packetId)['profile'] ?? null) : null;
+    }
+
+    private function nativePacketId(): int
+    {
+        return !$this->userId && $this->packetProfile() ? $this->packetId : 0;
+    }
+
     private function usesLocalCallerMailbox(): bool
     {
-        return $this->terminalCaller && ($this->pendingCaller || $this->userId === 0
-            || CM_FIDO_Packet_Users::approved_sender_for_user($this->userId) === null);
+        return $this->terminalCaller && !$this->packetProfile();
     }
 
     private function dispatchMail(string $command, string $argument): void
@@ -3164,7 +3187,7 @@ final class CM_FIDO_Packet_Terminal_Session
             && ($argument === '' || strcasecmp($argument, 'MORE') === 0)) {
             $more = $argument !== '';
             $tags = CM_FIDO_Packet_Terminal_Data::bulletinAreaChoices(
-                $this->userId, $this->usesLocalCallerMailbox() ? $this->packetId : 0, $more ? $this->bulletinAreaAfter : ''
+                $this->userId, $this->userId ? 0 : $this->packetId, $more ? $this->bulletinAreaAfter : ''
             );
             $choices = [];
             foreach (array_slice($tags, 0, 20) as $row) {
@@ -3188,13 +3211,11 @@ final class CM_FIDO_Packet_Terminal_Session
         if (in_array($command, ['?', 'HELP'], true)) {
             $this->printLine('BLOG HELP - Read or publish MICROBLOG posts.');
         }
-        $nativeSender = $this->terminalCaller && !$this->pendingCaller && !$this->userId && $this->callsign !== '';
-        $compose = in_array($command, ['SP','SB','S'], true)
-            || ($command === 'SR' && $this->bulletinArea !== '');
-        if ($this->usesLocalCallerMailbox() && !($nativeSender && $compose)) {
+        $nativeSender = $this->nativePacketId();
+        $radioPort = $this->packet ? (int)($this->station['mail_access_port'] ?? 0) : null;
+        if ($this->usesLocalCallerMailbox()) {
             if (in_array($command, ['?', 'HELP'], true)) {
                 $this->printLine('AREAS / AREA tag / AREA -, L [number or range], R number, LP / RP number, SP SYSOP, SYSOPMAIL [number], QWK, NODE, BYE');
-                if ($nativeSender) $this->printLine('SP callsign[@route] - personal packet mail. AREA tag then SB [@route] - post a bulletin. Permissions required.');
                 if ($this->hasBbsDirectory()) {
                     $this->printLine(CM_FIDO_Native_Help::BBS_DIRECTORY);
                 }
@@ -3280,7 +3301,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'K':
             case 'KM':
                 $this->printLine($this->bulletinArea !== '' ? 'Use AREA - before deleting personal mail.'
-                    : CM_FIDO_Packet_Users::terminal_kill_personal($this->userId, $argument, $command === 'KM'));
+                    : CM_FIDO_Packet_Users::terminal_kill_personal($this->userId, $argument, $command === 'KM', $nativeSender));
                 return;
             case 'N':
             case 'NAME':
@@ -3288,17 +3309,20 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'QTH':
             case 'ZIP':
                 $field = ['N' => 'NAME', 'Q' => 'QTH'][$command] ?? $command;
-                $this->printLine(CM_FIDO_Packet_Users::terminal_profile_field($this->userId, $field, $argument));
+                $this->printLine(CM_FIDO_Caller_Settings::terminal_profile($this->userId, $this->packetId, $field, $argument));
                 return;
             case 'AREA':
-                $this->printLine(CM_FIDO_Packet_Terminal_Data::area($this->userId, $argument, $this->bulletinArea));
+                $this->printLine(CM_FIDO_Packet_Terminal_Data::area($this->userId, $argument, $this->bulletinArea, $nativeSender));
+                return;
+            case 'HOMEBBS':
+                $this->printLine(CM_FIDO_Caller_Settings::terminal_profile($this->userId, $this->packetId, $command, $argument));
                 return;
             case 'WP':
                 $this->searchWhitePages($argument);
                 return;
             case 'SWP':
-                if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
-                    $this->printLine('Sign in as an approved linked packet user.');
+                if (!$this->packetProfile()) {
+                    $this->printLine('Sign in as an approved packet caller.');
                     return;
                 }
                 $match = preg_match('/^[1-9][0-9]?$/D', $argument)
@@ -3317,7 +3341,7 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'SR':
             case 'SRP':
             case 'REPLY':
-                $draft = CM_FIDO_Packet_Terminal_Data::draft($this->userId, $command, $argument, $this->bulletinArea, $nativeSender ? $this->packetId : 0);
+                $draft = CM_FIDO_Packet_Terminal_Data::draft($this->userId, $command, $argument, $this->bulletinArea, $nativeSender, $radioPort);
                 if (!is_array($draft)) {
                     $this->printLine($draft);
                     return;
@@ -3344,7 +3368,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine($sysop);
             return;
         }
-        $result = CM_FIDO_Packet_Terminal_Data::mail($this->userId, $command, $argument, $this->bulletinArea);
+        $result = CM_FIDO_Packet_Terminal_Data::mail($this->userId, $command, $argument, $this->bulletinArea, $nativeSender, (bool)$nativeSender, $radioPort);
         if ($result !== null) {
             $this->printMailResult($command, $result);
             return;
@@ -3414,8 +3438,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private function searchWhitePages(string $argument): void
     {
         $this->whitePagesResults = [];
-        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
-            $this->printLine('Sign in as an approved linked packet user.');
+        if (!$this->packetProfile()) {
+            $this->printLine('Sign in as an approved packet caller.');
             return;
         }
         $query = sanitize_text_field($argument);
@@ -3502,7 +3526,7 @@ final class CM_FIDO_Packet_Terminal_Session
             return;
         }
         if ($this->draft['stage'] === 'recipient') {
-            $address = CM_FIDO_Packet_Terminal_Data::personalAddress($this->userId, $line);
+            $address = CM_FIDO_Packet_Terminal_Data::personalAddress($this->userId, $line, (int)($this->draft['packet_author'] ?? 0));
             if ($address === null) {
                 $this->printLine('Enter a base callsign, optionally followed by @route.');
             } else {
@@ -3638,8 +3662,8 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function openJs8Console(string $argument): void
     {
-        if ($this->packet || $this->bpqTerm || !CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
-            $this->printLine('Use JS8 CONSOLE from Telnet, SSH, or the web terminal as an approved linked packet user.');
+        if ($this->packet || $this->bpqTerm || !$this->packetProfile()) {
+            $this->printLine('Use JS8 CONSOLE from Telnet, SSH, or the web terminal as an approved packet caller.');
             return;
         }
         $ports = CM_FIDO_JS8_Received::receivePorts();
@@ -3653,8 +3677,8 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->suspendMonitorPane();
         $this->js8Console = ['port' => $port, 'local_time' => !empty($ports[$port]['js8_console_local_time']), 'mailbox_request' => null, 'mailbox_offer' => null, 'driver' => (string) ($ports[$port]['driver'] ?? ''), 'previous' => [$this->textMonitorPorts, $this->traceCursors, $this->monitorLines, $this->linkTrace]];
         $this->linkTrace = null;
-        $this->js8Console['DEBUG'] = get_user_meta($this->userId, 'cm_fido_js8_debug', true) === 'on';
-        $this->js8Console['SHOWHB'] = get_user_meta($this->userId, 'cm_fido_js8_showhb', true) !== 'off';
+        $this->js8Console['DEBUG'] = $this->js8Preference('cm_fido_js8_debug') === 'on';
+        $this->js8Console['SHOWHB'] = $this->js8Preference('cm_fido_js8_showhb') !== 'off';
         $this->js8Console['pending'] = [];
         $this->textMonitorPorts = [$port];
         // Show the most recent events from the current worker snapshot on entry.
@@ -3986,6 +4010,12 @@ final class CM_FIDO_Packet_Terminal_Session
             . ' | SHOWHB ' . ($this->js8Console['SHOWHB'] ? 'ON' : 'OFF');
     }
 
+    private function js8Preference(string $key): string
+    {
+        return (string)($this->userId ? get_user_meta($this->userId, $key, true)
+            : get_option($key.'_packet_'.$this->packetId, ''));
+    }
+
     private function js8DisplayCommand(string $name, string $value): string
     {
         if ($value === '') {
@@ -3997,7 +4027,9 @@ final class CM_FIDO_Packet_Terminal_Session
         $key = 'cm_fido_js8_' . strtolower($name);
         $saved = strtolower($value);
         // WordPress also returns false when the stored value is unchanged.
-        if (!update_user_meta($this->userId, $key, $saved) && get_user_meta($this->userId, $key, true) !== $saved) {
+        if ($this->userId) update_user_meta($this->userId, $key, $saved);
+        else update_option($key.'_packet_'.$this->packetId, $saved, false);
+        if ($this->js8Preference($key) !== $saved) {
             return 'Could not save ' . $name . '. Display unchanged.';
         }
         $this->js8Console[$name] = $value === 'ON';
@@ -4287,8 +4319,8 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine('Use MON over Telnet, SSH, or the web terminal. BPQTermTCP has its own monitor controls.');
             return;
         }
-        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
-            $this->printLine('Sign in as an approved linked packet user.');
+        if (!$this->packetProfile()) {
+            $this->printLine('Sign in as an approved packet caller.');
             return;
         }
         if (preg_match('/^TRACE(?:\s|$)/iD', $argument)) {
@@ -4368,7 +4400,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             }
         }
-        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+        if (!$this->packetProfile()) {
             $this->traceOptions = [];
             if (hexdec($parts[7] ?? '0') === 1) {
                 $this->output .= "\xFF\xFF" . '0|';
@@ -4497,7 +4529,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if (!in_array($port, $this->monitorPorts(), true)) {
             return;
         }
-        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
+        if (!$this->packetProfile()) {
             $this->traceOptions = [];
             if ($this->js8Console !== null) {
                 $this->closeJs8Console();
@@ -4705,9 +4737,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function connectRemote(string $argument): void
     {
-        $profile = CM_FIDO_Packet_Users::terminal_profile($this->userId);
+        $profile = $this->packetProfile();
         if (!$profile) {
-            $this->printLine('Sign in as an approved linked packet user.');
+            $this->printLine('Sign in as an approved packet caller.');
             return;
         }
         $portNumber = 1;
@@ -4771,8 +4803,8 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function openUnproto(string $argument): void
     {
-        if (!CM_FIDO_Packet_Users::terminal_profile($this->userId)) {
-            $this->printLine('Sign in as an approved linked packet user.');
+        if (!$this->packetProfile()) {
+            $this->printLine('Sign in as an approved packet caller.');
             return;
         }
         if (!preg_match('/^([1-9][0-9]{0,2})(?: +(.+))?$/D', $argument, $match)) {
@@ -5077,7 +5109,7 @@ final class CM_FIDO_Packet_Terminal_Session
             if ($this->recordPromptOnly === null) {
                 $this->recordPromptOnly = $this->expert;
                 if ($this->userId) {
-                    $profile = CM_FIDO_Packet_Users::terminal_profile($this->userId);
+                    $profile = $this->packetProfile();
                     $this->recordPromptOnly = $this->expert || !empty($profile->expert) || !empty($profile->bbs_user);
                 } elseif ($this->packetId) {
                     $identity = CM_FIDO_BPQ_Import::identity_by_id($this->packetId);

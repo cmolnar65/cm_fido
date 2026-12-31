@@ -23,7 +23,9 @@ final class CM_FIDO_QWK_Mail
 
     public static function private_visible(array $caller, int $number): bool
     {
-        $packet = self::packet_private_enabled() && CM_FIDO_Packet_Users::offline_personal_visible($caller['user_id'], $number);
+        $packet = self::packet_private_enabled() && ($caller['user_id']
+            ? CM_FIDO_Packet_Users::offline_personal_visible($caller['user_id'], $number)
+            : (bool)CM_FIDO_Packet_Users::nativeMessage($caller['packet_id'], $number));
         $ftn = self::netmail_parent($caller, $number) !== null;
         if ($number <= self::FTN_OFFSET) { return $packet; }
         // Historical Packet IDs in the reserved range cannot be newly exported.
@@ -40,6 +42,7 @@ final class CM_FIDO_QWK_Mail
     {
         if (!self::private_visible($caller, $number)) { return false; }
         if (!self::netmail_parent($caller, $number)) {
+            if (!$caller['user_id']) return CM_FIDO_Packet_Users::nativeRead($caller['packet_id'], $number);
             return CM_FIDO_Packet_Users::mark_personal_read($caller['user_id'], $number);
         }
         global $wpdb;
@@ -56,7 +59,7 @@ final class CM_FIDO_QWK_Mail
         }
         $ftn = self::netmail_parent($caller, $number);
         if ($ftn === null) {
-            return CM_FIDO_Packet_Users::offline_personal_reply($caller['user_id'], $number, $subject, $body);
+            return CM_FIDO_Packet_Users::offline_personal_reply($caller['user_id'], $number, $subject, $body, $caller['user_id'] ? 0 : $caller['packet_id']);
         }
         // Require evidence that this caller received the FTN reference; never interpret
         // arbitrary old Packet references as FTN recipients.
@@ -242,7 +245,7 @@ final class CM_FIDO_QWK_Mail
         if (!self::packet_private_enabled()) {
             return new WP_Error('rep_packet_disabled', __('Packet Personal Mail is disabled.', 'anything-goes-bbs'));
         }
-        $result = CM_FIDO_Packet_Users::submit_personal($caller['user_id'], $recipient, $route, $subject, $body);
+        $result = CM_FIDO_Packet_Users::submit_personal($caller['user_id'], $recipient, $route, $subject, $body, false, [], !$caller['user_id'], 0, $caller['user_id'] ? 0 : $caller['packet_id']);
         return is_wp_error($result) ? $result : 'posted';
     }
 
@@ -276,7 +279,7 @@ final class CM_FIDO_QWK_Mail
         if ($packet) {
             $result = CM_FIDO_Packet_Bulletins::submit_bulletin(
                 $caller['user_id'], $area->area_tag, $parent->at_route ?? '', $reply['subject'], $reply['body'],
-                (int) $area->area_id
+                (int) $area->area_id, $caller['user_id'] ? 0 : $caller['packet_id']
             );
             return is_wp_error($result) ? $result : 'posted';
         }
@@ -294,7 +297,7 @@ final class CM_FIDO_QWK_Mail
     {
         global $wpdb;
         if ($area->network === 'personal') {
-            $rows = self::packet_private_enabled() ? CM_FIDO_Packet_Users::offline_personal_batch($caller['user_id'], $after) : [];
+            $rows = self::packet_private_enabled() ? CM_FIDO_Packet_Users::offline_personal_batch($caller['user_id'], $after, $caller['user_id'] ? 0 : $caller['packet_id']) : [];
             if ($rows === null) { return null; }
             foreach ($rows as $row) {
                 if ((int) $row->id > self::FTN_OFFSET) { return null; }

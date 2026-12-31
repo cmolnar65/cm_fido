@@ -91,7 +91,16 @@ final class CM_FIDO_QWKNet
         return $rows;
     }
 
-    public static function mailboxItems(int $user,bool $sent,bool $review): Generator
+    public static function hasAlias(int|string $owner): bool
+    {
+        foreach (self::peers() as $peer) {
+            try { $config = self::peer_config($peer); } catch (RuntimeException $e) { continue; }
+            if (CM_FIDO_QWKNet_Exchange::alias($config,$owner) !== '') return true;
+        }
+        return false;
+    }
+
+    public static function mailboxItems(int|string $user,bool $sent,bool $review): Generator
     {
         foreach (self::peers() as $peer) {
             try { $config=self::peer_config($peer); } catch (RuntimeException $e) { continue; }
@@ -110,9 +119,9 @@ final class CM_FIDO_QWKNet
         }
     }
 
-    public static function mailboxSend(int $user,string $address,string $subject,string $body): bool
+    public static function mailboxSend(int|string $user,string $address,string $subject,string $body): bool
     {
-        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'QWKnet')) return false;
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',is_int($user)?$user:0,'QWKnet',0,null,is_string($user)?(int)substr($user,7):0)) return false;
         [$key,$to]=array_pad(explode('/',$address,2),2,'');
         if (!in_array($key,self::peers(),true) || strlen($subject)>128 || strlen($body)>60000
             || !preg_match('/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,24}(?:@[A-Z0-9]{1,8})?$/iD',$to)) return false;
@@ -153,7 +162,7 @@ final class CM_FIDO_QWKNet
                 $lock = self::lock($key);
                 $op = self::field('qnet_action');
                 if ($op === 'mail' && $alias !== '') {
-                    if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'QWKnet')) throw new RuntimeException('QWKnet sending disabled.');
+                    if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',is_int($user)?$user:0,'QWKnet',0,null,is_string($user)?(int)substr($user,7):0)) throw new RuntimeException('QWKnet sending disabled.');
                     $to = trim(self::field('recipient')); $subject = sanitize_text_field(self::field('subject'));
                     $body = sanitize_textarea_field(self::field('body'));
                     if (!preg_match('/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,24}(?:@[A-Z0-9]{1,8})?$/iD', $to)

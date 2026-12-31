@@ -186,16 +186,20 @@ final class CM_FIDO_QWK_State
     /** The classic QWK main-board conference (0) is reserved for opted-in private mail. */
     public static function private_eligible(array $caller): bool
     {
-        return $caller['verified'] && $caller['user_id'] > 0;
+        return $caller['verified'] && ($caller['user_id'] > 0 || CM_FIDO_Terminal_Callers::packetSender($caller['packet_id']));
     }
 
     public static function private_enabled(array $caller): bool
     {
-        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('offline',(int)$caller['user_id'])) return false;
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('offline',(int)$caller['user_id'],packet:(int)$caller['packet_id'])) return false;
         if (!self::private_eligible($caller)) {
             return false;
         }
         global $wpdb;
+        if (!$caller['user_id']) {
+            return $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',
+                $wpdb->options, 'cm_fido_qwk_private_packet_'.$caller['packet_id'])) === '1';
+        }
         // Workers must see preference changes made in the web session.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check the latest per-user transfer state before committing offline mail progress.
         return $wpdb->get_var($wpdb->prepare('SELECT meta_value FROM %i WHERE user_id=%d AND meta_key=%s ORDER BY umeta_id DESC LIMIT 1',
@@ -205,10 +209,15 @@ final class CM_FIDO_QWK_State
     public static function set_private(int $userId, int $packetId, bool $enabled): bool
     {
         $caller = self::caller($userId, $packetId);
-        if (!$caller || $caller['user_id'] <= 0 || ($enabled && !self::private_eligible($caller))) {
+        if (!$caller || ($enabled && !self::private_eligible($caller))) {
             return false;
         }
         $value = $enabled ? '1' : '0';
+        if (!$caller['user_id']) {
+            $key = 'cm_fido_qwk_private_packet_'.$caller['packet_id'];
+            update_option($key, $value, false);
+            return (string)get_option($key) === $value && self::discard_staged($userId, $packetId);
+        }
         wp_cache_delete($caller['user_id'], 'user_meta');
         update_user_meta($caller['user_id'], '_cm_fido_qwk_private', $value);
         if ((string) get_user_meta($caller['user_id'], '_cm_fido_qwk_private', true) !== $value) {
@@ -479,7 +488,7 @@ final class CM_FIDO_QWK_State
         if ($available !== null) {
             $available = self::downloadable_conferences($available);
         }
-        if ($available !== null && $caller['user_id'] > 0 && !$row->acknowledged) {
+        if ($available !== null && !$row->acknowledged) {
             $scan = self::scan($userId, $packetId);
             $available = $scan['conferences'] ?? null;
         }

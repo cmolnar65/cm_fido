@@ -1811,7 +1811,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $nativeJoin = $nativePersonal = $nativeBulletin = $noAuthor = '';
         if (method_exists('CM_FIDO_Packet_Bulletins', 'mailboxPortColumn') && CM_FIDO_Packet_Bulletins::mailboxPortColumn()) {
             $nativeJoin = $wpdb->prepare(" LEFT JOIN %i c ON q.from_user_id=0 AND c.id=q.from_packet_id
-                AND c.caller_state='approved' AND c.approved=1 AND c.caller_login IS NOT NULL
+                AND c.caller_state IN ('approved','') AND c.approved=1
                 AND c.wordpress_user_id IS NULL AND c.callsign=q.from_callsign AND (c.source_flags & 1)=0",
                 CM_FIDO_BPQ_Import::users_table());
             $noAuthor = ' AND q.from_packet_id=0';

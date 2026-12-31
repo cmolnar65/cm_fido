@@ -94,8 +94,9 @@ final class CM_FIDO_ISP_Settings
         if (!self::validCall($call)) {
             return null;
         }
-        $recipient = CM_FIDO_Packet_Users::resolve_personal_recipient($call);
-        $profile = CM_FIDO_Packet_Users::terminal_profile((int) ($recipient['user_id'] ?? 0));
+        $recipient = CM_FIDO_Packet_Users::packetRecipient($call);
+        $profile = !empty($recipient['packet_id']) ? (CM_FIDO_Terminal_Callers::packetSender($recipient['packet_id'])['profile'] ?? null)
+            : CM_FIDO_Packet_Users::terminal_profile((int) ($recipient['user_id'] ?? 0));
         return ($recipient['status'] ?? '') === 'approved' && $profile
             && !empty($profile->permit_email) && $call === $profile->callsign ? $recipient : null;
     }
@@ -264,6 +265,11 @@ final class CM_FIDO_ISP_Settings
              WHERE p.approval_status='approved' AND p.permit_email=1 AND p.excluded=0
              ORDER BY p.callsign", $table, $wpdb->users)
         );
+        $native = $wpdb->get_col($wpdb->prepare("SELECT callsign FROM %i WHERE wordpress_user_id IS NULL
+            AND approved=1 AND caller_state IN ('','approved') AND (source_flags & 4097)=4096 AND callsign<>''",
+            CM_FIDO_BPQ_Import::users_table()));
+        $approved = array_unique(array_merge($approved,(array)$native));
+        sort($approved);
         $sendCalls = (array) ($saved['send_calls'] ?? []);
         $status = (array) get_option(self::STATUS, []);
         $labels = [

@@ -100,6 +100,24 @@ final class CM_FIDO_Packet_Users
         ];
     }
 
+    /** A packet identity is a separate owner namespace. Never use zero as a mailbox. */
+    public static function packetRecipient(string $address): array
+    {
+        $call = strtoupper(trim($address));
+        if (preg_match('/^([A-Z0-9]{1,10})(?:@[A-Z0-9.#-]+)?$/D', $call, $parts)) {
+            $call = $parts[1];
+        }
+        $recipient = self::resolve_personal_recipient($call);
+        if (!$recipient['user_id'] && isset($parts[1]) && class_exists('CM_FIDO_BPQ_Import')) {
+            $identity = CM_FIDO_BPQ_Import::find_identity($call);
+            if ($identity && $identity->callsign === $call && CM_FIDO_Terminal_Callers::packetSender((int)$identity->id)) {
+                $recipient['packet_id'] = (int)$identity->id;
+                $recipient['status'] = 'approved';
+            }
+        }
+        return $recipient;
+    }
+
     /** Return the approved packet identity and profile for an account. */
     public static function approved_sender_for_user(int $user_id): ?array
     {
@@ -448,7 +466,7 @@ final class CM_FIDO_Packet_Users
     {
         $profile = self::terminal_profile($user);
         if (!$profile) {
-            return 'Sign in as an approved linked packet user.';
+            return 'Sign in as an approved packet caller.';
         }
         $fields = [
             'NAME' => ['full_name', 128],
@@ -474,21 +492,107 @@ final class CM_FIDO_Packet_Users
         ], ['user_id' => $user]) === false ? 'Could not update your packet profile.' : "$field: $value";
     }
 
-    public static function terminal_kill_personal(int $user, string $argument, bool $readMessages): string
+    /** Check the live identity before every operation, including stale session and QWK references. */
+    public static function nativeOwner(int $caller, ?int $radioPort = null): string
     {
-        if (!self::terminal_profile($user)) {
-            return 'Sign in as an approved linked packet user.';
+        global $wpdb;
+        if ($caller < 1 || !CM_FIDO_Terminal_Callers::packetSender($caller)) return '0=1';
+        $access = '';
+        $policy = CM_FIDO_Mail_Policy::settings();
+        foreach (['Packet','Internet','JS8'] as $mode) {
+            if ($radioPort !== null && (!CM_FIDO_Mail_Policy::allows('pickup',0,$mode,$radioPort,$policy,$caller)
+                || ($mode === 'Internet' && !CM_FIDO_Mail_Policy::allows('internet_rf',0,'Packet',$radioPort,$policy,$caller)))) {
+                $access .= $wpdb->prepare(' AND '.CM_FIDO_Mailbox::PACKET_INBOX_MODE.'<>%s',$mode);
+                continue;
+            }
+            $default = CM_FIDO_Mail_Policy::allows('receive',0,$mode,0,$policy,$caller);
+            $exceptions = [];
+            foreach ($policy['rules'] ?? [] as $scope=>$rules) {
+                if (preg_match('/^port:([1-9][0-9]*)$/D',$scope,$m)
+                    && CM_FIDO_Mail_Policy::allows('receive',0,$mode,(int)$m[1],$policy,$caller) !== $default) {
+                    $exceptions[] = (int)$m[1];
+                }
+            }
+            if ($default && !$exceptions) continue;
+            $access .= $wpdb->prepare(' AND ('.CM_FIDO_Mailbox::PACKET_INBOX_MODE.'<>%s',$mode);
+            if ($exceptions) {
+                $access .= ' OR IF(js8_port>0,js8_port,mail_port) '.($default ? 'NOT ' : '').'IN ('.implode(',',$exceptions).')';
+            }
+            $access .= ')';
+        }
+        return $wpdb->prepare("message_type='P' AND recipient_packet_id=%d
+            AND recipient_user_id IS NULL AND recipient_status='approved'", $caller) . $access;
+    }
+
+    public static function nativeRows(int $caller, int $first, int $last, bool $oldest, bool $unread, int $limit = 50, ?int $radioPort = null): array
+    {
+        global $wpdb;
+        $where = self::nativeOwner($caller,$radioPort);
+        $order = $oldest ? 'ASC' : 'DESC';
+        return (array)$wpdb->get_results($wpdb->prepare(
+            "SELECT id,from_field,subject,received_at AS sent_at,packet_read=0 AS unread FROM %i
+             WHERE $where AND packet_deleted=0 AND id BETWEEN %d AND %d AND packet_read<=%d
+             ORDER BY id $order LIMIT %d", CM_FIDO_Packet_Bulletins::deferred_table(),
+             $first, $last, (int)!$unread, $limit));
+    }
+
+    public static function nativeMessage(int $caller, int $id): ?object
+    {
+        global $wpdb;
+        $where = self::nativeOwner($caller);
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE $where AND packet_deleted=0 AND id=%d",
+            CM_FIDO_Packet_Bulletins::deferred_table(), $id));
+    }
+
+    public static function nativeCanReply(int $caller, int $id): bool
+    {
+        $row = self::nativeMessage($caller,$id);
+        if (!$row) return false;
+        $mode = $row->js8_port ? 'JS8' : (CM_FIDO_ISP_Mail::is_import($row) ? 'Internet' : 'Packet');
+        return CM_FIDO_Mail_Policy::allows('reply',0,$mode,(int)($row->js8_port ?: $row->mail_port),null,$caller);
+    }
+
+    public static function nativeRead(int $caller, int $id): bool
+    {
+        global $wpdb;
+        $where = self::nativeOwner($caller);
+        return $wpdb->query($wpdb->prepare("UPDATE %i SET packet_read=1 WHERE $where AND packet_deleted=0 AND id=%d",
+            CM_FIDO_Packet_Bulletins::deferred_table(), $id)) !== false && self::nativeMessage($caller, $id) !== null;
+    }
+
+    public static function nativeDeleted(int $caller, int $id): int
+    {
+        global $wpdb;
+        return (int)$wpdb->get_var($wpdb->prepare('SELECT packet_deleted FROM %i WHERE recipient_packet_id=%d AND id=%d',
+            CM_FIDO_Packet_Bulletins::deferred_table(), $caller, $id));
+    }
+
+    public static function nativeTrash(int $caller, int $id, bool $restore = false): int
+    {
+        global $wpdb;
+        $where = self::nativeOwner($caller);
+        $where .= $id > 0 ? $wpdb->prepare(' AND id=%d', $id) : ' AND packet_read=1';
+        $where .= $restore ? ' AND packet_deleted>0' : ' AND packet_deleted=0';
+        return (int)$wpdb->query($wpdb->prepare("UPDATE %i SET packet_deleted=%d WHERE $where",
+            CM_FIDO_Packet_Bulletins::deferred_table(), $restore ? 0 : time()));
+    }
+
+    public static function terminal_kill_personal(int $user, string $argument, bool $readMessages, int $caller = 0): string
+    {
+        if (!$caller && !self::terminal_profile($user)) {
+            return 'Sign in as an approved packet caller.';
         }
         if (!$readMessages) {
             if (!ctype_digit($argument) || (int) $argument < 1) {
                 return 'Use K message-number.';
             }
             $id = (int) $argument;
-            return self::pop_delete($user, $id) ? "Personal message #$id deleted." : 'Personal message unavailable.';
+            return ($caller ? self::nativeTrash($caller, $id) : self::pop_delete($user, $id)) ? "Personal message #$id deleted." : 'Personal message unavailable.';
         }
         if ($argument !== '') {
             return 'Use KM to delete your read personal mail.';
         }
+        if ($caller) return 'Read personal messages deleted: ' . self::nativeTrash($caller, 0) . '.';
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
         $visible = self::without_personal_flag($user, 'deleted');
@@ -544,11 +648,12 @@ final class CM_FIDO_Packet_Users
         ));
     }
 
-    public static function terminal_reader_message(int $user, int $id): ?object
+    public static function terminal_reader_message(int $user, int $id, int $caller = 0): ?object
     {
-        $row = self::terminal_profile($user) ? self::personal_message_for_user($id, $user) : null;
+        $row = $caller ? self::nativeMessage($caller, $id) : (self::terminal_profile($user) ? self::personal_message_for_user($id, $user) : null);
         if ($row) {
-            self::mark_personal_read($user, $id);
+            if ($caller) self::nativeRead($caller, $id);
+            else self::mark_personal_read($user, $id);
             $row->body = self::personal_message_body((string) $row->raw_message) . CM_FIDO_ISP_Mail::attachment_notice($row);
             $row->subject = self::display_personal_subject((string) $row->subject);
             $row->sent_at = $row->received_at;
@@ -571,28 +676,22 @@ final class CM_FIDO_Packet_Users
     }
 
     /** QWK reads must not advance online read state before transfer confirmation. */
-    public static function offline_personal_batch(int $user, int $after): ?array
+    public static function offline_personal_batch(int $user, int $after, int $caller = 0): ?array
     {
-        if (!self::terminal_profile($user)) {
-            return [];
-        }
         global $wpdb;
         $table = CM_FIDO_Packet_Bulletins::deferred_table();
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Offline pickup must see the latest per-user read and deletion flags before confirming transfer.
+        if ($caller) {
+            $where = self::nativeOwner($caller) . ' AND packet_deleted=0 AND packet_read=0';
+        } else {
+            if (!self::terminal_profile($user)) return [];
+            $where = $wpdb->prepare("message_type='P' AND recipient_user_id=%d AND recipient_status='approved'", $user)
+                . ' AND ' . self::without_personal_flag($user, 'deleted')
+                . ' AND ' . self::without_personal_flag($user, 'read');
+        }
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id,id AS message_number,from_field AS sender,to_field AS recipient,subject,
              LEFT(raw_message,131072) AS raw_message,received_at AS posted_at,0 AS reply_number
-             FROM %i WHERE message_type='P' AND recipient_user_id=%d AND recipient_status='approved'
-             AND id>%d
-             AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state
-                 WHERE mailbox_state.user_id=%d AND mailbox_state.meta_key=CONCAT(%s, %i.id))
-             AND NOT EXISTS (SELECT 1 FROM %i AS mailbox_state
-                 WHERE mailbox_state.user_id=%d AND mailbox_state.meta_key=CONCAT(%s, %i.id))
-             ORDER BY id LIMIT 32",
-            $table, $user, $after,
-            $wpdb->usermeta, $user, '_cm_fido_personal_deleted_', $table,
-            $wpdb->usermeta, $user, '_cm_fido_personal_read_', $table
-        ));
+             FROM %i WHERE $where AND id>%d ORDER BY id LIMIT 32", $table, $after));
         if ($wpdb->last_error !== '') {
             return null;
         }
@@ -624,28 +723,28 @@ final class CM_FIDO_Packet_Users
     }
 
     /** A private reply is addressed to the original owned message's sender, never the REP header. */
-    public static function offline_personal_reply(int $user, int $id, string $subject, string $body)
+    public static function offline_personal_reply(int $user, int $id, string $subject, string $body, int $caller = 0)
     {
-        $row = self::offline_personal_visible($user, $id) ? self::personal_message_for_user($id, $user) : null;
-        if (!$row) {
+        $row = $caller ? self::nativeMessage($caller, $id) : (self::offline_personal_visible($user, $id) ? self::personal_message_for_user($id, $user) : null);
+        if (!$row || ($caller && !self::nativeCanReply($caller,$id))) {
             return new WP_Error('rep_private_parent', __('Reply to an available owned Personal Mail message.', 'anything-goes-bbs'));
         }
         if (CM_FIDO_ISP_Mail::is_import($row)) {
-            $result = self::submit_personal($user, 'SMTP:' . trim((string) $row->from_field), '', $subject, $body);
+            $result = self::submit_personal($user, 'SMTP:' . trim((string) $row->from_field), '', $subject, $body, false, [], (bool)$caller, 0, $caller);
             return is_wp_error($result) ? $result : 'posted';
         }
         if (!empty($row->js8_port)) {
             if (str_starts_with((string) $row->bid_key, 'JS8GRP-')) {
                 return new WP_Error('rep_private_group', __('Use the online reader for group JS8 messages.', 'anything-goes-bbs'));
             }
-            $result = self::submit_personal($user, trim((string) $row->from_field) . '@JS8', '', $subject, $body);
+            $result = self::submit_personal($user, trim((string) $row->from_field) . '@JS8', '', $subject, $body, false, [], (bool)$caller, 0, $caller);
             return is_wp_error($result) ? $result : 'posted';
         }
         $sender = strtoupper(trim((string) $row->from_field));
         if (!preg_match('/^[A-Z0-9]{1,7}$/D', $sender)) {
             return new WP_Error('rep_private_sender', __('The original sender is not a valid Packet reply address.', 'anything-goes-bbs'));
         }
-        $result = self::submit_personal($user, $sender, '', $subject, $body);
+        $result = self::submit_personal($user, $sender, '', $subject, $body, false, [], (bool)$caller, 0, $caller);
         return is_wp_error($result) ? $result : 'posted';
     }
 
@@ -754,7 +853,7 @@ final class CM_FIDO_Packet_Users
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Mailbox predicates are prepared or selected from fixed SQL clauses.
-            "SELECT id,{$mode} AS mail_mode,IF(js8_port>0,js8_port,{$port}) AS port,source_map_peer,state,from_field,to_field,subject,message_date,received_at,recipient_user_id,recipient_status FROM %i WHERE {$where} ORDER BY received_at {$direction},id {$direction} LIMIT %d OFFSET %d",
+            "SELECT id,{$mode} AS mail_mode,IF(js8_port>0,js8_port,{$port}) AS port,source_map_peer,state,from_field,to_field,subject,message_date,received_at,recipient_user_id,recipient_packet_id,recipient_status FROM %i WHERE {$where} ORDER BY received_at {$direction},id {$direction} LIMIT %d OFFSET %d",
             $table, $per_page, ($page - 1) * $per_page
         ));
         if (!$rows) {
@@ -771,7 +870,7 @@ final class CM_FIDO_Packet_Users
                 if ($show_all) {
                     $recipient_id = (int) ($row->recipient_user_id ?? 0);
                     $recipient = $recipient_id > 0 ? get_userdata($recipient_id) : false;
-                    $mapping = $recipient ? $recipient->user_login : __('Unmapped', 'anything-goes-bbs');
+                    $mapping = $recipient ? $recipient->user_login : ($row->recipient_packet_id ? 'Terminal #'.$row->recipient_packet_id : __('Unmapped', 'anything-goes-bbs'));
                     $status = (string) ($row->recipient_status ?? 'unmapped');
                     /* translators: 1: account mapping. 2: mapping status. */
                     $summary .= ' · ' . sprintf(__('Account: %1$s (%2$s)', 'anything-goes-bbs'), $mapping, $status);
@@ -993,7 +1092,7 @@ final class CM_FIDO_Packet_Users
         if ($show_admin_all) {
             $recipient_id = (int) ($message->recipient_user_id ?? 0);
             $recipient = $recipient_id > 0 ? get_userdata($recipient_id) : false;
-            echo '<div><dt>' . esc_html__('WordPress user', 'anything-goes-bbs') . '</dt><dd>' . esc_html($recipient ? $recipient->user_login : __('Unmapped', 'anything-goes-bbs')) . '</dd></div>';
+            echo '<div><dt>' . esc_html__('Mailbox owner', 'anything-goes-bbs') . '</dt><dd>' . esc_html($recipient ? $recipient->user_login : ($message->recipient_packet_id ? 'Terminal #'.$message->recipient_packet_id : __('Unmapped', 'anything-goes-bbs'))) . '</dd></div>';
             echo '<div><dt>' . esc_html__('Mapping status', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) ($message->recipient_status ?? 'unmapped')) . '</dd></div>';
             echo '<div><dt>' . esc_html__('BID', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) ($message->bid_key ?? '')) . '</dd></div>';
         }
@@ -1210,11 +1309,11 @@ final class CM_FIDO_Packet_Users
         }
         $address = trim($recipient, ' ');
         $suffix = str_ends_with(strtoupper($address), '@JS8');
-        if ($caller && ($user_id || !$packetOnly || $js8 || $suffix || str_starts_with(strtoupper($address), 'SMTP:'))) {
+        if ($caller && ($user_id || !$packetOnly)) {
             return new WP_Error('packet_only', 'Use a packet callsign for terminal mail.');
         }
         if ($js8 || ($suffix && !str_starts_with(strtoupper($address), 'SMTP:'))) {
-            return CM_FIDO_JS8_Mail::deposit($user_id, 0, 0, $suffix ? substr($address, 0, -4) : $address,
+            return CM_FIDO_JS8_Mail::deposit($user_id, $caller, 0, $suffix ? substr($address, 0, -4) : $address,
                 $body, sanitize_text_field($subject), $route);
         }
         $sender = $caller ? CM_FIDO_Terminal_Callers::packetSender($caller) : self::approved_sender_for_user($user_id);
@@ -1230,10 +1329,10 @@ final class CM_FIDO_Packet_Users
             if (trim($route) !== '') {
                 return new WP_Error('isp_route', __('Leave the Home BBS route blank for an SMTP address.', 'anything-goes-bbs'));
             }
-            return CM_FIDO_ISP_Mail::queue($user_id, trim(substr(trim($recipient), 5)), sanitize_text_field($subject), $body, $files);
+            return CM_FIDO_ISP_Mail::queue($user_id, trim(substr(trim($recipient), 5)), sanitize_text_field($subject), $body, $files, $caller);
         }
 
-        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user_id,'Packet',$mailPort)) return new WP_Error('mail_policy','Packet sending disabled.');
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user_id,'Packet',$mailPort,null,$caller)) return new WP_Error('mail_policy','Packet sending disabled.');
         $recipient = strtoupper(trim(sanitize_text_field($recipient)));
         $route = strtoupper(trim(sanitize_text_field($route)));
         $route = ltrim($route, '@');

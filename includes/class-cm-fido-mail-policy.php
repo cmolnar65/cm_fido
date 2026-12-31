@@ -37,18 +37,19 @@ final class CM_FIDO_Mail_Policy
             && in_array($user, $s['users'] ?? [], true) && in_array($port, $s['ports'] ?? [], true);
     }
 
-    public static function allows(string $rule, int $user, string $mode = '', int $port = 0, ?array $s = null): bool
+    public static function allows(string $rule, int $user, string $mode = '', int $port = 0, ?array $s = null, int $packet = 0): bool
     {
         if (!isset(self::RULES[$rule])) return false;
         $s ??= self::settings();
         $rules = $s['rules'] ?? [];
         $value = $rules['default'][$rule] ?? self::RULES[$rule];
-        foreach (['mode:'.$mode, 'user:'.$user, 'user:'.$user.':'.$mode] as $scope) {
+        $owner = !$user && $packet ? 'packet:'.$packet : 'user:'.$user;
+        foreach (['mode:'.$mode, $owner, $owner.':'.$mode] as $scope) {
             $value = $rules[$scope][$rule] ?? $value;
         }
         if ($port && isset($rules['port:'.$port][$rule])) {
             if (!$rules['port:'.$port][$rule]) return false;
-            if (!isset($rules['user:'.$user][$rule]) && !isset($rules['user:'.$user.':'.$mode][$rule])) $value = true;
+            if (!isset($rules[$owner][$rule]) && !isset($rules[$owner.':'.$mode][$rule])) $value = true;
         }
         if (in_array($rule, ['internet_rf','switch_reply','switch_forward','pickup'], true)
             && self::emergency($s, $user, $port)) return true;
@@ -65,13 +66,13 @@ final class CM_FIDO_Mail_Policy
     }
 
     /** The event contains only a receipt identifier and owner. It never contains mail bytes. */
-    public static function scan(string $bid,int $owner): void
+    public static function scan(string $bid,int $owner,int $packet=0): void
     {
         global $wpdb;
-        if (empty(self::settings()['scan']) || !preg_match('/^ISP-[a-f0-9]{60}$/iD',$bid) || !$owner) return;
+        if (empty(self::settings()['scan']) || !preg_match('/^ISP-[a-f0-9]{60}$/iD',$bid) || (!$owner && !$packet)) return;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Recheck the committed receipt and its owner at scan time.
-        $json=$wpdb->get_var($wpdb->prepare('SELECT attachments FROM %i WHERE bid_key=%s AND recipient_id=%d',
-            CM_FIDO_ISP_Mail::receipts_table(),$bid,$owner));
+        $json=$wpdb->get_var($wpdb->prepare('SELECT attachments FROM %i WHERE bid_key=%s AND recipient_id=%d AND recipient_packet_id=%d',
+            CM_FIDO_ISP_Mail::receipts_table(),$bid,$owner,$packet));
         $files=CM_FIDO_ISP_Mail::unpack($json);
         if (!$files) return;
         $status='clean';
@@ -92,7 +93,8 @@ final class CM_FIDO_Mail_Policy
             if ($exit===1) { $status='detected'; break; }
             if ($exit!==0 || $written!==strlen($file['data'])) { $status='unavailable'; break; }
         }
-        update_user_meta($owner,'_cm_fido_scan_'.$bid,$status);
+        if ($packet) update_option('cm_fido_packet_scan_'.$packet.'_'.$bid,$status,false);
+        else update_user_meta($owner,'_cm_fido_scan_'.$bid,$status);
         self::audit('scan-'.$status,$owner,$bid,true);
     }
 
@@ -107,7 +109,7 @@ final class CM_FIDO_Mail_Policy
             check_admin_referer('cm_fido_mail_policy');
             $op = sanitize_key(wp_unslash($_POST['mail_policy']));
             $scope = sanitize_text_field(wp_unslash($_POST['scope'] ?? 'default'));
-            if (!preg_match('/^(?:default|user:[1-9][0-9]*(?::[a-zA-Z]+)?|port:[1-9][0-9]*|mode:[a-zA-Z]+)$/D',$scope)) wp_die('Invalid scope.');
+            if (!preg_match('/^(?:default|(?:user|packet):[1-9][0-9]*(?::[a-zA-Z]+)?|port:[1-9][0-9]*|mode:[a-zA-Z]+)$/D',$scope)) wp_die('Invalid scope.');
             $parts = explode(':',$scope);
             if (($parts[0] === 'mode' || count($parts) === 3) && !in_array(end($parts),self::MODES,true)) wp_die('Unknown mode.');
             if ($op === 'save') {
@@ -139,7 +141,7 @@ final class CM_FIDO_Mail_Policy
         echo '<form method="get" action="'.esc_url(CM_FIDO_BBS_URL::url()).'"><input type="hidden" name="mailbox" value="in"><label>Review user ID <input name="owner" type="number" min="1" required></label> <button>Open mailbox</button></form>';
         echo '<form method="get" action="'.esc_url(CM_FIDO_BBS_URL::url()).'"><input type="hidden" name="mailbox" value="in"><label>Review unlinked caller ID <input name="caller" type="number" min="1" required></label> <button>Open mailbox</button></form>';
         echo '<form method="get" action="'.esc_url(CM_FIDO_BBS_URL::url()).'"><input type="hidden" name="mailbox" value="in"><label>Review guest JS8 callsign <input name="guest" required></label> <button>Open mailbox</button></form>';
-        echo '<h2 id="bbs-permissions">Permissions</h2><p>Load a scope before editing. Examples include default, mode:JS8, user:42, user:42:JS8 and port:7. Port denials take priority. Mode names are case sensitive.</p><p>'.esc_html(implode(', ',self::MODES)).'</p>';
+        echo '<h2 id="bbs-permissions">Permissions</h2><p>Load a scope before editing. Examples include default, mode:JS8, user:42, user:42:JS8, packet:17, packet:17:Packet and port:7. Port denials take priority. Mode names are case sensitive.</p><p>'.esc_html(implode(', ',self::MODES)).'</p>';
         echo '<form method="post">';
         wp_nonce_field('cm_fido_mail_policy');
         echo '<input name="scope" value="'.esc_attr($scope).'"> <button name="mail_policy" value="load">Load</button></form>';

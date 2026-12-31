@@ -35,7 +35,7 @@ final class CM_FIDO_Delivery_Overview
             'Echomail'=>[$wpdb->prefix.'cm_fido_echo_deliveries','status','cm-fido-fidonet-report','', 'updated_at', false, 'peer_address'],
             'APRS'=>[CM_FIDO_APRS_Messages::table(),'state','cm-fido-aprs',"kind='outbound'", 'created_at', true, 'target_call'],
         ];
-        if (get_option('cm_fido_isp_version')==='2') $sources['Internet']=[CM_FIDO_ISP_Mail::table(),'state','cm-fido-packet-mail-settings#cm-fido-isp-mail','', 'created_at', true, 'recipient'];
+        if (get_option('cm_fido_isp_version')==='3') $sources['Internet']=[CM_FIDO_ISP_Mail::table(),'state','cm-fido-packet-mail-settings#cm-fido-isp-mail','', 'created_at', true, 'recipient'];
         if (get_option('cm_fido_winlink_schema')==='3') $sources['Winlink']=[$wpdb->prefix.'cm_fido_winlink_outbox','state','cm-fido-packet-mail-settings#bbs-winlink','', 'created_at', false, 'mid'];
         if (get_option('cm_fido_fbb_recovery_schema')==='1') {
             $sources['FBB journal'] = [$wpdb->prefix.'cm_fido_fbb_recovery','state','cm-fido-fbb-recovery','',

@@ -150,7 +150,7 @@ INSERT INTO cm_fido_packet_users VALUES (1,'KO4YAW','approved',1,0),(2,'XX9XXX',
 CREATE TABLE cm_fido_packet_callsigns(user_id,callsign,callsign_key,claim_status);
 INSERT INTO cm_fido_packet_callsigns VALUES (1,'KO4YAW','KO4YAW','active'),(2,'XX9XXX','XX9XXX','active');
 CREATE TABLE cm_fido_packet_deferred_messages(id INTEGER PRIMARY KEY,bid_key UNIQUE,message_type,from_field,to_field,subject,message_date,raw_headers,raw_message,
-at_route,source_bbs,recipient_user_id,recipient_callsign,recipient_status,state,received_at,processed_at,js8_port,js8_ack,js8_guest_until);
+at_route,source_bbs,recipient_user_id,recipient_packet_id,recipient_callsign,recipient_status,state,received_at,processed_at,js8_port,js8_ack,js8_guest_until);
 CREATE TABLE usermeta(umeta_id INTEGER PRIMARY KEY,user_id,meta_key,meta_value);
 CREATE TABLE options(option_name UNIQUE,option_value,autoload);
 CREATE TABLE cm_fido_packet_message_bids(bid_key);

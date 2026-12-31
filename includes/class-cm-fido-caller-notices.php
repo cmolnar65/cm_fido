@@ -44,8 +44,8 @@ final class CM_FIDO_Caller_Notices
             }
         }
         foreach ($radio as $type=>$modes) {
-            if (!$caller['user_id'] || !in_array($type,self::RF_TYPES,true) || !is_array($modes)) {
-                throw new RuntimeException('Radio notice preferences require a linked WordPress Packet profile.');
+            if ((!$caller['user_id'] && !CM_FIDO_Terminal_Callers::packetSender($packet)) || !in_array($type,self::RF_TYPES,true) || !is_array($modes)) {
+                throw new RuntimeException('Radio notice preferences require an approved callsign.');
             }
             foreach ($modes as $mode=>$value) {
                 if (!in_array($mode,self::RF_SOURCES,true) || !in_array($value,['default','off'],true)) {
@@ -77,6 +77,12 @@ final class CM_FIDO_Caller_Notices
         foreach ($radio as $type=>$modes) {
             foreach ($modes as $mode=>$value) {
                 $key=self::rfKey($type,$mode);
+                if (!$caller['user_id']) {
+                    $option = $key.'_packet_'.$caller['packet_id'];
+                    if ($value==='off') update_option($option,'1',false);
+                    else delete_option($option);
+                    continue;
+                }
                 if ($value==='off') {
                     if (update_user_meta($caller['user_id'],$key,'1')===false
                         && get_user_meta($caller['user_id'],$key,true)!=='1') {
@@ -87,6 +93,36 @@ final class CM_FIDO_Caller_Notices
                 }
             }
         }
+    }
+
+    /** Only unread, currently owned mail can generate a station-enabled radio notice. */
+    public static function packetNotices(string $type, int $now = 0): array
+    {
+        global $wpdb;
+        $aprs = $type === 'aprs';
+        $extra = $aprs ? $wpdb->prepare(" AND (p.source_flags & 1048576)<>0 AND m.received_at >= %s
+            AND NOT EXISTS (SELECT 1 FROM %i q WHERE q.packet_key=SHA2(CONCAT('mail:',m.id),256))",
+            gmdate('Y-m-d H:i:s',$now-300),CM_FIDO_APRS_Gateway::table('gateway_queue')) : '';
+        $rows = $wpdb->get_results($wpdb->prepare(
+            "SELECT m.id,p.id AS caller,p.callsign,((p.source_flags >> 28) & 15) AS aprs_mail_for_ssid,
+             SHA2(CONCAT('mail:',m.id),256) AS notice_key
+             FROM %i m JOIN %i p ON p.id=m.recipient_packet_id AND p.callsign=m.recipient_callsign
+             WHERE m.message_type='P' AND m.recipient_status='approved' AND m.packet_read=0 AND m.packet_deleted=0
+             AND p.approved=1 AND (p.source_flags & 4097)=4096 AND p.wordpress_user_id IS NULL
+             AND NOT EXISTS (SELECT 1 FROM %i o WHERE o.option_name=CONCAT(%s,
+                CASE WHEN m.js8_port>0 THEN 'js8' WHEN m.source_bbs='ISP' AND LEFT(m.bid_key,4)='ISP-' THEN 'internet' ELSE 'packet' END,
+                '_packet_',p.id) AND o.option_value='1') $extra ORDER BY m.received_at,m.id LIMIT 500",
+             CM_FIDO_Packet_Bulletins::deferred_table(),CM_FIDO_BPQ_Import::users_table(),$wpdb->options,'_cm_fido_notice_mute_'.$type.'_'));
+        $result = [];
+        foreach ((array)$rows as $row) {
+            if (isset($result[$row->caller])) continue;
+            $where = CM_FIDO_Packet_Users::nativeOwner((int)$row->caller);
+            if (!$wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE id=%d AND $where AND packet_read=0 AND packet_deleted=0",
+                CM_FIDO_Packet_Bulletins::deferred_table(),$row->id))) continue;
+            $result[$row->caller]=$row;
+            if ($aprs) break;
+        }
+        return array_values($result);
     }
 
     private static function rfKey(string $type,string $mode): string
@@ -123,12 +159,14 @@ final class CM_FIDO_Caller_Notices
             $items=[];
             foreach (self::load($caller) as $mode=>$value) $items[]=$mode.' '.$value;
             $message="SETTINGS NOTIFY mode BOTH|WEB|TERMINAL|OFF\n".implode(', ',$items);
-            if ($caller['user_id']) {
+            if ($caller['user_id'] || CM_FIDO_Terminal_Callers::packetSender($packet)) {
                 $message.="\nSETTINGS NOTIFY RF PACKET|APRS PACKET|JS8|INTERNET DEFAULT|OFF";
                 foreach (self::RF_TYPES as $type) {
                     $rf=[];
                     foreach (self::RF_SOURCES as $mode) {
-                        $rf[]=$mode.' '.(get_user_meta($caller['user_id'],self::rfKey($type,$mode),true)==='1'?'off':'default');
+                        $key=self::rfKey($type,$mode);
+                        $off=$caller['user_id'] ? get_user_meta($caller['user_id'],$key,true) : get_option($key.'_packet_'.$packet);
+                        $rf[]=$mode.' '.($off==='1'?'off':'default');
                     }
                     $message.="\n".strtoupper($type).': '.implode(', ',$rf);
                 }

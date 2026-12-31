@@ -20,7 +20,7 @@ function check(bool $result, string $label): void
 final class CM_FIDO_Settings { public const OPTION_NAME = 'cm_fido'; }
 final class CM_FIDO_Packet_Users
 {
-    public static function resolve_personal_recipient(string $call): array
+    public static function packetRecipient(string $call): array
     {
         return match ($call) {
             'K1ABC' => ['callsign' => $call, 'user_id' => 1, 'status' => 'approved'],
@@ -44,8 +44,8 @@ function get_option(string $option, $default = false): mixed
 {
     global $isp_settings_fixture;
     return match ($option) {
-        'cm_fido_isp_version' => '2',
-        'cm_fido_isp_version_verified' => '1:2',
+        'cm_fido_isp_version' => '3',
+        'cm_fido_isp_version_verified' => '1:3',
         'cm_fido_isp_settings' => $isp_settings_fixture ?? $default,
         default => ['enable_packet_mail' => true],
     };

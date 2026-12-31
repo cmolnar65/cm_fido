@@ -229,7 +229,7 @@ final class CM_FIDO_Help_Registry
                     __('For local JS8 pickup, enter XX9XXX@JS8 or check Store for JS8 Pickup. XX9XXX is a placeholder. The suffix checks the box. Clear the box to return to Packet. Leave Home BBS blank. Enter a subject and one line of up to 160 JS8 characters. The uppercase body is held for pickup with a message ID. No immediate RF or Packet forwarding occurs.', 'anything-goes-bbs'),
                     __('Authorized Internet mail senders may enter SMTP:recipient@example.org, leave Home BBS blank and select normal delivery. Attach up to three files totaling 1 MiB. Received Internet attachments are available only in your own message or through authenticated POP3S. Terminal SP SMTP: is text-only; Packet, JS8 and QWK do not transfer these attachment bytes.', 'anything-goes-bbs'),
                     __('When the sysop uses a shared provider mailbox, only mail mapped to your approved linked callsign is imported into your Personal Mail.', 'anything-goes-bbs'),
-                    __('Use Compose Personal Mail to enter the destination callsign, subject, and body. Sending requires an approved Packet profile with Permit Email. Enter a route only if you know the destination BBS or the sysop gives you one.', 'anything-goes-bbs'),
+                    __('An approved terminal callsign receives Packet Personal Mail without a WordPress account. Enter BBS, then LP to list and RP n to read. With Permit Email use SRP n to reply or SP callsign to compose. Use SYSOPMAIL for local sysop replies. Enter a route only if you know the destination BBS or the sysop gives you one.', 'anything-goes-bbs'),
                     __('JS8 mail delivered to your callsign appears here too. The JS8 RF pickup setting controls which of your own messages can be transmitted in response to an RF query. The sysop controls whether the port offers pickup.', 'anything-goes-bbs'),
                 ],
                 'links' => ['packet/personal/' => __('Open Personal Mail', 'anything-goes-bbs')],
@@ -446,7 +446,7 @@ final class CM_FIDO_Help_Registry
                 'browser' => [
                     __('Choose Files and offline mail for QWK. Keep downloaded packets secure when including personal messages. Check the upload result before repeating a REP submission.', 'anything-goes-bbs'),
                     __('Choose areas on the Packet Bulletin or EchoMail listing using Subscribe and Download. Then open Offline Mail from the BBS home to create a QWK packet.', 'anything-goes-bbs'),
-                    __('Download the packet, confirm the saved download when prompted, and open it in a QWK reader. Save replies as a REP packet and upload it from Offline Mail. Normal area permissions and moderation still apply. Verified linked callers can opt in to private Personal Mail and FTN NetMail (conference 0); replies use the existing owned message and original sender/address; new private messages use conference 0 without a reference and an explicit destination (callsign, CALL@route, CALL@JS8, SMTP with TO: email or FTN with ADDRESS: and TO: body lines). Normal permissions apply. Keep downloaded private packets confidential.', 'anything-goes-bbs'),
+                    __('Download the packet, confirm the saved download when prompted, and open it in a QWK reader. Save replies as a REP packet and upload it from Offline Mail. Normal area permissions and moderation still apply. Verified callers with approved callsigns can opt in to private Personal Mail and FTN NetMail (conference 0); replies use the existing owned message and original sender/address; new private messages use conference 0 without a reference and an explicit destination (callsign, CALL@route, CALL@JS8, SMTP with TO: email or FTN with ADDRESS: and TO: body lines). Normal permissions apply. Keep downloaded private packets confidential.', 'anything-goes-bbs'),
                 ],
                 'links' => ['?offline_mail=1' => __('Open Offline Mail', 'anything-goes-bbs')],
                 'commands' => ['QWK HELP' => __('Show available offline mail commands.', 'anything-goes-bbs'),
@@ -631,7 +631,7 @@ final class CM_FIDO_Help_Registry
         $verified = ($user || $packet) && CM_FIDO_Terminal_Callers::verified($user,$packet);
         $profile = $user ? CM_FIDO_Packet_Users::terminal_profile($user) : null;
         $packetProfile = $user ? $profile : ($packet && $verified ? (CM_FIDO_Terminal_Callers::packetSender($packet)['profile'] ?? null) : null);
-        $aprsIdentity = $user && isset($modes['APRS']) ? CM_FIDO_APRS_Messages::identity($user) : '';
+        $aprsIdentity = ($user || $packet) && isset($modes['APRS']) ? CM_FIDO_APRS_Messages::identity($user,$user ? 0 : $packet) : '';
         $access = [];
         foreach ($modes as $mode=>$modePorts) {
             if ($mode === 'Local' && !$packet) continue;
@@ -640,24 +640,24 @@ final class CM_FIDO_Help_Registry
                 'APRS'=>CM_FIDO_APRS::message_ports(),
                 default=>$modePorts,
             };
-            $receive = self::allowsOnPort('receive',$user,$mode,$modePorts ?: [0],$policy);
+            $receive = self::allowsOnPort('receive',$user,$mode,$modePorts ?: [0],$policy,$packet);
             $denied = match (true) {
                 !$user && !$packet => __('sign in to send', 'anything-goes-bbs'),
                 !$verified && $mode!=='Local' => __('caller approval is required to send', 'anything-goes-bbs'),
                 $mode==='Packet' && empty($packetProfile->permit_email) => __('an approved callsign and Permit Email are required', 'anything-goes-bbs'),
-                in_array($mode,['JS8','Internet'],true) && empty($profile->permit_email) => __('an approved Packet profile with Permit Email is required', 'anything-goes-bbs'),
-                $mode==='Internet' && !CM_FIDO_ISP_Mail::allowed($user) => __('the station must authorize this callsign for Internet mail', 'anything-goes-bbs'),
+                in_array($mode,['JS8','Internet'],true) && empty($packetProfile->permit_email) => __('an approved Packet profile with Permit Email is required', 'anything-goes-bbs'),
+                $mode==='Internet' && !CM_FIDO_ISP_Mail::allowed($user,$user ? 0 : $packet) => __('the station must authorize this callsign for Internet mail', 'anything-goes-bbs'),
                 $mode==='APRS' && !$aprsIdentity => __('an approved APRS identity is required', 'anything-goes-bbs'),
                 $mode==='Winlink' && (empty($winlink['outbound']) || !$profile) => __('outbound Winlink and an authorized mailbox are required', 'anything-goes-bbs'),
-                $mode==='QWKnet' && !$user => __('a linked WordPress account with a mapped alias is required', 'anything-goes-bbs'),
+                $mode==='QWKnet' && !CM_FIDO_QWKNet::hasAlias($user ?: 'packet:'.$packet) => __('a mapped QWKnet alias is required', 'anything-goes-bbs'),
                 !$sendPorts => __('no transmit-capable message port is configured', 'anything-goes-bbs'),
-                !self::allowsOnPort('send',$user,$mode,$sendPorts,$policy) => __('station policy blocks sending', 'anything-goes-bbs'),
+                !self::allowsOnPort('send',$user,$mode,$sendPorts,$policy,$packet) => __('station policy blocks sending', 'anything-goes-bbs'),
                 default=>'',
             };
             $access[] = $mode . ' — ' . ($receive ? __('receive permitted by policy', 'anything-goes-bbs') : __('receive blocked by station policy', 'anything-goes-bbs'))
                 . '. ' . ($denied ?: __('send permitted by policy, subject to service and destination checks', 'anything-goes-bbs')) . '.';
         }
-        if (($user || $packet) && !self::allowsOnPort('offline',$user,'',[0],$policy)) {
+        if (($user || $packet) && !self::allowsOnPort('offline',$user,'',[0],$policy,$packet)) {
             $disabled['offline-mail'] = __('Station policy blocks offline mail for this account.', 'anything-goes-bbs');
         }
         if (!$user && !$packet && !isset($disabled['doors'])) $disabled['doors'] = __('Sign in to use terminal doors.', 'anything-goes-bbs');
@@ -685,10 +685,10 @@ final class CM_FIDO_Help_Registry
         return $topics;
     }
 
-    private static function allowsOnPort(string $action,int $user,string $mode,array $ports,array $policy): bool
+    private static function allowsOnPort(string $action,int $user,string $mode,array $ports,array $policy,int $packet=0): bool
     {
         foreach ($ports as $port) {
-            if (CM_FIDO_Mail_Policy::allows($action,$user,$mode,(int)$port,$policy)) return true;
+            if (CM_FIDO_Mail_Policy::allows($action,$user,$mode,(int)$port,$policy,$packet)) return true;
         }
         return false;
     }

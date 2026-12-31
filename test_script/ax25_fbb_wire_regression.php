@@ -267,6 +267,7 @@ $sendProposal = new ReflectionMethod(CM_FIDO_AX25_FBB_Forwarder::class, 'sendPro
 $sendProposal->setAccessible(true);
 $body = "R:261213/1200Z @:EA4RKC\r\n\r\nA relayed bulletin.\r\n";
 $bulletin = (object) [
+    'subject' => 'Relayed bulletin',
     'raw_message' => "MID: 2711_EA4RKC\r\nFROM: EA2NN@EA4RKC.EACC.ESP.EU\r\n\r\n" . $body,
     'bid_key' => '2711_EA4RKC',
     'message_type' => 'B',

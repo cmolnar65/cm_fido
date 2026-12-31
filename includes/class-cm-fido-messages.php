@@ -469,7 +469,7 @@ final class CM_FIDO_Messages
     /** Queue mail for an already authenticated mailbox owner. */
     public static function queue_netmail(array $owner, array $draft, bool $crash_direct = false, ?object $reply = null)
     {
-        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',(int)$owner['user_id'],'FTN')) return new WP_Error('mail_policy','Netmail sending disabled.');
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',(int)$owner['user_id'],'FTN',0,null,(int)($owner['packet_id']??0))) return new WP_Error('mail_policy','Netmail sending disabled.');
         if (!CM_FIDO_Terminal_Callers::verified((int) ($owner['user_id'] ?? 0), (int) ($owner['packet_id'] ?? 0))) {
             return new WP_Error('netmail_verification', __('Verify your BBS account before sending netmail. You can still contact SYSOP.', 'anything-goes-bbs'));
         }
@@ -1574,7 +1574,7 @@ final class CM_FIDO_Messages
 
     public static function terminal_message(array $owner, int $id): ?object
     {
-        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',(int)$owner['user_id'],'FTN')) return null;
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',(int)$owner['user_id'],'FTN',0,null,(int)($owner['packet_id']??0))) return null;
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
@@ -1584,7 +1584,7 @@ final class CM_FIDO_Messages
     /** Offline FTN inbox: use the ordinary owner predicate, never the administrator audit view. */
     public static function offline_netmail_batch(array $owner, int $after, int $limit = 32): ?array
     {
-        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',(int)$owner['user_id'],'FTN')) return [];
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('receive',(int)$owner['user_id'],'FTN',0,null,(int)($owner['packet_id']??0))) return [];
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- owner_where prepares mailbox identifiers and IDs or returns a fixed deny predicate. Always use current read state.

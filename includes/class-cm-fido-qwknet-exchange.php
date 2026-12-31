@@ -64,9 +64,14 @@ final class CM_FIDO_QWKNet_Exchange
         return is_array($config['private_users'] ?? null) ? $config['private_users'] : [];
     }
 
-    public static function recipient(array $config, string $name): int
+    public static function recipient(array $config, string $name): int|string
     {
         foreach (self::user_map($config) as $alias => $user) {
+            if (is_string($alias) && strcasecmp($alias, $name) === 0 && is_string($user)
+                && preg_match('/^packet:([1-9][0-9]*)$/D', $user, $match)) {
+                $caller = CM_FIDO_QWK_State::caller(0,(int)$match[1]);
+                if ($caller && !$caller['user_id'] && $caller['verified'] && $caller['key'] === $user) return $user;
+            }
             if (is_string($alias) && strcasecmp($alias, $name) === 0 && is_int($user) && $user > 0) {
                 $caller = CM_FIDO_QWK_State::caller($user);
                 if ($caller && $caller['user_id'] === $user && $caller['verified']) { return $user; }
@@ -75,7 +80,7 @@ final class CM_FIDO_QWKNet_Exchange
         return 0;
     }
 
-    public static function alias(array $config, int $user): string
+    public static function alias(array $config, int|string $user): string
     {
         foreach (self::user_map($config) as $alias => $id) {
             if ($id === $user && is_string($alias) && preg_match('/^[A-Za-z0-9][A-Za-z0-9 ._-]{0,24}$/D', $alias)

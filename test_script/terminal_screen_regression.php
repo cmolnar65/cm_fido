@@ -24,7 +24,7 @@ if (!class_exists('CM_FIDO_QWK_State')) {
     }
     final class CM_FIDO_Door_Settings {
         public static function settings(): array { return [
-            'game' => ['enabled' => true, 'title' => 'Test Door', 'mode' => 'both'],
+            'game' => ['enabled' => true, 'title' => 'Test Door', 'shortname' => 'TESTDOOR', 'mode' => 'both'],
             'hidden' => ['enabled' => false, 'title' => 'Disabled Door', 'mode' => 'both'],
         ]; }
         public static function browser_compatible(array $door): bool { return true; }

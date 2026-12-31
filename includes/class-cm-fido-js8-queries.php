@@ -136,7 +136,7 @@ final class CM_FIDO_JS8_Queries
         $origin = [];
         if ($operator !== $station) {
             $origin = $body === null || str_starts_with($body, '>') ? null
-                : CM_FIDO_JS8_Origin::prepare($card, $station, $operator, $user, $target, $body);
+                : CM_FIDO_JS8_Origin::prepare($card, $station, $operator, $user, $target, $body, $packet);
             if (!$origin) {
                 return 'SEND requires enabled cross-callsign access, an unblocked approved caller and a supported message.';
             }
@@ -192,7 +192,7 @@ final class CM_FIDO_JS8_Queries
         }
         $origin = [];
         if ($operator !== $station) {
-            $origin = CM_FIDO_JS8_Origin::prepare($ports[$port], $station, $operator, $user, $destination, $command);
+            $origin = CM_FIDO_JS8_Origin::prepare($ports[$port], $station, $operator, $user, $destination, $command, $packet);
             if (!$origin) {
                 return __('Cross-callsign request denied. Check account approval, port blocks, individual destination and message format.', 'anything-goes-bbs');
             }
@@ -317,7 +317,8 @@ final class CM_FIDO_JS8_Queries
             return false;
         }
         if (!empty($job['personal'])) {
-            $sender = CM_FIDO_Packet_Users::approved_sender_for_user((int) $job['user']);
+            $sender = $job['user'] ? CM_FIDO_Packet_Users::approved_sender_for_user((int) $job['user'])
+                : CM_FIDO_Terminal_Callers::packetSender((int)$job['packet']);
             if (empty($sender['profile']->permit_email) || $sender['callsign'] !== $operator) {
                 return false;
             }
@@ -335,7 +336,7 @@ final class CM_FIDO_JS8_Queries
                 || ($job['port'] ?? 0) !== ($card['portnum'] ?? null)) {
                 return false;
             }
-            $origin = CM_FIDO_JS8_Origin::prepare($card, $station, $operator, (int) $job['user'], $destination, $job['original']);
+            $origin = CM_FIDO_JS8_Origin::prepare($card, $station, $operator, (int) $job['user'], $destination, $job['original'], (int)$job['packet']);
             if (!$origin || $origin['command'] !== $command || $origin['traffic'] !== ($job['traffic'] ?? '')) {
                 return false;
             }

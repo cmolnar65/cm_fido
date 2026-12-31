@@ -69,14 +69,14 @@ final class CM_FIDO_ISP_Mail
     /** Caller must already have authorized this exact private message. */
     public static function attachments(object $message): array
     {
-        if (!self::is_import($message) || get_option('cm_fido_isp_version') !== '2') {
+        if (!self::is_import($message) || get_option('cm_fido_isp_version') !== '3') {
             return [];
         }
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or conditionally change current mail state shared with the delivery worker.
         $json = $wpdb->get_var($wpdb->prepare(
-            'SELECT attachments FROM %i WHERE bid_key=%s AND recipient_id=%d',
-            self::receipts_table(), $message->bid_key, (int) $message->recipient_user_id
+            'SELECT attachments FROM %i WHERE bid_key=%s AND recipient_id=%d AND recipient_packet_id=%d',
+            self::receipts_table(), $message->bid_key, (int) $message->recipient_user_id, (int)($message->recipient_packet_id ?? 0)
         ));
         return self::unpack($json) ?? [];
     }
@@ -103,14 +103,14 @@ final class CM_FIDO_ISP_Mail
             && filter_var($value, FILTER_VALIDATE_EMAIL) !== false;
     }
 
-    public static function allowed(int $user): ?string
+    public static function allowed(int $user, int $packet = 0): ?string
     {
         $allowed = CM_FIDO_ISP_Settings::senderCalls();
         $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
         if (!is_array($allowed) || !$allowed || empty($settings['enable_packet_mail'])) {
             return null;
         }
-        $profile = CM_FIDO_Packet_Users::terminal_profile($user);
+        $profile = $packet ? (CM_FIDO_Terminal_Callers::packetSender($packet)['profile'] ?? null) : CM_FIDO_Packet_Users::terminal_profile($user);
         return $profile && !empty($profile->permit_email) && in_array($profile->callsign, $allowed, true)
             ? $profile->callsign : null;
     }
@@ -129,7 +129,7 @@ final class CM_FIDO_ISP_Mail
 
     public static function install(): void
     {
-        if (CM_FIDO_Schema::current('cm_fido_isp_version', '2')) {
+        if (CM_FIDO_Schema::current('cm_fido_isp_version', '3')) {
             return;
         }
         global $wpdb;
@@ -140,6 +140,7 @@ final class CM_FIDO_ISP_Mail
         $collate = $wpdb->get_charset_collate();
         if (!CM_FIDO_Schema::apply("CREATE TABLE {$outbox} (
             id bigint unsigned NOT NULL AUTO_INCREMENT,
+            packet_id bigint unsigned NOT NULL DEFAULT 0,
             user_id bigint unsigned NOT NULL,
             callsign varchar(16) NOT NULL,
             recipient varchar(254) NOT NULL,
@@ -153,16 +154,17 @@ final class CM_FIDO_ISP_Mail
             PRIMARY KEY  (id),
             KEY due (state,next_attempt,id),
             KEY by_user (user_id,created_at)
-        ) {$collate};", 'cm_fido_isp_version', '2')) {
+        ) {$collate};", 'cm_fido_isp_version', '3')) {
             return;
         }
         if (!CM_FIDO_Schema::apply("CREATE TABLE {$receipts} (
             bid_key varchar(64) NOT NULL,
+            recipient_packet_id bigint unsigned NOT NULL DEFAULT 0,
             recipient_id bigint unsigned NOT NULL DEFAULT 0,
             attachments longtext NULL,
             retry_after bigint unsigned NOT NULL DEFAULT 0,
             PRIMARY KEY  (bid_key)
-        ) {$collate};", 'cm_fido_isp_version', '2')) {
+        ) {$collate};", 'cm_fido_isp_version', '3')) {
             return;
         }
         foreach ([$outbox, $receipts] as $table) {
@@ -179,13 +181,13 @@ final class CM_FIDO_ISP_Mail
         )) === false) {
             return;
         }
-        CM_FIDO_Schema::mark('cm_fido_isp_version', '2');
+        CM_FIDO_Schema::mark('cm_fido_isp_version', '3');
     }
 
     public static function recent(int $user): array
     {
         global $wpdb;
-        if (!in_array(get_option('cm_fido_isp_version'), ['1', '2'], true)) {
+        if (!in_array(get_option('cm_fido_isp_version'), ['1', '2', '3'], true)) {
             return [];
         }
         $table = self::table();
@@ -195,11 +197,11 @@ final class CM_FIDO_ISP_Mail
         ));
     }
 
-    public static function queue(int $user, string $recipient, string $subject, string $body, array $files = [])
+    public static function queue(int $user, string $recipient, string $subject, string $body, array $files = [], int $packet = 0)
     {
-        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'Internet')) return new WP_Error('mail_policy','Internet mail sending disabled.');
+        if (class_exists('CM_FIDO_Mail_Policy') && !CM_FIDO_Mail_Policy::allows('send',$user,'Internet',0,null,$packet)) return new WP_Error('mail_policy','Internet mail sending disabled.');
         global $wpdb;
-        $call = self::allowed($user);
+        $call = self::allowed($user, $packet);
         if ($call === null || !self::address($recipient)) {
             return new WP_Error('isp_forbidden', __('ISP mail is unavailable for this sender or address.', 'anything-goes-bbs'));
         }
@@ -212,20 +214,20 @@ final class CM_FIDO_ISP_Mail
             return new WP_Error('isp_attachments', __('ISP mail supports up to three attachments totaling 1 MiB.', 'anything-goes-bbs'));
         }
         self::install();
-        if (get_option('cm_fido_isp_version') !== '2') {
+        if (get_option('cm_fido_isp_version') !== '3') {
             return new WP_Error('isp_schema', __('ISP mail tables are not ready.', 'anything-goes-bbs'));
         }
         $table = self::table();
         $now = time();
-        $lock = 'cm_isp_submit_' . substr(hash('sha256', $table . ':' . $user), 0, 40);
+        $lock = 'cm_isp_submit_' . substr(hash('sha256', $table . ':' . ($user ?: 'packet:'.$packet)), 0, 40);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         if ((int) $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,2)', $lock)) !== 1) {
             return new WP_Error('isp_busy', __('The ISP queue is busy. Try again shortly.', 'anything-goes-bbs'));
         }
         try {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-            $count = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE user_id=%d AND created_at >= %d",
-                $table, $user, $now - HOUR_IN_SECONDS));
+            $count = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE user_id=%d AND packet_id=%d AND created_at >= %d",
+                $table, $user, $packet, $now - HOUR_IN_SECONDS));
             if ($count === null) {
                 return new WP_Error('isp_queue', __('Could not access the ISP mail queue.', 'anything-goes-bbs'));
             }
@@ -233,7 +235,7 @@ final class CM_FIDO_ISP_Mail
                 return new WP_Error('isp_rate', __('ISP submission limit reached. Try again later.', 'anything-goes-bbs'));
             }
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
-            if ($wpdb->insert($table, ['user_id' => $user, 'callsign' => $call, 'recipient' => $recipient,
+            if ($wpdb->insert($table, ['user_id' => $user, 'packet_id' => $packet, 'callsign' => $call, 'recipient' => $recipient,
                 'subject' => $subject, 'body' => $body, 'attachments' => $attachments, 'next_attempt' => $now, 'created_at' => $now]) !== 1) {
                 return new WP_Error('isp_queue', __('Could not queue ISP mail.', 'anything-goes-bbs'));
             }
@@ -255,14 +257,16 @@ final class CM_FIDO_ISP_Mail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $result = $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (bid_key,message_type,from_field,to_field,subject,message_date,raw_headers,raw_message,
-              source_bbs,recipient_user_id,recipient_callsign,recipient_status,state,received_at,processed_at)
-             VALUES (%s,'P',%s,%s,%s,%s,%s,%s,'ISP',%d,%s,'approved','delivered_local',%s,%s)
+              source_bbs,recipient_user_id,recipient_packet_id,recipient_callsign,recipient_status,state,received_at,processed_at)
+             VALUES (%s,'P',%s,%s,%s,%s,%s,%s,'ISP',NULLIF(%d,0),NULLIF(%d,0),%s,'approved','delivered_local',%s,%s)
              ON DUPLICATE KEY UPDATE id=id",
-            $table, $bid, strlen($from) <= 128 ? $from : 'ISP', $recipient['callsign'], $subject, $date, $headers, $headers . "\r\n\r\n" . $body, $recipient['user_id'], $recipient['callsign'], $now, $now
+            $table, $bid, strlen($from) <= 128 ? $from : 'ISP', $recipient['callsign'], $subject, $date, $headers, $headers . "\r\n\r\n" . $body, $recipient['user_id'], $recipient['packet_id'] ?? 0, $recipient['callsign'], $now, $now
         ));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $result !== false && (int) $wpdb->get_var($wpdb->prepare(
-            "SELECT recipient_user_id FROM %i WHERE bid_key=%s AND source_bbs='ISP' AND message_type='P'", $table, $bid
-        )) === (int) $recipient['user_id'];
+            "SELECT COUNT(*) FROM %i WHERE bid_key=%s AND source_bbs='ISP' AND message_type='P'
+              AND COALESCE(recipient_user_id,0)=%d AND COALESCE(recipient_packet_id,0)=%d",
+              $table, $bid, $recipient['user_id'], $recipient['packet_id'] ?? 0
+        )) === 1;
     }
 }

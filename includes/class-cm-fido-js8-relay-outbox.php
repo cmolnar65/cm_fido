@@ -494,15 +494,15 @@ final class CM_FIDO_JS8_Relay_Outbox
 
     /** Return metadata only. The browser never needs auto_job, endpoints or message content. */
     /** Read a snapshot only. Looking at Sent must not claim or expire a radio job. */
-    public static function mailboxPending(int $user): array
+    public static function mailboxPending(int $user, int $packet = 0): array
     {
         global $wpdb;
-        if ($user < 1) return [];
+        if ($user < 1 && !$packet) return [];
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the current persisted outbox shared by workers and WordPress.
         $raw=$wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',$wpdb->options,self::OPTION));
         $result=[];
         foreach ((array) json_decode((string)$raw,true,8) as $id=>$row) {
-            if (($row['user']??0)!==$user || empty($row['expects_ack']) || !empty($row['tx']['TX COMPLETED'])) continue;
+            if (($row['user']??0)!==$user || (!$user && ($row['packet']??0)!==$packet) || empty($row['expects_ack']) || !empty($row['tx']['TX COMPLETED'])) continue;
             $result[]=['key'=>'#'.$id,'peer'=>implode(' > ',(array)($row['path']??[])),
                 'mode'=>'JS8','port'=>$row['port'],'seen'=>true,'subject'=>'JS8 request',
                 'status'=>$row['state'],'stamp'=>gmdate('Y-m-d H:i:s',(int)$row['time'])];

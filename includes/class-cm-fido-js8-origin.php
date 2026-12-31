@@ -30,12 +30,13 @@ final class CM_FIDO_JS8_Origin
         return ['enabled'=>$enabled, 'hourly'=>(int) $limit, 'blocked'=>$blocked];
     }
 
-    public static function eligible(array $policy, int $user, string $operator): bool
+    public static function eligible(array $policy, int $user, string $operator, int $packet = 0): bool
     {
-        return !empty($policy['enabled']) && $user > 0 && $operator !== ''
+        return !empty($policy['enabled']) && $operator !== ''
             && !isset($policy['blocked'][$user])
             && !isset($policy['blocked'][CM_FIDO_JS8_Relay::base($operator)])
-            && CM_FIDO_JS8_Mail::owner($operator) === $user;
+            && ($user > 0 ? CM_FIDO_JS8_Mail::owner($operator) === $user
+                : ($packet > 0 && (CM_FIDO_Terminal_Callers::packetSender($packet)['callsign'] ?? '') === $operator));
     }
 
     public static function render(array $policy): void
@@ -52,9 +53,9 @@ final class CM_FIDO_JS8_Origin
     }
 
     /** Rebuild the entire attributed command at preflight. Never accept a caller-supplied author or history. */
-    public static function prepare(array $card, string $station, string $operator, int $user, string $destination, string $input): ?array
+    public static function prepare(array $card, string $station, string $operator, int $user, string $destination, string $input, int $packet = 0): ?array
     {
-        if ($operator === $station || !self::eligible($card['js8_origin'] ?? [], $user, $operator)) {
+        if ($operator === $station || !self::eligible($card['js8_origin'] ?? [], $user, $operator, $packet)) {
             return null;
         }
         $via = str_starts_with($input, '>');
