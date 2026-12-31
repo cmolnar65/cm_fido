@@ -1,6 +1,61 @@
-# Anything Goes BBS 0.6.1 development handoff
+# Anything Goes BBS development handoff
 
-## Current source and verification
+Updated December 31, 2026 UTC for Chris Molnar (KO4YAW). Continue on [cmolnar65/cm_fido • develop](https://github.com/cmolnar65/cm_fido/tree/develop). This section supersedes older status notes below. See [TODO](TODO.md), [Plugin Check](Plugin_Check.md) and the [Word acceptance checklist](Anything_Goes_BBS_0.5.3_Test_Checklist.docx). Keep historical procedures and approvals separate from current authorization.
+
+## Restart and scope
+
+- Latest runtime and test changes at handoff are `29d0b53b6c2064f70e5929c7c8ec06cd228c8251`. The handoff commit changes documentation only. Read the exact snapshot ID in the archive's START-HERE.md. Check GitHub again, preserve newer work and local edits, and use normal fast-forward pushes only.
+- Chris builds packages and handles deployment. No release, tag, main merge, production edit, test transmission, live peer, or RF activity without separate approval. Keep C++ and live Winlink on hold. Benchmarks stay off-air. Preserve mail, queues, recovery records, claims and resolved BIDs. No database reset on an installed site.
+- Preserve all agreed phases. Ask before reducing scope. Report unfinished work explicitly. When only post-install checks remain, report “Implemented, pending local testing” with the exact checks. Provide server diagnostics as pasteable commands. Use “user” in Sysop screens.
+- Next discussion covers transport selection and diagnostics. Both remain open. No forwarding changes were made for NC8Q. Review the design with Chris before implementation.
+
+## NC8Q
+
+Chris identified the saved NC8Q connect script as RF. The separate NC8Q-7 UDP MAP was unchecked and absent from the enabled listener maps. The partner was enabled, hourly forward and reverse, 0100–2359 station time, personal only, NET/ROM mailbox and FBB blocked enabled, B1 and B2 allowed. Preserve the exact saved script as inert evidence.
+
+```text
+ATTACH 3|RADIO 14.1069 USB 2|C DAYBBS
+```
+
+The installed parser returned null at 0000, 0600, 1200, 1800, 2159, 2213 and 2359. The worker warned invalid_connect_script at 21:59:21 and 22:13:07 MST on December 30. This is local validation. No successful or failed remote NC8Q negotiation was demonstrated. The actual RF driver remains unverified.
+
+Trace CM_FIDO_Packet_Mail_Settings::fresh_forwarding_partners and configured_outgoing_routes in includes/class-cm-fido-packet-mail-settings.php into worker/cm-fido-axip-worker.php and worker/cm-fido-ax25-fbb-forwarder.php. Inspect scheduledPeers, connectSteps, routeTransportPeer, scheduling and inbound eligibility. Parsing can precede MAP lookup. The initial C/CONNECT pipe normalization does not cover ATTACH. The parser rejects ATTACH and RADIO, and returns null for a valid script with no active time band. Preserve direct, scripted, SSID-specific and indirect next hops. Check KISS and VARA worker ownership and unsupported paths before deciding how to represent transport. Do not silently reinterpret RF directives, activate a disabled MAP or assume a callsign and its SSID are interchangeable. See the first two TODO items for coverage.
+
+## Evidence and revisions
+
+| Snapshot | Result and limitations |
+| --- | --- |
+| 0.6.0 at 991a3fa | Historical release package and Plugin Check findings only. Earlier development 5fa4587 and docs 3a64e8a are historical. |
+| main and annotated 0.6.1 peeled to 77787c6eafe64622ce404526141f5d7ee395638d | Internal rollback point, unreleased. 424 PHP lint passes. Full off-air run 136/139 initially, 138/139 after environment retries. Housekeeping fixture failed. No WP Plugin Check for 0.6.1. |
+| 00a114e on develop | Repaired housekeeping recipient fixture and initialized terminal identity test tables. The tag remains unchanged. |
+| 8eb47f7 | Six-phase menu work. 140/141 initially, then nine targeted passes after moving GUIDE WP help. All 141 covered across runs. |
+| dd6489b and f8b46b1 | Node screen links, active-menu preview, single-menu repair, parent links. Targeted PHP and browser tests passed. |
+| 29d0b53 | Updated web and terminal help, command paths and first-login tours. Targeted online help, browser, terminal, games and menu tests passed. JNOS NET/ROM, B1/FA and B2/FC passed off-air. No claim of a new full-suite run or production acceptance at this head. |
+
+See the archived [tag run](evidence/Off-air-0.6.1.txt) and [menu run](evidence/Menu-off-air-results.txt). The ZIP also includes recent targeted logs. Do not infer the running source revision from a SID or plugin version. Check the installed package build-info.json, fingerprint and Worker Status against systemd ExecStart, actual PID, command line, start time and worker paths. Reconnect persistent sessions after Chris installs/restarts updated workers. The tag restores code only. Preserve independent database, settings, spools and service backups before installation.
+
+## Installed verification
+
+**Implemented, pending local testing** for the menu and help changes. Use disposable accounts and data. Any RF or live-station step remains separately gated.
+
+1. Check Web, Web Terminal, SSH and Telnet access by role. Confirm File Areas, Messaging, Doors, Chat and Utilities, separate Settings, Help, Sysop and Log Off, plus correct parent links. Verify privilege filtering and user terminology. Test MAIN, BACK, 0, MENU ROOT, HELP MENU, HELP MENUS, HELP TOPICS, HELP SEARCH, HELP GAME and individual game topics. Confirm Expert, scripted BBS and RF text bypass in isolation. The BBS keyword must continue directly to packet forwarding.
+2. Verify the one-time reset and Node editor at admin.php?page=cm-fido-terminal-screens#node. Confirm the shared home tree, expandable submenus, role previews, save redirects, later edits surviving reload, and native override warning. A native Node override can bypass shared navigation. A copied custom tree starts with All areas only. The built-in menu supplies dynamic networks.
+3. Check Messaging > Echomail Areas filters zone 1 FidoNet, 999 HealthNet, Local/Unassigned and other configured names. Verify All areas, subscriptions and QWK isolation. Check responsive lists, original FTN timestamps, unread-only previous/next on web Echomail, Netmail, Packet Mail and combined inbox. Preserve existing bulletin and terminal navigation.
+4. Confirm new FTN ANSI source preservation, safe web and terminal display, QWK reading, and plain fallback for older stripped data. Check Netmail REPLY and other control lines on new imports, Echomail network origins, TZUTC and TID. SEEN-BY sorting and compression remain deferred.
+5. Verify approved terminal identities in user cards, editing, password reset, security and callsign permissions. Exercise Packet Personal Mail receipt, reading and replies without a WordPress account and verify permission revocation. WordPress provides web access.
+6. Verify Doors and GAME list available titles. GAME FLEET, GAME TICTACTOE, GAME USURPER and configured short names honor availability and browser compatibility. Web exits return to Games. Signal Fleet lives in doors/signal-fleet. Verify shared solo and multiplayer state on all agreed modes in the detailed Signal Fleet section below. For separately authorized JS8 testing, one accepted shot must show one turn left in the same web match. Repeating that shot must leave one turn.
+
+## Station observations
+
+- **Health.** The upstream requested ZIP and 8.3 filenames. Per-uplink packaging, debug capture and automated %HELP are implemented. Earlier 27–29 had no observed reply at the time. Chris later reported multiple replies. For 999:300/3@health to 999:300/2@health, b21d5ffb.th0 contained one AreaFix request (MSGID 999:300/3 6B35B705, %LIST, %QUERY, %HELP), a4c1c764.th0 one personal netmail and 97828175.th0 one HN_TEST post. Each ZIP matched its single packet and received M_GOT. This proves transport acceptance only. Which requests elicited replies remains unresolved. Do not expose passwords or share debug packets. Historical system cron was changed to a once-per-minute WP-CLI invocation with flock. Verify current schedules separately if needed.
+- **December 30, 21:42:44–22:14:23 MST.** The supplied filtered excerpt contains 11 mailbox handshakes, nine sessions requesting reverse polls, eight reverse requests issued, seven reverse completions and two KE0GB-7 failures (receiver idle and disconnect). Two forward-only sessions had no message queued. No payload transfer was demonstrated. N2NOV-7 JNOS NET/ROM B1/FA completed a reverse poll, KC2NJV-8 B2/FC completed three, KE0GB-7 two and K0WL-7 one. KC2NJV-11 showed link establishment. Listener restarts at 21:59:21 and 22:13:07. The advertised SID changed from 0.6.0 to 0.6.1. Installed package and invocation were not verified. Keep earlier prompt timeouts, N2MH-7 link establishment, real forwarding, interrupted recovery and disposable queue checks open. No recorded overnight result. Dedicated soak closed.
+- **Exceptions.** KO4YAW-14 is Chris's unavailable test chat system with a MAP left enabled at the time. KO4YAW-15 is a separate optional offline test station. N5CTS-11 disabled and closed. GB7RJJ, K7EK, PU2XTC and WW2BSA reported no_available_map. Verify intent before reclassifying them.
+
+---
+
+## Historical record through the rollback point
+
+### Source and verification at the checkpoint
 
 Chris Molnar (KO4YAW) owns production at `cmolnar.com`. Continue in [`cmolnar65/cm_fido` on `develop`](https://github.com/cmolnar65/cm_fido/tree/develop). The [0.6.1 tag](https://github.com/cmolnar65/cm_fido/tree/0.6.1) marks the rollback point before the menu redesign. It includes all development through `c3761ab` plus release metadata and documentation. Verify the GitHub head and working tree when resuming. Preserve local changes and use normal fast-forward pushes.
 

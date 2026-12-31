@@ -1,0 +1,227 @@
+Anything Goes BBS - internal checkpoint 0.6.1
+77787c6eafe64622ce404526141f5d7ee395638d
+WordPress 6.8.12 / PHP 8.4.27 / Chromium 156 / ZIP cases enabled. No WordPress Plugin Check.
+Tagged suite scripts/check-plugin.sh. Initial 136/139. After environment retries 138 passed, housekeeping failed.
+Checking  at 77787c6
+Logs in /tmp/cm-fido-check.VRkxMO
+PHP lint checked 424 files, 0 failed
+Found 136 regression scripts
+PASS test_script/admin_navigation_regression.php
+PASS test_script/admin_navigation_ui_regression.cjs
+PASS test_script/ansi_render_regression.php
+PASS test_script/ansi_terminal_regression.php
+PASS test_script/aprs_gateway_regression.php
+PASS test_script/aprs_receive_regression.php
+PASS test_script/aprs_transmit_regression.php
+PASS test_script/ax25_fbb_wire_regression.php
+PASS test_script/axip_application_regression.php
+PASS test_script/axip_async_resolver_regression.php
+PASS test_script/axip_b2_receive_retry_regression.php
+PASS test_script/axip_bulk_regression.php
+PASS test_script/axip_bulk_ui_regression.cjs
+PASS test_script/axip_endurance_regression.php
+PASS test_script/axip_fbb_activity_regression.php
+PASS test_script/axip_fbb_handoff_regression.php
+PASS test_script/axip_fbb_link_drain_regression.php
+PASS test_script/axip_fbb_live_regression.php
+PASS test_script/axip_inventory_regression.php
+PASS test_script/axip_maintenance_regression.php
+PASS test_script/axip_maintenance_ui_regression.cjs
+PASS test_script/axip_nodes_pacing_regression.php
+PASS test_script/axip_nodes_stats_regression.php
+PASS test_script/axip_outbound_recovery_regression.php
+PASS test_script/axip_partner_admin_regression.php
+PASS test_script/axip_partner_report_regression.php
+PASS test_script/axip_persistent_link_regression.php
+PASS test_script/axip_persistent_settings_regression.php
+PASS test_script/axip_quarantine_admin_regression.php
+PASS test_script/axip_reader_regression.php
+PASS test_script/axip_reconciliation_regression.php
+PASS test_script/axip_refresh_regression.php
+PASS test_script/axip_review_regression.php
+PASS test_script/axip_timeout_recovery_regression.php
+PASS test_script/axip_transport_fault_regression.php
+PASS test_script/bbs_directory_regression.php
+PASS test_script/bbs_directory_ui_regression.cjs
+PASS test_script/bpq_convers_bridge_regression.php
+PASS test_script/build_identity_regression.php
+PASS test_script/build_package_regression.py
+PASS test_script/caller_theme_regression.php
+PASS test_script/config_backup_regression.php
+PASS test_script/config_checks_regression.php
+PASS test_script/convers_bridge_cycle_regression.php
+PASS test_script/convers_codec_regression.php
+PASS test_script/convers_fingerprint_regression.php
+PASS test_script/convers_recovery_regression.php
+PASS test_script/convers_worker_regression.php
+PASS test_script/delivery_overview_regression.php
+PASS test_script/echomail_regression.php
+PASS test_script/external_service_defaults_regression.php
+PASS test_script/fbb_async_intent_regression.php
+PASS test_script/fbb_child_frame_handler_regression.php
+PASS test_script/fbb_child_receiver_regression.php
+PASS test_script/fbb_child_runtime_regression.php
+PASS test_script/fbb_child_supervisor_regression.php
+PASS test_script/fbb_frame_claim_regression.php
+PASS test_script/fbb_frame_handoff_regression.php
+PASS test_script/fbb_ipc_framing_regression.php
+PASS test_script/fbb_parent_dispatch_regression.php
+PASS test_script/fbb_receiver_child_bootstrap_regression.php
+PASS test_script/fbb_receiver_coordinator_regression.php
+PASS test_script/fbb_recovery_db_regression.php
+PASS test_script/fbb_restart_regression.php
+PASS test_script/fbb_send_intent_regression.php
+PASS test_script/fleet_regression.php
+PASS test_script/ftn_network_isolation_regression.php
+PASS test_script/ftn_node_credentials_regression.php
+PASS test_script/ftn_nodelist_isolation_regression.php
+FAILED, SKIPPED OR TIMED OUT test_script/housekeeping_regression.php
+PASS: FidoNet covers the actual sent outbox table and protects outstanding echo delivery
+PASS: Recoverable Packet and FTN trash is excluded from cleanup candidates
+PASS: BID cleanup excludes live and quarantined references
+PASS: file log pruning preserves fresh and unknown records
+PASS: spool retention removes only an abandoned recognized temporary file
+PASS: NTS expiration preview writes nothing
+PASS: NTS expiration cannot remove a live claim
+Fatal error: Uncaught Error: Call to undefined method CM_FIDO_Packet_Users::packetRecipient() in /tmp/reg061.9NpMSBrn/src/includes/class-cm-fido-packet-bulletins.php:2189
+Stack trace:
+#0 /tmp/reg061.9NpMSBrn/src/includes/class-cm-fido-housekeeping.php(406): CM_FIDO_Packet_Bulletins::resolve_outgoing_route('P', 'N0ABC', '', '', Array)
+#1 /tmp/reg061.9NpMSBrn/src/includes/class-cm-fido-housekeeping.php(334): CM_FIDO_Housekeeping::queue_sender_notice('N0ABC', '', 'ORIGINAL-T', 'R: ROUTING-FIXT...', Array, Array, '2026-12-31 04:3...', true)
+#2 [internal function]: CM_FIDO_Housekeeping::packet_non_delivery(Array, false, 1798691783, Array)
+#3 /tmp/reg061.9NpMSBrn/src/test_script/housekeeping_regression.php(255): ReflectionMethod->invokeArgs(NULL, Array)
+#4 {main}
+  thrown in /tmp/reg061.9NpMSBrn/src/includes/class-cm-fido-packet-bulletins.php on line 2189
+PASS test_script/independent_cleanup_regression.php
+PASS test_script/isp_mail_regression.php
+PASS test_script/js8_ack_window_regression.php
+PASS test_script/js8_allcall_regression.php
+PASS test_script/js8_band_map_regression.cjs
+PASS test_script/js8_band_regression.php
+PASS test_script/js8_console_monitor_path_regression.php
+PASS test_script/js8_group_console_regression.php
+PASS test_script/js8_heartbeat_monitor_regression.php
+PASS test_script/js8_local_pickup_regression.php
+PASS test_script/js8_mail_bulletins_regression.php
+PASS test_script/js8_map_refresh_regression.php
+PASS test_script/js8_message_log_regression.php
+PASS test_script/js8_microblog_receive_regression.php
+PASS test_script/js8_pickup_composer_regression.js
+PASS test_script/js8_port_counts_regression.php
+PASS test_script/js8_radio_control_regression.php
+PASS test_script/js8_rig_health_regression.php
+PASS test_script/js8_rig_readiness_regression.php
+PASS test_script/js8_rx_protection_regression.php
+PASS test_script/js8_sent_mail_regression.php
+PASS test_script/js8_worker_recovery_regression.php
+PASS test_script/js8modem_api_regression.php
+PASS test_script/js8modem_receive_regression.php
+PASS test_script/kiss_netrom_regression.php
+PASS test_script/kiss_recovery_regression.php
+PASS test_script/kiss_supervision_regression.php
+PASS test_script/legacy_bulletin_shortcodes_regression.php
+PASS test_script/mail_workspace_ui_regression.cjs
+PASS test_script/menu_tree_regression.php
+PASS test_script/nntp_ports_regression.php
+PASS test_script/nntp_regression.php
+PASS test_script/off_air_benchmark_regression.php
+PASS test_script/offline_mail_visibility_regression.php
+PASS test_script/online_help_regression.php
+PASS test_script/online_help_ui_regression.cjs
+PASS test_script/operations_history_regression.php
+FAILED, SKIPPED OR TIMED OUT test_script/package_install_regression.py
+CM_FIDO_TEST_WP_ROOT must be the disposable /workspace/.fbb-lab WordPress site
+PASS test_script/packet_bulletin_navigation_regression.php
+PASS test_script/packet_mail_protocol_regression.php
+PASS test_script/packet_mail_rules_regression.php
+PASS test_script/packet_nts_operations_regression.php
+PASS test_script/packet_nts_regression.php
+PASS test_script/packet_routes_display_regression.php
+PASS test_script/packet_white_pages_regression.php
+PASS test_script/phase24_30_diagnostics_regression.php
+PASS test_script/radio_archive_regression.php
+PASS test_script/radio_link_tools_regression.php
+PASS test_script/radio_tcp_regression.php
+PASS test_script/retention_ui_regression.cjs
+PASS test_script/schema_install_regression.php
+PASS test_script/station_alerts_regression.php
+PASS test_script/support_bundle_regression.php
+PASS test_script/terminal_caller_regression.php
+PASS test_script/terminal_display_regression.php
+PASS test_script/terminal_door_regression.php
+PASS test_script/terminal_guide_regression.php
+FAILED, SKIPPED OR TIMED OUT test_script/terminal_identity_regression.php
+PASS: temporary reg0611798691537_cm_fido_bpq_users
+PASS: temporary reg0611798691537_cm_fido_aprs_messages
+WordPress database error Table 'fbb.reg0611798691537_cm_fido_isp_outbox' doesn't exist for query SHOW CREATE TABLE `reg0611798691537_cm_fido_isp_outbox`
+Fatal error: Uncaught RuntimeException: temporary reg0611798691537_cm_fido_isp_outbox Table 'fbb.reg0611798691537_cm_fido_isp_outbox' doesn't exist in /tmp/reg061.9NpMSBrn/src/test_script/terminal_identity_regression.php:11
+Stack trace:
+#0 /tmp/reg061.9NpMSBrn/src/test_script/terminal_identity_regression.php(24): checkIdentity(false, 'temporary reg06...')
+#1 {main}
+  thrown in /tmp/reg061.9NpMSBrn/src/test_script/terminal_identity_regression.php on line 11
+PASS test_script/terminal_screen_regression.php
+PASS test_script/terminal_settings_regression.php
+PASS test_script/unified_mailbox_regression.php
+PASS test_script/web_games_regression.php
+PASS test_script/web_games_ui_regression.cjs
+PASS test_script/web_message_lists_regression.cjs
+PASS test_script/winlink_regression.php
+PASS test_script/worker_status_regression.php
+PASS test_script/js8_band_map_logic.cjs
+PASS test_script/menu_browser_mock.cjs
+PASS test_script/kiss_loopback.py
+Test scripts run: 139
+Passed: 136
+Failed or skipped: 3
+Logs in /tmp/cm-fido-check.VRkxMO
+Retry package installation using required .fbb-lab site
+PASS: fresh
+PASS: reload
+PASS: installed Signal Fleet lobby and stylesheet
+PASS: cleanup
+PASS: upgrade_before
+PASS: upgrade_after
+PASS: reload
+PASS: installed Signal Fleet lobby and stylesheet
+PASS: cleanup
+Retry terminal identity after initializing the optional ISP tables with CM_FIDO_ISP_Mail::install()
+PASS: Read access survives send permission removal
+PASS: Already queued mail is withheld after both permissions are revoked
+PASS: Revoking flags blocks both send paths
+PASS: Excluded caller cannot log in
+PASS: Re-enabling keeps existing password
+
+Separate follow-up on develop at 00a114e791d945c1855560b5737400d5c51d19ea
+Only the test fixtures changed. The tag was left intact.
+Housekeeping after supporting both recipient lookup methods
+PASS: disabled housekeeping makes no changes
+PASS: delivery scan excludes claims and honors the partner opt-out
+PASS: the preview reports a candidate without expiring it
+PASS: delivery preview reports the age range of the next batch
+PASS: delivery scan excludes claims and honors the partner opt-out
+PASS: expiration compares the current state and immutable queue timestamp
+PASS: a claim acquired after preview wins over expiration
+PASS: delivery scan excludes claims and honors the partner opt-out
+PASS: expiration compares the current state and immutable queue timestamp
+PASS: one expiration preserves acknowledged, live and opted-out deliveries
+PASS: delivery scan excludes claims and honors the partner opt-out
+PASS: expiration compares the current state and immutable queue timestamp
+PASS: mixed expiration and acknowledgment settles the parent without marking it sent
+PASS: delivery scan excludes claims and honors the partner opt-out
+PASS: both retention protections combine with AND using the newest quota per area
+PASS: FidoNet covers the actual sent outbox table and protects outstanding echo delivery
+PASS: Recoverable Packet and FTN trash is excluded from cleanup candidates
+PASS: BID cleanup excludes live and quarantined references
+PASS: file log pruning preserves fresh and unknown records
+PASS: spool retention removes only an abandoned recognized temporary file
+PASS: NTS expiration preview writes nothing
+PASS: NTS expiration cannot remove a live claim
+PASS: failed notice storage preserves the radiogram
+PASS: private notice keeps original bytes and is written before deletion
+PASS: overdue personal mail generates one notice and stays in the queue
+Terminal identity after initializing the optional ISP tables in the test
+PASS: Authorized ISP reply goes to the isolated terminal queue
+PASS: Read access survives send permission removal
+PASS: Already queued mail is withheld after both permissions are revoked
+PASS: Revoking flags blocks both send paths
+PASS: Excluded caller cannot log in
+PASS: Re-enabling keeps existing password

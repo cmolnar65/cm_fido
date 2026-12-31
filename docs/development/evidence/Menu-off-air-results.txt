@@ -1,0 +1,243 @@
+Anything Goes BBS - development menu regression report
+8eb47f75478789bfa3800451e76a70f6878ceae6
+Disposable WordPress 6.8.12 / PHP 8.4.27 / Chromium 156. No RF, live peer or WordPress Plugin Check.
+The full run below passed 140 of 141. The only subsequent source edit moved GUIDE WP from the JS8 article into the station directory article. All nine reruns passed, including the failed terminal help test. All 141 have passing results across these runs.
+
+Full run before the single help line moved
+ includes/class-cm-fido-help-registry.php | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+Checking develop at 00a114e
+Logs in /tmp/cm-fido-check.2gdZNy
+PHP lint checked 426 files, 0 failed
+Found 138 regression scripts
+PASS test_script/admin_navigation_regression.php
+PASS test_script/admin_navigation_ui_regression.cjs
+PASS test_script/ansi_render_regression.php
+PASS test_script/ansi_terminal_regression.php
+PASS test_script/aprs_gateway_regression.php
+PASS test_script/aprs_receive_regression.php
+PASS test_script/aprs_transmit_regression.php
+PASS test_script/ax25_fbb_wire_regression.php
+PASS test_script/axip_application_regression.php
+PASS test_script/axip_async_resolver_regression.php
+PASS test_script/axip_b2_receive_retry_regression.php
+PASS test_script/axip_bulk_regression.php
+PASS test_script/axip_bulk_ui_regression.cjs
+PASS test_script/axip_endurance_regression.php
+PASS test_script/axip_fbb_activity_regression.php
+PASS test_script/axip_fbb_handoff_regression.php
+PASS test_script/axip_fbb_link_drain_regression.php
+PASS test_script/axip_fbb_live_regression.php
+PASS test_script/axip_inventory_regression.php
+PASS test_script/axip_maintenance_regression.php
+PASS test_script/axip_maintenance_ui_regression.cjs
+PASS test_script/axip_nodes_pacing_regression.php
+PASS test_script/axip_nodes_stats_regression.php
+PASS test_script/axip_outbound_recovery_regression.php
+PASS test_script/axip_partner_admin_regression.php
+PASS test_script/axip_partner_report_regression.php
+PASS test_script/axip_persistent_link_regression.php
+PASS test_script/axip_persistent_settings_regression.php
+PASS test_script/axip_quarantine_admin_regression.php
+PASS test_script/axip_reader_regression.php
+PASS test_script/axip_reconciliation_regression.php
+PASS test_script/axip_refresh_regression.php
+PASS test_script/axip_review_regression.php
+PASS test_script/axip_timeout_recovery_regression.php
+PASS test_script/axip_transport_fault_regression.php
+PASS test_script/bbs_directory_regression.php
+PASS test_script/bbs_directory_ui_regression.cjs
+PASS test_script/bpq_convers_bridge_regression.php
+PASS test_script/build_identity_regression.php
+PASS test_script/build_package_regression.py
+PASS test_script/caller_theme_regression.php
+PASS test_script/config_backup_regression.php
+PASS test_script/config_checks_regression.php
+PASS test_script/convers_bridge_cycle_regression.php
+PASS test_script/convers_codec_regression.php
+PASS test_script/convers_fingerprint_regression.php
+PASS test_script/convers_recovery_regression.php
+PASS test_script/convers_worker_regression.php
+PASS test_script/delivery_overview_regression.php
+PASS test_script/echomail_regression.php
+PASS test_script/external_service_defaults_regression.php
+PASS test_script/fbb_async_intent_regression.php
+PASS test_script/fbb_child_frame_handler_regression.php
+PASS test_script/fbb_child_receiver_regression.php
+PASS test_script/fbb_child_runtime_regression.php
+PASS test_script/fbb_child_supervisor_regression.php
+PASS test_script/fbb_frame_claim_regression.php
+PASS test_script/fbb_frame_handoff_regression.php
+PASS test_script/fbb_ipc_framing_regression.php
+PASS test_script/fbb_parent_dispatch_regression.php
+PASS test_script/fbb_receiver_child_bootstrap_regression.php
+PASS test_script/fbb_receiver_coordinator_regression.php
+PASS test_script/fbb_recovery_db_regression.php
+PASS test_script/fbb_restart_regression.php
+PASS test_script/fbb_send_intent_regression.php
+PASS test_script/fleet_regression.php
+PASS test_script/ftn_network_isolation_regression.php
+PASS test_script/ftn_node_credentials_regression.php
+PASS test_script/ftn_nodelist_isolation_regression.php
+PASS test_script/housekeeping_regression.php
+PASS test_script/independent_cleanup_regression.php
+PASS test_script/isp_mail_regression.php
+PASS test_script/js8_ack_window_regression.php
+PASS test_script/js8_allcall_regression.php
+PASS test_script/js8_band_map_regression.cjs
+PASS test_script/js8_band_regression.php
+PASS test_script/js8_console_monitor_path_regression.php
+PASS test_script/js8_group_console_regression.php
+PASS test_script/js8_heartbeat_monitor_regression.php
+PASS test_script/js8_local_pickup_regression.php
+PASS test_script/js8_mail_bulletins_regression.php
+PASS test_script/js8_map_refresh_regression.php
+PASS test_script/js8_message_log_regression.php
+PASS test_script/js8_microblog_receive_regression.php
+PASS test_script/js8_pickup_composer_regression.js
+PASS test_script/js8_port_counts_regression.php
+PASS test_script/js8_radio_control_regression.php
+PASS test_script/js8_rig_health_regression.php
+PASS test_script/js8_rig_readiness_regression.php
+PASS test_script/js8_rx_protection_regression.php
+PASS test_script/js8_sent_mail_regression.php
+PASS test_script/js8_worker_recovery_regression.php
+PASS test_script/js8modem_api_regression.php
+PASS test_script/js8modem_receive_regression.php
+PASS test_script/kiss_netrom_regression.php
+PASS test_script/kiss_recovery_regression.php
+PASS test_script/kiss_supervision_regression.php
+PASS test_script/legacy_bulletin_shortcodes_regression.php
+PASS test_script/mail_workspace_ui_regression.cjs
+PASS test_script/menu_standard_regression.php
+PASS test_script/menu_tree_regression.php
+PASS test_script/nntp_ports_regression.php
+PASS test_script/nntp_regression.php
+PASS test_script/off_air_benchmark_regression.php
+PASS test_script/offline_mail_visibility_regression.php
+PASS test_script/online_help_regression.php
+PASS test_script/online_help_ui_regression.cjs
+PASS test_script/operations_history_regression.php
+PASS test_script/package_install_regression.py
+PASS test_script/packet_bulletin_navigation_regression.php
+PASS test_script/packet_mail_protocol_regression.php
+PASS test_script/packet_mail_rules_regression.php
+PASS test_script/packet_nts_operations_regression.php
+PASS test_script/packet_nts_regression.php
+PASS test_script/packet_routes_display_regression.php
+PASS test_script/packet_white_pages_regression.php
+PASS test_script/phase24_30_diagnostics_regression.php
+PASS test_script/radio_archive_regression.php
+PASS test_script/radio_link_tools_regression.php
+PASS test_script/radio_tcp_regression.php
+PASS test_script/retention_ui_regression.cjs
+PASS test_script/schema_install_regression.php
+PASS test_script/standard_menu_ui_regression.cjs
+PASS test_script/station_alerts_regression.php
+PASS test_script/support_bundle_regression.php
+PASS test_script/terminal_caller_regression.php
+PASS test_script/terminal_display_regression.php
+PASS test_script/terminal_door_regression.php
+FAILED, SKIPPED OR TIMED OUT test_script/terminal_guide_regression.php
+PASS: web HELP GAME
+PASS: web HELP GAME TICTACTOE
+PASS: web HELP GAME USURPER
+PASS: web HELP GAME FLEET
+PASS: web HELP GAME FLEET 2
+PASS: web HELP SEARCH Signal Fleet
+PASS: web HELP access
+PASS: web HELP operations
+PASS: web MAIL HELP
+PASS: web HELP sysop
+Fatal error: Uncaught RuntimeException: FAIL: web HELP js8-status in /workspace/cm_fido-develop/test_script/terminal_guide_regression.php:14
+Stack trace:
+#0 /workspace/cm_fido-develop/test_script/terminal_guide_regression.php(138): guide_check(false, 'web HELP js8-st...')
+#1 {main}
+  thrown in /workspace/cm_fido-develop/test_script/terminal_guide_regression.php on line 14
+PASS test_script/terminal_identity_regression.php
+PASS test_script/terminal_screen_regression.php
+PASS test_script/terminal_settings_regression.php
+PASS test_script/unified_mailbox_regression.php
+PASS test_script/web_games_regression.php
+PASS test_script/web_games_ui_regression.cjs
+PASS test_script/web_message_lists_regression.cjs
+PASS test_script/winlink_regression.php
+PASS test_script/worker_status_regression.php
+PASS test_script/js8_band_map_logic.cjs
+PASS test_script/menu_browser_mock.cjs
+PASS test_script/kiss_loopback.py
+Test scripts run: 141
+Passed: 140
+Failed or skipped: 1
+Logs in /tmp/cm-fido-check.2gdZNy
+
+After help correction
+PASS terminal_guide_regression.php
+PASS online_help_regression.php
+PASS online_help_ui_regression.cjs
+PASS standard_menu_ui_regression.cjs
+PASS menu_standard_regression.php
+PASS ax25_fbb_wire_regression.php
+PASS axip_fbb_live_regression.php
+PASS axip_b2_receive_retry_regression.php
+PASS package_install_regression.py
+PASS: Disposable menu1798692046_cm_fido_echo_areas
+PASS: Disposable menu1798692046_cm_fido_chat_messages
+PASS: One-time reset keeps staff, display and Expert settings
+PASS: Later edits survive
+PASS: Seed LOCAL
+PASS: Seed FIDOTEST
+PASS: Seed HN
+PASS: Seed OTHER
+PASS: Seed PRIVATE
+PASS: Only authorized networks appear
+PASS: Terminal zone 0
+PASS: Terminal zone 1
+PASS: Terminal zone 999
+PASS: Terminal zone 22
+PASS: Web category Local/Unassigned
+PASS: Web category FidoNet
+PASS: Web category HealthNet
+PASS: Web category Custom Net
+PASS: Web area filtering
+PASS: Unauthorized Sysop URL is ignored
+PASS: Sysop user management
+PASS: Messaging links to networks and filtered JS8 mail
+PASS: Local chat stays out of the linked stream
+PASS: Disposable menu1798692046_cm_fido_echo_user_area_state
+PASS: Disposable menu1798692046_cm_fido_qwk_conferences
+PASS: Disposable menu1798692046_cm_fido_qwk_scans
+PASS: Disposable menu1798692046_cm_fido_qwk_packets
+PASS: Select mail in both networks
+PASS: Reject edits to another network
+PASS: Clear Health selections
+PASS: Keep FidoNet subscriptions
+PASS: Keep FidoNet conferences
+PASS: web five standard sections
+PASS: web network list
+PASS: web HealthNet is isolated
+PASS: web HELP js8-status
+PASS: ssh five standard sections
+PASS: ssh network list
+PASS: ssh HealthNet is isolated
+PASS: ssh HELP js8-status
+PASS: telnet five standard sections
+PASS: telnet network list
+PASS: telnet HealthNet is isolated
+PASS: telnet HELP js8-status
+PASS: web BBS flag preserves scripted entry
+PASS: ssh BBS flag preserves scripted entry
+PASS: telnet BBS flag preserves scripted entry
+PASS: Scripted BBS enters packet mail without guided output
+PASS: Scripted BBS enters packet mail without guided output
+PASS: Web menus at 360px
+PASS: Web menus at 1200px
+PASS: fresh
+PASS: reload
+PASS: installed Signal Fleet lobby and stylesheet
+PASS: cleanup
+PASS: upgrade_before
+PASS: upgrade_after
+PASS: reload
+PASS: installed Signal Fleet lobby and stylesheet
+PASS: cleanup
