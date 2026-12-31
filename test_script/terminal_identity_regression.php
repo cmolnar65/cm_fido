@@ -12,6 +12,7 @@ function checkIdentity(bool $ok, string $label): void {
     echo "PASS: $label\n";
 }
 global $wpdb;
+CM_FIDO_ISP_Mail::install();
 wp_set_current_user(1);
 $users = CM_FIDO_BPQ_Import::users_table();
 $out = CM_FIDO_Packet_Bulletins::outgoing_table();

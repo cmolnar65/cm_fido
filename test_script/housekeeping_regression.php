@@ -189,6 +189,11 @@ final class CM_FIDO_Packet_Users
 {
     public static function resolve_personal_recipient(string $call): array
     {
+        return self::packetRecipient($call);
+    }
+
+    public static function packetRecipient(string $call): array
+    {
         return $call === 'N0ABC' ? ['status' => 'approved', 'user_id' => 18] : [];
     }
 }
