@@ -1735,47 +1735,104 @@ final class CM_FIDO_Files
         $notice = self::field($_SERVER, 'REQUEST_METHOD') === 'POST' ? self::upload($area, $caller) : '';
         $visit = self::web_visit($caller);
         CM_FIDO_Page_Layout::header();
-        echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><p><a href="'
-            . esc_url(CM_FIDO_Menu_Standard::url('files')) . '">' . esc_html__('File Areas', 'anything-goes-bbs') . '</a></p><h1>'
-            . esc_html__('Files', 'anything-goes-bbs') . '</h1>';
+        self::file_browser($area_id, $area, $caller, $visit, $notice);
+        CM_FIDO_Page_Layout::footer();
+        exit;
+    }
+
+    private static function file_browser(int $area_id, ?array $area, array $caller, ?array $visit, string $notice): void
+    {
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only views. Caller permissions apply independently.
+        $view = $_GET;
+        $downloads = self::field($view, 'my_downloads') === '1';
+        $submissions = self::field($view, 'my_submissions') === '1';
+        $list = $area_id || array_intersect(['file_list', 'file_search', 'file_since', 'file_new', 'file_page', 'browse_file'], array_keys($view));
+        $allowed = $area && ($area['can_list'] || ($area['can_upload'] && $caller['verified']));
+        $directory = __('File Directory', 'anything-goes-bbs');
+        $title = $directory;
+        if ($downloads) {
+            $title = __('My downloads', 'anything-goes-bbs');
+        } elseif ($submissions) {
+            $title = __('My submissions', 'anything-goes-bbs');
+        } elseif ($area_id) {
+            $title = $allowed ? $area['name'] : __('Area unavailable', 'anything-goes-bbs');
+        } elseif ($list) {
+            $title = self::field($view, 'file_new') === '1' ? __('New files', 'anything-goes-bbs') : __('All readable areas', 'anything-goes-bbs');
+        }
+        echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner agb-files"><nav><a href="'
+            . esc_url(CM_FIDO_Menu_Standard::url('files')) . '">' . esc_html__('File Areas', 'anything-goes-bbs') . '</a>';
+        if ($list || $downloads || $submissions) {
+            echo ' / <a href="' . esc_url(self::url(['area' => 0])) . '">' . esc_html($directory) . '</a>';
+        }
+        echo '</nav><h1>' . esc_html($title) . '</h1>';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read a display-only success flag.
         if ($notice !== '' || self::field($_GET, 'submitted') === '1') {
             echo '<p role="status">' . esc_html($notice ?: __('Upload received for sysop review.', 'anything-goes-bbs')) . '</p>';
         }
-        echo '<ul id="file-areas"><li><a href="' . esc_url(self::url()) . '">' . esc_html__('All readable areas', 'anything-goes-bbs') . '</a></li>';
-        foreach (self::areas() as $entry) {
-            if ($entry['can_list'] || ($entry['can_upload'] && $caller['verified'])) {
-                echo '<li><a href="' . esc_url(self::url(['area' => (int) $entry['id']])) . '">' . esc_html($entry['name'])
-                    . '</a> ' . esc_html($entry['description']) . '</li>';
-            }
-        }
-        echo '</ul>';
-        if ($area && $area['can_upload'] && $caller['verified']) {
-            self::upload_form($area_id);
-        }
-        if (!$area_id || ($area && $area['can_list'])) {
-            self::catalog($area_id, $visit);
-        }
-        if (self::field($_GET,'my_downloads')==='1') {
-            echo '<h2 id="my-downloads">My downloads</h2>';
+        if ($downloads) {
+            echo '<div id="my-downloads">';
             $rows = self::recentDownloads($caller['key']);
             if (!$rows) echo '<p>No recent downloads available.</p>';
             foreach ($rows as $row) {
                 echo '<p><a href="'.esc_url(self::url(['get_file'=>$row['id']])).'">'.esc_html($row['filename']).'</a> · '
                     .esc_html($row['received_at'].' UTC · '.$row['protocol']).'</p>';
             }
+            echo '</div>';
+        } elseif ($submissions) {
+            echo '<div id="file-submissions">';
+            self::submissions($caller);
+            echo '</div>';
+        } elseif (!$list) {
+            self::directory($caller);
+        } elseif (!$area_id || $allowed) {
+            if ($area && $area['can_upload'] && $caller['verified']) {
+                echo '<details' . (!$area['can_list'] ? ' open' : '') . '><summary>' . esc_html__('Upload for review', 'anything-goes-bbs') . '</summary>';
+                self::upload_form($area_id);
+                echo '</details>';
+            }
+            if (!$area_id || $area['can_list']) {
+                self::catalog($area_id, $visit);
+            }
         }
-        echo '<div id="file-submissions">';
-        self::submissions($caller);
-        echo '</div>';
         echo '</div></main>';
-        CM_FIDO_Page_Layout::footer();
-        exit;
+    }
+
+    private static function directory(array $caller): void
+    {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Show only published counts for readable folders.
+        $counts = $wpdb->get_results($wpdb->prepare(
+            "SELECT f.area_id, COUNT(*) AS total FROM %i f JOIN %i a ON a.id = f.area_id
+             WHERE a.can_list = 1 AND f.status = 'published' GROUP BY f.area_id",
+            self::table('entries'), self::table('areas')
+        ), OBJECT_K);
+        echo '<ul id="file-areas">';
+        $visible = false;
+        foreach (self::areas() as $entry) {
+            if (!$entry['can_list'] && !($entry['can_upload'] && $caller['verified'])) {
+                continue;
+            }
+            $visible = true;
+            $id = (int) $entry['id'];
+            $count = (int) ($counts[$id]->total ?? 0);
+            // translators: %s is the number of published files in a folder.
+            $label = $entry['can_list'] ? sprintf(_n('%s file', '%s files', $count, 'anything-goes-bbs'), number_format_i18n($count))
+                : __('Upload only', 'anything-goes-bbs');
+            echo '<li><a href="' . esc_url(self::url(['area' => $id])) . '">'
+                . '<svg aria-hidden="true" width="32" height="26" viewBox="0 0 32 26"><path fill="#dfa33d" d="M1 23V3Q1 1 3 1H12L16 5H29Q31 5 31 7V23Z"/>'
+                . '<rect x="1" y="8" width="30" height="17" rx="2" fill="#ffda80"/></svg>'
+                . '<span><strong>' . esc_html($entry['name']) . '</strong><small>' . esc_html($entry['description']) . '</small></span>'
+                . '<span>' . esc_html($label) . '</span><span aria-hidden="true">›</span></a></li>';
+        }
+        echo '</ul>';
+        if (!$visible) {
+            echo '<p>' . esc_html__('No file areas available.', 'anything-goes-bbs') . '</p>';
+        }
     }
 
     private static function upload_form(int $area): void
     {
-        echo '<h2>' . esc_html__('Upload for review', 'anything-goes-bbs') . '</h2><form method="post" enctype="multipart/form-data" action="'
+        echo '<form method="post" enctype="multipart/form-data" action="'
             . esc_url(self::url(['area' => $area])) . '">';
         wp_nonce_field('cm_fido_file_upload_' . $area);
         echo '<p><label>' . esc_html__('File', 'anything-goes-bbs') . ' <input type="file" name="caller_file" required></label></p>'
@@ -1789,7 +1846,7 @@ final class CM_FIDO_Files
             && checkdate((int) substr($date, 5, 2), (int) substr($date, 8, 2), (int) $date);
     }
 
-    public static function catalog_rows(int $area, string $search, string $since, int $page, int $page_size, ?array $visit = null): array
+    public static function catalog_rows(int $area, string $search, string $since, int $page, int $page_size, ?array $visit = null, string $sort = 'date_desc'): array
     {
         global $wpdb;
         $since_utc = $since !== '' ? get_gmt_from_date($since . ' 00:00:00') : '';
@@ -1803,9 +1860,12 @@ final class CM_FIDO_Files
             WHERE f.status = 'published' AND a.can_list = 1 AND (%d = 0 OR f.area_id = %d)
             AND (f.filename LIKE %s OR f.description LIKE %s) AND (%s = '' OR f.reviewed_at >= %s)
             AND (%s = '' OR f.reviewed_at >= %s) AND (%s = '' OR f.reviewed_at <= %s)
-            ORDER BY f.reviewed_at DESC, f.id DESC LIMIT %d OFFSET %d",
+            ORDER BY CASE WHEN %s = 'name_asc' THEN f.filename END ASC,
+                     CASE WHEN %s = 'name_desc' THEN f.filename END DESC,
+                     CASE WHEN %s = 'date_asc' THEN f.reviewed_at END ASC,
+                     f.reviewed_at DESC, f.id DESC LIMIT %d OFFSET %d",
             self::table('entries'), self::table('areas'), $area, $area, $like, $like, $since_utc, $since_utc,
-            $visitSince, $visitSince, $visitThrough, $visitThrough, $page_size + 1, ($page - 1) * $page_size
+            $visitSince, $visitSince, $visitThrough, $visitThrough, $sort, $sort, $sort, $page_size + 1, ($page - 1) * $page_size
         ), ARRAY_A) ?: [];
     }
 
@@ -1822,7 +1882,16 @@ final class CM_FIDO_Files
         $new = self::field($_GET, 'file_new') === '1';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
         $browse = absint(self::field($_GET, 'browse_file'));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only sort choice, restricted to four values.
+        $sort = self::field($_GET, 'file_sort');
+        if (!in_array($sort, ['name_asc', 'name_desc', 'date_asc', 'date_desc'], true)) {
+            $sort = 'date_desc';
+        }
+        $base = ['area' => $area, 'file_list' => 1, 'file_sort' => $sort];
+        $filters = $base + ['file_search' => rawurlencode($search), 'file_since' => $since, 'file_new' => (int) $new];
+        $current = $filters + ['file_page' => $page];
         if ($browse) {
+            echo '<p><a href="' . esc_url(self::url($current)) . '">' . esc_html__('Back to file list', 'anything-goes-bbs') . '</a></p>';
             // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only navigation, filters or result notices only. State changes use separate nonce-checked handlers.
             $archivePage = min(100000, max(1, absint(self::field($_GET, 'archive_page'))));
             $archive = self::archive_rows($browse, $archivePage, 20);
@@ -1837,22 +1906,40 @@ final class CM_FIDO_Files
                 echo '</ul>';
                 foreach ([$archivePage - 1 => __('Previous archive page', 'anything-goes-bbs'), $archivePage + 1 => __('Next archive page', 'anything-goes-bbs')] as $target => $label) {
                     if ($target > 0 && ($target < $archivePage || $archive['more'])) {
-                        echo '<p><a href="' . esc_url(self::url(['area' => $area, 'browse_file' => $browse, 'archive_page' => $target])) . '">' . esc_html($label) . '</a></p>';
+                        echo '<p><a href="' . esc_url(self::url($current + ['browse_file' => $browse, 'archive_page' => $target])) . '">' . esc_html($label) . '</a></p>';
                     }
                 }
             }
         }
-        echo '<p><a href="' . esc_url(self::url(['area' => $area, 'file_new' => '1'])) . '">' . esc_html__('New since previous visit', 'anything-goes-bbs') . '</a> · <a href="' . esc_url(self::url(['area' => $area])) . '">' . esc_html__('All files', 'anything-goes-bbs') . '</a></p>';
+        echo '<p><a href="' . esc_url(self::url($base + ['file_new' => '1'])) . '">' . esc_html__('New since previous visit', 'anything-goes-bbs') . '</a> · <a href="' . esc_url(self::url($base)) . '">' . esc_html__('All files', 'anything-goes-bbs') . '</a></p>';
         if ($new && !$visit) {
             echo '<p>' . esc_html__('Previous visit scan unavailable.', 'anything-goes-bbs') . '</p>';
             return;
         }
-        $rows = self::catalog_rows($area, $search, $since, $page, 25, $new ? $visit : null);
+        $rows = self::catalog_rows($area, $search, $since, $page, 25, $new ? $visit : null, $sort);
+        if ($area) {
+            echo '<details' . ($search !== '' || $since !== '' ? ' open' : '') . '><summary>' . esc_html__('Search this folder', 'anything-goes-bbs') . '</summary>';
+        }
         echo '<form id="file-search" method="get" action="' . esc_url(CM_FIDO_BBS_URL::url()) . '"><input type="hidden" name="caller_files" value="1">'
+            . '<input type="hidden" name="file_sort" value="' . esc_attr($sort) . '">'
             . '<input type="hidden" name="area" value="' . esc_attr((string) $area) . '">' . ($new ? '<input type="hidden" name="file_new" value="1">' : '') . '<label>' . esc_html__('Filename or description', 'anything-goes-bbs')
             . ' <input name="file_search" value="' . esc_attr($search) . '"></label> <label>' . esc_html__('New since', 'anything-goes-bbs')
             . ' <input type="date" name="file_since" value="' . esc_attr($since) . '"></label> <button>'
-            . esc_html__('Find files', 'anything-goes-bbs') . '</button></form><ul>';
+            . esc_html__('Find files', 'anything-goes-bbs') . '</button></form>';
+        if ($area) {
+            echo '</details>';
+        }
+        echo '<table><thead><tr>';
+        foreach (['name' => __('Name', 'anything-goes-bbs'), 'date' => __('Date', 'anything-goes-bbs')] as $key => $label) {
+            $active = str_starts_with($sort, $key . '_');
+            $ascending = $sort === $key . '_asc';
+            $descending = $active ? $ascending : $key === 'date';
+            $next = $key . ($descending ? '_desc' : '_asc');
+            echo '<th scope="col"' . ($active ? ' aria-sort="' . ($ascending ? 'ascending' : 'descending') . '"' : '') . '><a href="'
+                . esc_url(self::url(['file_sort' => $next] + $filters)) . '">' . esc_html($label)
+                . '<span aria-hidden="true">' . ($active ? ($ascending ? ' ↑' : ' ↓') : ' ↕') . '</span></a></th>';
+        }
+        echo '<th scope="col">' . esc_html__('Size', 'anything-goes-bbs') . '</th><th scope="col">' . esc_html__('Actions', 'anything-goes-bbs') . '</th></tr></thead><tbody>';
         foreach (array_slice($rows, 0, 25) as $row) {
             $date = get_date_from_gmt($row['reviewed_at'], get_option('date_format'));
             $user_id = 0;
@@ -1865,25 +1952,27 @@ final class CM_FIDO_Files
             $owner = $user_id ? get_userdata($user_id) : false;
             $uploader = str_starts_with($row['caller_key'], 'tic:') ? __('FidoNet file echo', 'anything-goes-bbs')
                 : ($owner ? $owner->display_name : __('BBS caller', 'anything-goes-bbs'));
-            echo '<li><strong>' . esc_html($row['filename']) . '</strong> · '
-                . (current_user_can('manage_options') ? esc_html('#' . $row['id'] . ' · ') : '')
-                . esc_html($row['area_name'] . ' · ' . size_format((int) $row['byte_count']) . ' · ' . $date . ' · ' . $uploader)
-                . '<p>' . esc_html($row['description']) . '</p>';
+            echo '<tr><td><strong>' . esc_html($row['filename']) . '</strong>'
+                . (current_user_can('manage_options') ? esc_html(' #' . $row['id']) : '')
+                . '<small>' . esc_html(($area ? '' : $row['area_name'] . ' · ') . $uploader) . '</small>'
+                . esc_html($row['description']) . '</td><td>' . esc_html($date) . '</td><td>'
+                . esc_html(size_format((int) $row['byte_count'])) . '</td><td>';
             if ($row['can_download']) {
                 echo '<a href="' . esc_url(self::url(['get_file' => (int) $row['id']])) . '">' . esc_html__('Download', 'anything-goes-bbs') . '</a>';
                 if (self::archive_format($row['filename']) !== null) {
-                    echo ' · <a href="' . esc_url(self::url(['area' => $area, 'browse_file' => (int) $row['id']])) . '">' . esc_html__('Browse archive', 'anything-goes-bbs') . '</a>';
+                    echo '<br><a href="' . esc_url(self::url($current + ['browse_file' => (int) $row['id']])) . '">' . esc_html__('Browse archive', 'anything-goes-bbs') . '</a>';
                 }
             }
-            echo '</li>';
+            echo '</td></tr>';
         }
-        echo '</ul>';
+        echo '</tbody></table>';
         if (!$rows) {
-            echo '<p>' . esc_html__('No matching files.', 'anything-goes-bbs') . '</p>';
+            echo '<p>' . esc_html($area && !$new && !$search && !$since && $page === 1
+                ? __('This folder is empty.', 'anything-goes-bbs') : __('No matching files.', 'anything-goes-bbs')) . '</p>';
         }
         foreach ([$page - 1 => __('Previous', 'anything-goes-bbs'), $page + 1 => __('Next', 'anything-goes-bbs')] as $target => $label) {
             if ($target > 0 && ($target < $page || count($rows) > 25)) {
-                echo '<a href="' . esc_url(self::url(['area' => $area, 'file_search' => $search, 'file_since' => $since, 'file_new' => $new ? '1' : '0', 'file_page' => $target]))
+                echo '<a href="' . esc_url(self::url($filters + ['file_page' => $target]))
                     . '">' . esc_html($label) . '</a> ';
             }
         }
@@ -1896,6 +1985,7 @@ final class CM_FIDO_Files
         $rows = $wpdb->get_results($wpdb->prepare('SELECT filename, status FROM %i WHERE caller_key = %s ORDER BY id DESC LIMIT 25',
             self::table('entries'), self::caller_key($caller)), ARRAY_A);
         if (!$rows) {
+            echo '<p>' . esc_html__('No recent uploads.', 'anything-goes-bbs') . '</p>';
             return;
         }
         $labels = ['pending' => __('Pending review', 'anything-goes-bbs'), 'published' => __('Published', 'anything-goes-bbs'), 'rejected' => __('Rejected', 'anything-goes-bbs')];

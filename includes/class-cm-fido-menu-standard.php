@@ -150,9 +150,9 @@ final class CM_FIDO_Menu_Standard
             ]],
             'files'=>['File Areas','home',[
                 'Browse areas'=>CM_FIDO_Files::url(), 'New files'=>CM_FIDO_Files::url(['file_new'=>1]),
-                'Search files'=>CM_FIDO_Files::url().'#file-search','Upload by area'=>CM_FIDO_Files::url().'#file-areas',
+                'Search files'=>CM_FIDO_Files::url(['file_list'=>1]).'#file-search','Upload by area'=>CM_FIDO_Files::url().'#file-areas',
                 'My downloads'=>CM_FIDO_Files::url(['my_downloads'=>1]).'#my-downloads',
-                'My submissions'=>CM_FIDO_Files::url().'#file-submissions',
+                'My submissions'=>CM_FIDO_Files::url(['my_submissions'=>1]).'#file-submissions',
             ]],
             'messaging'=>['Messaging','home',[
                 'Combined Inbox'=>$menu('mailbox'), 'Compose'=>$box('compose'), 'Sent & Queued'=>$box('sent'),

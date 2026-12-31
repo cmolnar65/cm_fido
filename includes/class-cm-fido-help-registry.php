@@ -385,7 +385,7 @@ final class CM_FIDO_Help_Registry
                 'summary' => __('Browse areas, download files, and submit uploads.', 'anything-goes-bbs'),
                 'browser' => [
                     __('Choose File Areas on the main menu. Use GUIDE FILE to search. Check your transfer protocol in Settings before a binary transfer.', 'anything-goes-bbs'),
-                    __('Open File Areas > Browse areas when available. Choose an area, then read file descriptions and download permitted files. New since previous visit scans newly published files; Browse ZIP lists archive entries without extracting them.', 'anything-goes-bbs'),
+                    __('Open File Areas > Browse areas when available. Open a folder in the File Directory. Select Name or Date to sort its files, and select the same heading again to reverse the order. Use File Directory to return to the folders. New since previous visit scans newly published files; Browse ZIP lists archive entries without extracting them.', 'anything-goes-bbs'),
                     __('If your account and the area allow uploads, use the Upload action and supply a description. Files awaiting approval remain private until approved. Verified binary Telnet callers can also upload a single file with YMODEM or ZMODEM.', 'anything-goes-bbs'),
                     __('Transit-only FidoNet file echo areas are not available in the caller catalog. Sysops configure downstream delivery, FileFix and replacement approval in WordPress File Settings; ordinary callers cannot manage network subscriptions.', 'anything-goes-bbs'),
                 ],
