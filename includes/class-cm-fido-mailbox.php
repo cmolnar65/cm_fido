@@ -64,6 +64,11 @@ final class CM_FIDO_Mailbox
                 "'Local','SYSOP',subject,created_at,'local',0,'',read_at IS NOT NULL AS seen",'body'];
         }
         if (!$u) {
+            if ($sent && $this->caller && CM_FIDO_Packet_Bulletins::mailboxPortColumn()) {
+                $sources['p'] = [CM_FIDO_Packet_Bulletins::outgoing_table(),
+                    $wpdb->prepare("message_type='P' AND from_user_id=0 AND from_packet_id=%d", $this->caller),
+                    "'Packet',to_callsign,subject,created_at,state,mail_port,route_target,1",'raw_message'];
+            }
             if ($this->review && get_option('cm_fido_winlink_schema')==='3') {
                 $where=$wpdb->prepare('owner_key LIKE %s','bpq:'.$this->caller.':%');
                 $sources['w']=$sent

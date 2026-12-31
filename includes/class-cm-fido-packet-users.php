@@ -1203,18 +1203,21 @@ final class CM_FIDO_Packet_Users
     }
 
     /** Validate and submit personal mail from the web or an authenticated terminal. */
-    public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body, bool $js8 = false, array $files = [], bool $packetOnly = false, int $mailPort = 0)
+    public static function submit_personal(int $user_id, string $recipient, string $route, string $subject, string $body, bool $js8 = false, array $files = [], bool $packetOnly = false, int $mailPort = 0, int $caller = 0)
     {
         if ($files && ($js8 || !str_starts_with(strtoupper(trim($recipient)), 'SMTP:'))) {
             return new WP_Error('isp_attachment_route', __('Attachments require normal SMTP Internet mail delivery.', 'anything-goes-bbs'));
         }
         $address = trim($recipient, ' ');
         $suffix = str_ends_with(strtoupper($address), '@JS8');
+        if ($caller && ($user_id || !$packetOnly || $js8 || $suffix || str_starts_with(strtoupper($address), 'SMTP:'))) {
+            return new WP_Error('packet_only', 'Use a packet callsign for terminal mail.');
+        }
         if ($js8 || ($suffix && !str_starts_with(strtoupper($address), 'SMTP:'))) {
             return CM_FIDO_JS8_Mail::deposit($user_id, 0, 0, $suffix ? substr($address, 0, -4) : $address,
                 $body, sanitize_text_field($subject), $route);
         }
-        $sender = self::approved_sender_for_user($user_id);
+        $sender = $caller ? CM_FIDO_Terminal_Callers::packetSender($caller) : self::approved_sender_for_user($user_id);
         if (!$sender || empty($sender['profile']->permit_email)) {
             return new WP_Error('packet_personal_forbidden', __('An approved packet profile with Permit Email enabled is required to send.', 'anything-goes-bbs'));
         }
@@ -1274,7 +1277,7 @@ final class CM_FIDO_Packet_Users
         $queued = CM_FIDO_Packet_Bulletins::enqueue_outgoing_message([
             'message_type' => 'P',
             'bid' => $bid,
-            'from_user_id' => $user_id,
+            'from_user_id' => $user_id, 'from_packet_id' => $caller,
             'from_callsign' => (string) $sender['callsign'],
             'to_callsign' => $recipient,
             'route_target' => $route,

@@ -60,6 +60,8 @@ final class CM_FIDO_Packet_Terminal_Session
     private array $traceCursors = [];
     private string $endpoint;
     private string $loginStage = '';
+    private string $oldPassword = '';
+    private string $newPassword = '';
     private array $application = [];
     private string $applicationField = '';
     private string $loginName = '';
@@ -721,7 +723,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->lineTooLong = false;
             return;
         }
-        $echo = $this->telnetEcho && $this->loginStage !== 'password'
+        $echo = $this->telnetEcho && $this->loginStage !== 'password' && !str_starts_with($this->loginStage, 'change-')
             && !in_array($this->applicationField, ['password', 'confirm'], true);
         if ($byte === "\r" || $byte === "\n") {
             $this->afterCr = $byte === "\r";
@@ -735,7 +737,9 @@ final class CM_FIDO_Packet_Terminal_Session
             if (!is_resource($this->remote) && $this->effectiveDisplay() === 'CP437' && preg_match('/[\x80-\xff]/', $this->line)) {
                 $this->line = self::convertDisplayText($this->line, 'CP437', 'UTF-8');
             }
-            if ($this->lineTooLong) {
+            if (str_starts_with($this->loginStage, 'change-')) {
+                $this->passwordInput($this->lineTooLong ? '' : $this->line);
+            } elseif ($this->lineTooLong) {
                 if ($this->loginStage === 'application') {
                     $this->printLine('Entry too long. Try again.');
                     $this->applicationPrompt();
@@ -794,6 +798,33 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
             }
         }
+    }
+
+    private function passwordInput(string $line): void
+    {
+        $notice = 'Password change cancelled.';
+        if ($line !== '' && strcasecmp($line, '/ABORT') !== 0) {
+            if ($this->loginStage === 'change-current') {
+                $this->oldPassword = $line;
+                $this->loginStage = 'change-new';
+                $this->output .= CM_FIDO_Terminal_Callers::passwordLabel() . ': ';
+                return;
+            }
+            if ($this->loginStage === 'change-new') {
+                $this->newPassword = $line;
+                $this->loginStage = 'change-confirm';
+                $this->output .= 'Confirm new password: ';
+                return;
+            }
+            $notice = 'Password unchanged. Check your current password, password rules and confirmation.';
+            if (hash_equals($this->newPassword, $line)
+                && CM_FIDO_Terminal_Callers::changePassword($this->packetId, $this->oldPassword, $line)) {
+                $notice = 'Terminal password changed.';
+            }
+        }
+        $this->oldPassword = $this->newPassword = $this->loginStage = '';
+        $this->printLine($notice);
+        $this->prompt();
     }
 
     private function loginInput(string $line): void
@@ -2161,6 +2192,17 @@ final class CM_FIDO_Packet_Terminal_Session
 
     private function dispatchNode(string $command, string $argument): void
     {
+        if (in_array($command, ['PASSWD','PASSWORD'], true)) {
+            if ($argument !== '' || !$this->terminalCaller || $this->packet
+                || empty(CM_FIDO_BPQ_Import::identity_by_id($this->packetId)->caller_login)) {
+                $this->printLine('Use PASSWD without arguments on a private terminal login with a terminal caller account.');
+                return;
+            }
+            $this->loginStage = 'change-current';
+            $this->printLine('Terminal password only. Use a secure connection. /ABORT cancels.');
+            $this->output .= 'Current password: ';
+            return;
+        }
         if ($this->pendingCaller && !in_array($command, ['', '?', 'HELP', 'FIDO', 'BBS', 'INFO', 'PORTS', 'VERSION', 'STATUS'], true)) {
             $this->printLine('Approval pending. Use BBS to read or send to SYSOP, or FIDO to read netmail and echomail.');
             return;
@@ -2174,6 +2216,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 return;
             case '?':
             case 'HELP':
+                if ($this->terminalCaller && !$this->packet) $this->printLine('PASSWD - Change terminal password');
                 $this->printScreenHelp();
                 if (!$this->menuEnabled() && $this->hasCustomScreen('node')) {
                     $this->showNodeScreen();
@@ -3145,9 +3188,13 @@ final class CM_FIDO_Packet_Terminal_Session
         if (in_array($command, ['?', 'HELP'], true)) {
             $this->printLine('BLOG HELP - Read or publish MICROBLOG posts.');
         }
-        if ($this->usesLocalCallerMailbox()) {
+        $nativeSender = $this->terminalCaller && !$this->pendingCaller && !$this->userId && $this->callsign !== '';
+        $compose = in_array($command, ['SP','SB','S'], true)
+            || ($command === 'SR' && $this->bulletinArea !== '');
+        if ($this->usesLocalCallerMailbox() && !($nativeSender && $compose)) {
             if (in_array($command, ['?', 'HELP'], true)) {
                 $this->printLine('AREAS / AREA tag / AREA -, L [number or range], R number, LP / RP number, SP SYSOP, SYSOPMAIL [number], QWK, NODE, BYE');
+                if ($nativeSender) $this->printLine('SP callsign[@route] - personal packet mail. AREA tag then SB [@route] - post a bulletin. Permissions required.');
                 if ($this->hasBbsDirectory()) {
                     $this->printLine(CM_FIDO_Native_Help::BBS_DIRECTORY);
                 }
@@ -3270,11 +3317,12 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'SR':
             case 'SRP':
             case 'REPLY':
-                $draft = CM_FIDO_Packet_Terminal_Data::draft($this->userId, $command, $argument, $this->bulletinArea);
+                $draft = CM_FIDO_Packet_Terminal_Data::draft($this->userId, $command, $argument, $this->bulletinArea, $nativeSender ? $this->packetId : 0);
                 if (!is_array($draft)) {
                     $this->printLine($draft);
                     return;
                 }
+                if ($nativeSender) $draft['packet_author'] = $this->packetId;
                 $this->draft = $draft;
                 $target = $draft['area'] !== '' ? $draft['area'] : $draft['recipient'];
                 $this->printLine($target !== '' ? 'Compose to ' . $target . ($draft['route'] !== '' ? '@' . $draft['route'] : '') : 'Compose personal mail');
@@ -3523,7 +3571,7 @@ final class CM_FIDO_Packet_Terminal_Session
             } else {
                 $result = !empty($draft['nts'])
                     ? CM_FIDO_Packet_NTS::originate($this->userId, $draft['recipient'], $draft['subject'], $draft['body'])
-                    : CM_FIDO_Packet_Terminal_Data::submit($this->userId, $draft);
+                    : CM_FIDO_Packet_Terminal_Data::submit($this->userId, $draft, (int)($draft['packet_author'] ?? 0));
             }
         } catch (Throwable $error) {
             $this->printLine('Delivery status is unknown. Check the outbox before resending.');

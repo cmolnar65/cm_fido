@@ -384,9 +384,10 @@ final class CM_FIDO_Packet_Terminal_Data
     }
 
     /** Prepare a new or reply draft using only the caller's mailbox or selected area. */
-    public static function draft(int $user, string $command, string $argument, string $area)
+    public static function draft(int $user, string $command, string $argument, string $area, int $caller = 0)
     {
-        $profile = CM_FIDO_Packet_Users::terminal_profile($user);
+        $profile = $caller ? (CM_FIDO_Terminal_Callers::packetSender($caller)['profile'] ?? null)
+            : CM_FIDO_Packet_Users::terminal_profile($user);
         if (!$profile) {
             return 'Sign in as an approved linked packet user.';
         }
@@ -401,7 +402,7 @@ final class CM_FIDO_Packet_Terminal_Data
             if (!CM_FIDO_Packet_Bulletins::find_enabled_area($selected)) {
                 return 'The selected bulletin area is unavailable.';
             }
-            if (!CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($user)) {
+            if (!CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($user, $caller)) {
                 return 'Your packet profile cannot post bulletins.';
             }
         } elseif (empty($profile->permit_email)) {
@@ -413,7 +414,7 @@ final class CM_FIDO_Packet_Terminal_Data
             if (!preg_match('/^([1-9][0-9]{0,9})(?: +@([^\s@]{1,128}))?$/D', $argument, $reply)) {
                 return 'Use ' . $command . ' message-number [@route].';
             }
-            $message = self::message($user, $selected, (int) $reply[1]);
+            $message = self::message($user, $selected, (int) $reply[1], $caller);
             if (!$message) {
                 return 'Message unavailable in this mailbox or area.';
             }
@@ -494,9 +495,9 @@ final class CM_FIDO_Packet_Terminal_Data
         return [strtoupper($parts[1]), strtoupper($parts[3] ?? '')];
     }
 
-    public static function submit(int $user, array $draft)
+    public static function submit(int $user, array $draft, int $caller = 0)
     {
-        if (!CM_FIDO_Packet_Users::terminal_profile($user)) {
+        if ($caller ? !CM_FIDO_Terminal_Callers::packetSender($caller) : !CM_FIDO_Packet_Users::terminal_profile($user)) {
             return new WP_Error('packet_terminal_sign_in', __('Sign in as an approved linked packet user.', 'anything-goes-bbs'));
         }
         $body = $draft['body'];
@@ -504,8 +505,8 @@ final class CM_FIDO_Packet_Terminal_Data
             $body = rtrim($body, "\r\n") . str_replace("\n", "\r\n", $draft['quote']);
         }
         return $draft['area'] === ''
-            ? CM_FIDO_Packet_Users::submit_personal($user, $draft['recipient'], $draft['route'], $draft['subject'], $body)
-            : CM_FIDO_Packet_Bulletins::submit_bulletin($user, $draft['area'], $draft['route'], $draft['subject'], $body);
+            ? CM_FIDO_Packet_Users::submit_personal($user, $draft['recipient'], $draft['route'], $draft['subject'], $body, false, [], $caller > 0, 0, $caller)
+            : CM_FIDO_Packet_Bulletins::submit_bulletin($user, $draft['area'], $draft['route'], $draft['subject'], $body, 0, $caller);
     }
 
     private static function message(int $user, string $area, int $number, int $caller = 0): array

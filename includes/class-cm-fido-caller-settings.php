@@ -65,6 +65,8 @@ final class CM_FIDO_Caller_Settings
         }
         $identity = $caller['packet_id'] ? CM_FIDO_BPQ_Import::identity_by_id($caller['packet_id']) : null;
         $sender = $caller['user_id'] ? CM_FIDO_Packet_Users::approved_sender_for_user($caller['user_id']) : null;
+        $native = !$caller['user_id'] && !empty($identity->caller_login) ? (int)$identity->id : 0;
+        if ($native) $sender = CM_FIDO_Terminal_Callers::packetSender($native);
         $profile = $sender['profile'] ?? null;
         return [
             __('BBS verification', 'anything-goes-bbs') => $caller['verified'] ? __('Verified', 'anything-goes-bbs') : __('Awaiting verification', 'anything-goes-bbs'),
@@ -74,7 +76,7 @@ final class CM_FIDO_Caller_Settings
             __('Echomail posting', 'anything-goes-bbs') => $caller['verified'] ? __('Subscribed groups, subject to area rules', 'anything-goes-bbs') : __('Read only', 'anything-goes-bbs'),
             __('Packet Personal Mail (Permit Email)', 'anything-goes-bbs') => $profile && !empty($profile->permit_email)
                 ? __('Granted', 'anything-goes-bbs') : __('Requires an approved Packet profile and Permit Email', 'anything-goes-bbs'),
-            __('Packet bulletin posting', 'anything-goes-bbs') => $caller['user_id'] && CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($caller['user_id'])
+            __('Packet bulletin posting', 'anything-goes-bbs') => ($caller['user_id'] || $native) && CM_FIDO_Packet_Bulletins::user_can_compose_bulletins($caller['user_id'], $native)
                 ? __('Allowed in enabled areas', 'anything-goes-bbs') : __('Requires an approved callsign, Allow Sending Bulls, and station permission', 'anything-goes-bbs'),
         ];
     }

@@ -46,7 +46,7 @@ final class CM_FIDO_AXIP_Outbound
         global $wpdb;
         $target = ['peer'=>$peer,'transport'=>$transport,'digest'=>hash('sha256',(string)$row->raw_message),'id'=>(int)$row->id, 'bid'=>(string)$row->bid_key, 'delivery'=>isset($row->delivery_peer),
             'partner'=>(string)($row->delivery_peer ?? $row->route_peer), 'route'=>(string)$row->route_target,
-            'forward_bid'=>$row->message_type !== 'B' || (int)$row->from_user_id !== 0];
+            'forward_bid'=>$row->message_type !== 'B' || (int)$row->from_user_id !== 0 || !empty($row->from_packet_id)];
         if (!$target['bid'] || strlen($target['bid']) > 40 || !CM_FIDO_FBB_Recovery_DB::install()) return null;
         $attempt = new self(bin2hex(random_bytes(32)), $target);
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Control the transaction on the same database connection as the guarded writes.

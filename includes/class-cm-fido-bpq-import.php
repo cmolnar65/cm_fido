@@ -584,7 +584,17 @@ final class CM_FIDO_BPQ_Import
         return $prefix > 0 ? sprintf('%d%010d', $prefix, $suffix) : (string) $suffix;
     }
 
-    private static function render_imported_flags(?string $stored): void
+    public static function editedFlags(?string $flags, array $submitted, int $ssid): ?string
+    {
+        $word = (self::low_flag_word($flags) & ~0xF0000000) | ((int) $ssid << 28);
+        foreach (self::imported_flag_fields() as $key => [$bit, , $inverted]) {
+            $enabled = ($submitted[$key] ?? '') === '1';
+            $word = ($enabled !== $inverted) ? ($word | $bit) : ($word & ~$bit);
+        }
+        return self::update_imported_flag_word($flags, $word);
+    }
+
+    public static function render_imported_flags(?string $stored, string $suffix = ''): void
     {
         $word = self::low_flag_word($stored);
         echo '<tr><th scope="row">' . esc_html__('BPQ user flags', 'anything-goes-bbs') . '</th><td><fieldset>';
@@ -595,10 +605,10 @@ final class CM_FIDO_BPQ_Import
             printf('<label><input type="checkbox" name="bpq_flags[%1$s]" value="1"%2$s /> %3$s</label><br />',
                 esc_attr($key), checked($enabled, true, false), esc_html($label));
         }
-        echo '<label for="cm-fido-bpq-aprs-ssid">' . esc_html__('APRS SSID', 'anything-goes-bbs') . '</label> ';
-        printf('<input id="cm-fido-bpq-aprs-ssid" name="bpq_aprs_ssid" type="number" min="0" max="15" step="1" value="%d" />',
+        echo '<label for="cm-fido-bpq-aprs-ssid' . esc_attr($suffix) . '">' . esc_html__('APRS SSID', 'anything-goes-bbs') . '</label> ';
+        printf('<input id="cm-fido-bpq-aprs-ssid' . esc_attr($suffix) . '" name="bpq_aprs_ssid" type="number" min="0" max="15" step="1" value="%d" />',
             (int) (($word >> 28) & 15));
-        echo '</fieldset><p class="description">' . esc_html__('These settings apply to the imported packet identity. BPQ flags without an Anything Goes BBS equivalent are stored for compatibility.', 'anything-goes-bbs') . '</p>';
+        echo '</fieldset><p class="description">' . esc_html__('These settings apply to this packet identity. BPQ flags without an Anything Goes BBS equivalent are stored for compatibility.', 'anything-goes-bbs') . '</p>';
         echo '<p>' . esc_html__('Saved numeric BPQ flags', 'anything-goes-bbs') . ' <code>' . esc_html($stored ?? '—') . '</code></p></td></tr>';
     }
 
@@ -631,12 +641,7 @@ final class CM_FIDO_BPQ_Import
                 self::redirect_identity_editor($identity_id, 'error');
             }
 
-            $word = (self::low_flag_word($flags) & ~0xF0000000) | ((int) $ssid << 28);
-            foreach (self::imported_flag_fields() as $key => [$bit, , $inverted]) {
-                $enabled = ($submitted[$key] ?? '') === '1';
-                $word = ($enabled !== $inverted) ? ($word | $bit) : ($word & ~$bit);
-            }
-            $flags = self::update_imported_flag_word($flags, $word);
+            $flags = self::editedFlags($flags, $submitted, (int)$ssid);
         }
         $link_user_id = absint($_POST['wordpress_user_id'] ?? 0);
         if (!self::valid_call($call) || $name === '') {

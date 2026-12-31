@@ -176,7 +176,17 @@ Enter `STATUS` at the node prompt to see the approval state. While pending you c
 
 On the web BBS home, **Contact Sysop** opens a private local conversation. Sysops read and answer these messages under **Anything Goes BBS → Users & Security → Caller directory → Terminal callers**. If a sysop links your terminal account to a WordPress account, both logins remain available and use the same account approval and SYSOP conversation. In the terminal BBS, `SYSOPMAIL` lists that conversation's SYSOP replies and `SYSOPMAIL n` reads one. A verified caller without an approved callsign can post to subscribed echomail groups and send FidoNet netmail. Posting Packet bulletins or sending Packet Personal Mail also requires the corresponding Packet profile permissions.
 
-Approval enables normal FidoNet terminal access for the account. Linked Chat requires an approved callsign. Terminal-native BBS personal mail covers local correspondence with the sysop. WordPress and its linked Packet Personal Mail workflows use separate account credentials.
+Approval enables normal FidoNet terminal access. Linked Chat requires an approved callsign. With an approved terminal callsign and **Permit Email**, enter `BBS` and use `SP callsign[@route]` to send packet personal mail. With **Allow sending bulletins**, select `AREA tag` and enter `SB` to post if the station permits it. These commands do not require a WordPress account. Incoming Packet Personal Mail still uses linked packet profiles. Local SYSOP correspondence remains available separately.
+
+### Change a terminal password
+
+On a private, protected connection, enter `PASSWD` or `PASSWORD` alone at the Node prompt. Enter the current terminal password and the new password twice. Follow the station's length and character rules. Use `/ABORT` to cancel. The server suppresses input echo, but plain Telnet does not encrypt the connection. This command is unavailable on packet radio. If you forgot your password, contact the sysop privately for a reset.
+
+### Manage an approved caller
+
+In **Anything Goes BBS → Users & Security → Caller directory**, expand the approved login under **Terminal callers and web SYSOP mail**. On the packet identity card choose **Edit User**. Check the callsign, profile and packet flags, then select **Save User**. **Excluded** blocks login until cleared. A caller can have a terminal account without a callsign, but needs a callsign for packet sending. The BPQ SYSOP flag does not confer WordPress administration privileges. A linked WordPress packet profile controls its own sending permissions.
+
+For a forgotten password, verify the caller's identity, enter a replacement in both password fields and save. Give the replacement to the caller privately and ask them to change it with `PASSWD`. Existing passwords cannot be displayed. Leave both fields empty to keep the current password. A terminal reset leaves WordPress credentials unchanged.
 
 ## Find your way around
 

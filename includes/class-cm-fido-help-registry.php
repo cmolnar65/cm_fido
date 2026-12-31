@@ -50,6 +50,7 @@ final class CM_FIDO_Help_Registry
                     'HELP MENU' => __('List entry help for the current menu.', 'anything-goes-bbs'),
                     'BBS / FIDO' => __('Enter packet or FidoNet mail. NODE returns. At the node B or BYE logs off.', 'anything-goes-bbs'),
                     'GUIDE NEWS' => __('Read station news.', 'anything-goes-bbs'),
+                    'PASSWD' => __('At the Node prompt, terminal callers can change their terminal password over a private connection. Enter the current password, then the new one twice. Use /ABORT to cancel. Ask the sysop for a reset if you forgot it.', 'anything-goes-bbs'),
                     'GUIDE PROFILE' => __('Check account settings. Use SETTINGS HELP for preferences.', 'anything-goes-bbs'),
                     'GUIDE AREAS' => __('Scan and subscribe to message areas. FIND text searches loaded graphical headers.', 'anything-goes-bbs'),
                 ],
@@ -629,6 +630,7 @@ final class CM_FIDO_Help_Registry
         if (CM_FIDO_QWKNet::mailConfigured()) $modes['QWKnet'] = [0];
         $verified = ($user || $packet) && CM_FIDO_Terminal_Callers::verified($user,$packet);
         $profile = $user ? CM_FIDO_Packet_Users::terminal_profile($user) : null;
+        $packetProfile = $user ? $profile : ($packet && $verified ? (CM_FIDO_Terminal_Callers::packetSender($packet)['profile'] ?? null) : null);
         $aprsIdentity = $user && isset($modes['APRS']) ? CM_FIDO_APRS_Messages::identity($user) : '';
         $access = [];
         foreach ($modes as $mode=>$modePorts) {
@@ -642,7 +644,8 @@ final class CM_FIDO_Help_Registry
             $denied = match (true) {
                 !$user && !$packet => __('sign in to send', 'anything-goes-bbs'),
                 !$verified && $mode!=='Local' => __('caller approval is required to send', 'anything-goes-bbs'),
-                in_array($mode,['Packet','JS8','Internet'],true) && empty($profile->permit_email) => __('an approved Packet profile with Permit Email is required', 'anything-goes-bbs'),
+                $mode==='Packet' && empty($packetProfile->permit_email) => __('an approved callsign and Permit Email are required', 'anything-goes-bbs'),
+                in_array($mode,['JS8','Internet'],true) && empty($profile->permit_email) => __('an approved Packet profile with Permit Email is required', 'anything-goes-bbs'),
                 $mode==='Internet' && !CM_FIDO_ISP_Mail::allowed($user) => __('the station must authorize this callsign for Internet mail', 'anything-goes-bbs'),
                 $mode==='APRS' && !$aprsIdentity => __('an approved APRS identity is required', 'anything-goes-bbs'),
                 $mode==='Winlink' && (empty($winlink['outbound']) || !$profile) => __('outbound Winlink and an authorized mailbox are required', 'anything-goes-bbs'),

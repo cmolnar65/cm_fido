@@ -21,7 +21,7 @@ require_once __DIR__ . '/class-cm-fido-packet-report.php';
 
 final class CM_FIDO_Packet_Bulletins
 {
-    private const DB_VERSION = '16';
+    private const DB_VERSION = '17';
     private const DB_VERSION_OPTION = 'cm_fido_packet_mail_db_version';
     private const ROUTE_VERSION = '4';
     private const ROUTE_VERSION_OPTION = 'cm_fido_packet_bulletin_route_version';
@@ -161,8 +161,8 @@ final class CM_FIDO_Packet_Bulletins
             return;
         }
 
-        // Received bulletins have a stored BID and no local WordPress author.
-        if ($row->message_type === 'B' && (int) $row->from_user_id === 0) {
+        // Received bulletins have a stored BID and no local author.
+        if ($row->message_type === 'B' && (int) $row->from_user_id === 0 && empty($row->from_packet_id)) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
             if (!self::sync_bulletin_deliveries($row, $routes) || $wpdb->query('COMMIT') === false) {
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- This statement controls the current database transaction.
@@ -176,8 +176,11 @@ final class CM_FIDO_Packet_Bulletins
         $profile = $wpdb->get_row($wpdb->prepare(
             "SELECT callsign,approval_status,permit_email,allow_sending_bulls FROM %i WHERE user_id=%d LIMIT 1",
             $profile_table, (int) $row->from_user_id));
+        if (!empty($row->from_packet_id)) {
+            $profile = self::callerProfile((int)$row->from_packet_id, $row->from_callsign);
+        }
         $current_sender = is_object($profile) ? strtoupper(trim((string) $profile->callsign)) : '';
-        $system_notice = $row->message_type === 'P' && (int) $row->from_user_id === 0
+        $system_notice = $row->message_type === 'P' && (int) $row->from_user_id === 0 && empty($row->from_packet_id)
             && ($row->area_tag === 'SYSTEM-NONDELIVERY' || (class_exists('CM_FIDO_Packet_WP_Outbound')
                 && (CM_FIDO_Packet_WP_Outbound::is_publish($row->area_tag) || $row->area_tag === CM_FIDO_Packet_WP_Outbound::TRANSIT)));
         $permission = $system_notice || (is_object($profile)
@@ -353,7 +356,7 @@ final class CM_FIDO_Packet_Bulletins
         if ($was_inserted) {
             $users_table = $wpdb->prefix . 'cm_fido_packet_users';
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-            $out_count = $wpdb->query($wpdb->prepare("UPDATE %i SET messages_out=messages_out+1 WHERE user_id=%d", $users_table, (int) $row->from_user_id));
+            $out_count = !empty($row->from_packet_id) ? 0 : $wpdb->query($wpdb->prepare("UPDATE %i SET messages_out=messages_out+1 WHERE user_id=%d", $users_table, (int) $row->from_user_id));
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $in_count = $wpdb->query($wpdb->prepare("UPDATE %i SET messages_in=messages_in+1 WHERE user_id=%d", $users_table, $recipient_id));
             if ($out_count === false || $in_count === false) {
@@ -451,7 +454,7 @@ final class CM_FIDO_Packet_Bulletins
             FROM %i WHERE bid_key=%s AND message_type='B'", self::incoming_table(), $bid)[0] ?? null;
         $registry = $read("SELECT storage_type,state,source_map_peer,source_bbs,received_at,updated_at
             FROM %i WHERE bid_key=%s AND message_type='B'", self::bids_table(), $bid)[0] ?? null;
-        $outbox = $read("SELECT id,area_tag,authored_route,route_target,route_peer,route_lines,subject,from_user_id,from_callsign,
+        $outbox = $read("SELECT id,area_tag,authored_route,route_target,route_peer,route_lines,subject,from_user_id,from_packet_id,from_callsign,
             raw_headers,raw_message,state,state_detail,last_error,created_at,updated_at,sent_at FROM %i WHERE bid_key=%s AND message_type='B'",
             self::outgoing_table(), $bid)[0] ?? null;
         $quarantine = $read("SELECT area_tag,reason,detail,source_map_peer,source_bbs,received_at FROM %i WHERE bid=%s AND message_type='B'
@@ -484,7 +487,7 @@ final class CM_FIDO_Packet_Bulletins
         $history = self::bulletin_route_history((string) ($outbox->route_lines ?? ''), (string) ($bulletin->body ?? ''));
         $source = (string) ($bulletin->source_map_peer ?? $incoming->source_map_peer ?? $registry->source_map_peer ?? '');
         $sourceBbs = (string) ($bulletin->source_bbs ?? $incoming->source_bbs ?? $registry->source_bbs ?? '');
-        $received = $outbox ? (int) $outbox->from_user_id === 0 : ($source !== '' || $sourceBbs !== '');
+        $received = $outbox ? (int) $outbox->from_user_id === 0 && empty($outbox->from_packet_id) : ($source !== '' || $sourceBbs !== '');
         $cardHistory = $received
             ? ($outbox ? (string) $outbox->route_lines : $history . "\n" . $source)
             : self::bulletin_route_history((string) ($outbox->route_lines ?? ''), (string) ($outbox->raw_message ?? $bulletin->body ?? ''));
@@ -1712,12 +1715,12 @@ final class CM_FIDO_Packet_Bulletins
         return self::user_can_compose_bulletins(get_current_user_id());
     }
 
-    public static function user_can_compose_bulletins(int $user_id): bool
+    public static function user_can_compose_bulletins(int $user_id, int $caller = 0): bool
     {
         if (!class_exists('CM_FIDO_Packet_Users')) {
             return false;
         }
-        $sender = CM_FIDO_Packet_Users::approved_sender_for_user($user_id);
+        $sender = $caller ? CM_FIDO_Terminal_Callers::packetSender($caller) : CM_FIDO_Packet_Users::approved_sender_for_user($user_id);
         $settings = get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, CM_FIDO_Packet_Mail_Settings::defaults());
         return is_array($sender)
             && !empty($sender['profile']->allow_sending_bulls)
@@ -1837,9 +1840,9 @@ final class CM_FIDO_Packet_Bulletins
     }
 
     /** Validate and submit a local bulletin and its private forwarding entry. */
-    public static function submit_bulletin(int $user_id, string $area_tag, string $route, string $subject, string $body, int $expected_area_id = 0)
+    public static function submit_bulletin(int $user_id, string $area_tag, string $route, string $subject, string $body, int $expected_area_id = 0, int $caller = 0)
     {
-        if (!self::user_can_compose_bulletins($user_id)) {
+        if (!self::user_can_compose_bulletins($user_id, $caller)) {
             return new WP_Error('packet_bulletin_forbidden', __('An approved packet profile with Allow Sending Bulls is required to post.', 'anything-goes-bbs'));
         }
         $settings = get_option(CM_FIDO_Settings::OPTION_NAME, CM_FIDO_Settings::defaults());
@@ -1856,7 +1859,7 @@ final class CM_FIDO_Packet_Bulletins
             return new WP_Error('packet_bulletin_content', __('Select an existing enabled area, enter a subject and message, and check the optional route.', 'anything-goes-bbs'));
         }
 
-        $sender = CM_FIDO_Packet_Users::approved_sender_for_user($user_id);
+        $sender = $caller ? CM_FIDO_Terminal_Callers::packetSender($caller) : CM_FIDO_Packet_Users::approved_sender_for_user($user_id);
         if (!$sender) {
             return new WP_Error('packet_sender_not_approved', __('An approved packet callsign is required to post.', 'anything-goes-bbs'));
         }
@@ -1878,7 +1881,7 @@ final class CM_FIDO_Packet_Bulletins
         $queued = self::enqueue_outgoing_message([
             'message_type' => 'B',
             'bid' => $bid,
-            'from_user_id' => $user_id,
+            'from_user_id' => $user_id, 'from_packet_id' => $caller,
             'from_callsign' => (string) $sender['callsign'],
             'area_tag' => $area_tag,
             'route_target' => $route,
@@ -2295,6 +2298,12 @@ final class CM_FIDO_Packet_Bulletins
         ];
     }
 
+    private static function callerProfile(int $id, string $callsign): ?object
+    {
+        $sender = CM_FIDO_Terminal_Callers::packetSender($id);
+        return $sender && $sender['callsign'] === $callsign ? $sender['profile'] : null;
+    }
+
     /**
      * Add one fully composed message to the private packet outbox and reserve
      * its BID globally so a copy returning from a peer is recognized as a
@@ -2311,6 +2320,7 @@ final class CM_FIDO_Packet_Bulletins
         $type = strtoupper(trim((string) ($message['message_type'] ?? '')));
         $bid = strtoupper(trim((string) ($message['bid'] ?? '')));
         $from_user_id = absint($message['from_user_id'] ?? 0);
+        $caller = absint($message['from_packet_id'] ?? 0);
         $from_call = strtoupper(trim((string) ($message['from_callsign'] ?? '')));
         $to_call = strtoupper(trim((string) ($message['to_callsign'] ?? '')));
         $route_value = trim((string) ($message['route_target'] ?? ''));
@@ -2332,7 +2342,7 @@ final class CM_FIDO_Packet_Bulletins
         $raw_message = (string) ($message['raw_message'] ?? '');
         $publish_local_bulletin = $type === 'B' && !empty($message['publish_local_bulletin']);
 
-        if (!in_array($type, ['P', 'B'], true) || $bid === '' || strlen($bid) > 64 || $from_user_id < 1 || $from_call === '' || $raw_message === '') {
+        if (!in_array($type, ['P', 'B'], true) || $bid === '' || strlen($bid) > 64 || ($caller ? ($from_user_id || !self::mailboxPortColumn()) : !$from_user_id) || $from_call === '' || $raw_message === '') {
             return new WP_Error('invalid_packet_outgoing_message', __('The packet message is incomplete or invalid.', 'anything-goes-bbs'));
         }
         if (($type === 'P' && $to_call === '') || ($type === 'B' && $area_tag === '')) {
@@ -2342,16 +2352,20 @@ final class CM_FIDO_Packet_Bulletins
             return new WP_Error('invalid_packet_bulletin_body', __('A bulletin message body is required.', 'anything-goes-bbs'));
         }
 
-        $sender = CM_FIDO_Packet_Users::resolve_personal_recipient($from_call);
-        if ((int) ($sender['user_id'] ?? 0) !== $from_user_id || (string) ($sender['status'] ?? '') !== 'approved') {
-            return new WP_Error('packet_sender_not_approved', __('An approved packet callsign is required to send packet messages.', 'anything-goes-bbs'));
-        }
+        if ($caller) {
+            $profile = self::callerProfile($caller, $from_call);
+        } else {
+            $sender = CM_FIDO_Packet_Users::resolve_personal_recipient($from_call);
+            if ((int) ($sender['user_id'] ?? 0) !== $from_user_id || (string) ($sender['status'] ?? '') !== 'approved') {
+                return new WP_Error('packet_sender_not_approved', __('An approved packet callsign is required to send packet messages.', 'anything-goes-bbs'));
+            }
 
-        $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $profile = $wpdb->get_row($wpdb->prepare(
-            "SELECT approval_status, permit_email, allow_sending_bulls FROM %i WHERE user_id=%d LIMIT 1",
-            $profile_table, $from_user_id));
+            $profile_table = $wpdb->prefix . 'cm_fido_packet_users';
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+            $profile = $wpdb->get_row($wpdb->prepare(
+                "SELECT approval_status, permit_email, allow_sending_bulls FROM %i WHERE user_id=%d LIMIT 1",
+                $profile_table, $from_user_id));
+        }
         $allowed = is_object($profile)
             && (string) $profile->approval_status === 'approved'
             && ($type === 'P' ? !empty($profile->permit_email) : !empty($profile->allow_sending_bulls));
@@ -2436,7 +2450,7 @@ final class CM_FIDO_Packet_Bulletins
             $bulletin_id = (int) $wpdb->insert_id;
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Write the plugin record directly through wpdb so other processes see the change.
-        $inserted = $wpdb->insert($outgoing, ($mailPort ? ['mail_port'=>$mailPort] : []) + [
+        $inserted = $wpdb->insert($outgoing, ($caller ? ['from_packet_id'=>$caller] : []) + ($mailPort ? ['mail_port'=>$mailPort] : []) + [
             'bid_key' => $bid,
             'message_type' => $type,
             'from_user_id' => $from_user_id,
@@ -2784,7 +2798,7 @@ final class CM_FIDO_Packet_Bulletins
             // Older queue rows used route_target for the selected peer. Recover the authored @ from the envelope.
             $distribution = strtoupper(trim($match[1]));
         }
-        $received = isset($row->from_user_id) && (int) $row->from_user_id === 0;
+        $received = isset($row->from_user_id) && (int) $row->from_user_id === 0 && empty($row->from_packet_id);
         $history = $received ? (string) $row->route_lines
             : self::bulletin_route_history((string) $row->route_lines, (string) ($row->raw_message ?? ''));
         $peers = self::bulletin_forwarding_partners((string) $row->area_tag, $distribution, $history, $routes, $received);
@@ -3086,6 +3100,7 @@ final class CM_FIDO_Packet_Bulletins
             bid_key varchar(64) NOT NULL,
             message_type char(1) NOT NULL,
             from_user_id bigint(20) unsigned NOT NULL,
+            from_packet_id bigint(20) unsigned NOT NULL DEFAULT 0,
             from_callsign varchar(128) NOT NULL DEFAULT '',
             to_callsign varchar(128) NOT NULL DEFAULT '',
             area_tag varchar(64) NOT NULL DEFAULT '',

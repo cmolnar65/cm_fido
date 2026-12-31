@@ -21,6 +21,7 @@ final class CM_FIDO_Terminal_Callers
             add_action($prefix . self::FORM, [self::class, 'application']);
         }
         add_action('admin_post_cm_fido_contact_sysop', [self::class, 'contactSysop']);
+        add_action('admin_post_cm_fido_edit_caller', [self::class, 'editCaller']);
         add_action('admin_post_cm_fido_terminal_review', [self::class, 'review']);
     }
 
@@ -48,7 +49,7 @@ final class CM_FIDO_Terminal_Callers
             ?? self::PASSWORD_MIN_DEFAULT;
     }
 
-    private static function passwordLabel(): string
+    public static function passwordLabel(): string
     {
         return sprintf('New password (%d-%d characters, uppercase, lowercase, and number only)',
             self::passwordMinimum(), self::PASSWORD_MAX);
@@ -417,6 +418,146 @@ final class CM_FIDO_Terminal_Callers
         echo '</form>';
     }
 
+    /** Use the existing identity and flags, never a fabricated WordPress user ID. */
+    public static function packetSender(int $id): ?array
+    {
+        $row = $id > 0 ? CM_FIDO_BPQ_Import::identity_by_id($id) : null;
+        if (!self::active($row) || !$row->approved || empty($row->caller_login) || $row->wordpress_user_id
+            || empty($row->callsign) || !self::availableCall($row->callsign, $id)) return null;
+        $profile = (object) CM_FIDO_BPQ_Import::profile_flags((int)$row->source_flags);
+        $profile->callsign = $row->callsign;
+        $profile->approval_status = 'approved';
+        return ['profile'=>$profile, 'callsign'=>$row->callsign];
+    }
+
+    public static function changePassword(int $id, string $current, string $new): bool
+    {
+        global $wpdb;
+        $row = CM_FIDO_BPQ_Import::identity_by_id($id);
+        if (!self::active($row) || empty($row->caller_login) || !self::applicationField('password', $new)
+            || strlen($current) > self::PASSWORD_MAX || !password_verify($current, $row->caller_password_hash)) return false;
+        return 1 === $wpdb->update(CM_FIDO_BPQ_Import::users_table(), [
+            'caller_password_hash'=>password_hash($new, PASSWORD_DEFAULT), 'updated_at'=>current_time('mysql', true),
+        ], ['id'=>$id, 'caller_password_hash'=>$row->caller_password_hash, 'caller_state'=>$row->caller_state]);
+    }
+
+    private const PROFILE = [
+        'full_name' => ['full_name','Full name',128],
+        'email' => ['caller_email','Email',254],
+        'qth' => ['caller_qth','QTH / location',128],
+        'postal_code' => ['postal_code','ZIP / postal code',32],
+        'callsign' => ['callsign','Callsign',6],
+        'home_bbs' => ['home_bbs','Home BBS',128],
+        'qra' => ['qra','QRA / locator',16],
+    ];
+
+    private static function editorNonce(object $row): string
+    {
+        // Invalidate a stale editor if another operator or the caller changed this record.
+        return 'cm_fido_edit_caller_' . $row->id . '_' . hash('sha256', serialize((array) $row));
+    }
+
+    private static function identityCard(object $row): void
+    {
+        $id = (int) $row->id;
+        $flags = CM_FIDO_BPQ_Import::profile_flags((int) $row->source_flags);
+        echo '<section class="postbox" style="padding:1rem"><h3>Packet identity #' . esc_html((string)$id) . ' · '
+            . esc_html($row->callsign ?: $row->caller_login) . '</h3>';
+        echo '<p>' . esc_html(implode(' · ', [
+            $row->full_name, $row->wordpress_user_id ? 'WordPress #' . $row->wordpress_user_id : 'Terminal only',
+            $flags['excluded'] ? 'Excluded' : 'Approved',
+            $flags['permit_email'] ? 'Permit Email enabled' : 'Permit Email disabled',
+            $flags['allow_sending_bulls'] ? 'Bulletin posting enabled' : 'Bulletin posting disabled',
+        ])) . '</p>';
+        echo '<details><summary class="button button-secondary">Edit User</summary>';
+        echo '<form method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
+        wp_nonce_field(self::editorNonce($row), 'caller_nonce_' . $id, false);
+        echo '<input type="hidden" name="action" value="cm_fido_edit_caller"><input type="hidden" name="caller" value="' . esc_attr((string)$id) . '">';
+        echo '<p>Terminal login <strong>' . esc_html($row->caller_login) . '</strong></p>';
+        foreach (self::PROFILE as $field => [$column,$label,$max]) {
+            echo '<p><label>' . esc_html($label) . ' <input class="regular-text" name="' . esc_attr($field)
+                . '" maxlength="' . esc_attr((string)$max) . '" value="' . esc_attr((string)$row->$column)
+                . '"' . (in_array($field, ['full_name','email','qth','postal_code'], true) ? ' required' : '') . '></label></p>';
+        }
+        echo '<p>Packet sending requires an approved callsign. Permit Email enables SP and Allow sending bulletins enables SB. Linked packet profiles govern their own packet privileges. SYSOP flags do not grant WordPress administrator access.</p>';
+        echo '<table class="form-table" role="presentation"><tbody>';
+        CM_FIDO_BPQ_Import::render_imported_flags($row->source_flags, 'caller-' . $id);
+        echo '</tbody></table>';
+        echo '<h4>Reset terminal password</h4><p>Leave both fields blank to keep the password. The old password cannot be displayed. Callers can use PASSWD at the Node prompt. WordPress credentials are separate.</p>';
+        foreach (['replacement'=>self::passwordLabel(), 'confirmation'=>'Confirm new password'] as $name=>$label) {
+            echo '<p><label>' . esc_html($label) . ' <input type="password" autocomplete="new-password" maxlength="72" name="' . esc_attr($name) . '"></label></p>';
+        }
+        echo '<button type="submit" name="save_caller" value="1" class="button button-primary">Save User</button></form></details></section>';
+    }
+
+    /** Approval moves a caller behind all pending records, sometimes to another page. */
+    private static function returnToCard(int $id): void
+    {
+        global $wpdb;
+        $before = (int)$wpdb->get_var($wpdb->prepare(
+            "SELECT COUNT(*) FROM %i WHERE caller_state<>'' AND (caller_state='pending' OR id>%d)",
+            CM_FIDO_BPQ_Import::users_table(), $id
+        ));
+        wp_safe_redirect(add_query_arg(['page'=>'cm-fido-packet-users','caller_page'=>1 + intdiv($before,25),'saved_caller'=>$id],
+            admin_url('admin.php')) . '#caller-' . $id);
+        exit;
+    }
+
+    public static function editCaller(): void
+    {
+        if (!current_user_can('manage_options') || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
+            wp_die('Sysop access required.', '', ['response'=>403]);
+        }
+        $id = absint(self::posted($_POST['caller'] ?? null));
+        $row = CM_FIDO_BPQ_Import::identity_by_id($id);
+        if (!$row || !$row->caller_login || $row->caller_state !== 'approved' || !$row->approved) {
+            wp_die('Approved terminal caller required.', '', ['response'=>404]);
+        }
+        check_admin_referer(self::editorNonce($row), 'caller_nonce_' . $id);
+        $error = ['response'=>400,'back_link'=>true];
+        $changes = [];
+        foreach (self::PROFILE as $field => [$column,$label,$max]) {
+            $input = self::posted($_POST[$field] ?? null);
+            $value = $field === 'qra' ? strtoupper(sanitize_text_field($input)) : self::applicationField($field, $input);
+            if (!isset($_POST[$field]) || $value === null || strlen($value) > $max) {
+                wp_die(esc_html('Check ' . $label . '.'), '', $error);
+            }
+            $changes[$column] = $value;
+        }
+        $call = $changes['callsign'];
+        if ($call !== $row->callsign) {
+            $other = $call !== '' ? self::byLogin($call) : null;
+            if (($other && (int)$other->id !== $id) || !self::availableCall($call, $id)
+                || ($row->wordpress_user_id && CM_FIDO_Packet_Users::approved_sender_for_user((int)$row->wordpress_user_id))) {
+                wp_die('Check callsign ownership and linked packet profiles.', '', $error);
+            }
+        }
+        $changes['callsign_key'] = $call ?: 'CALLER:' . strtoupper($row->caller_login);
+        $changes['caller_requested_call'] = $call;
+        $ssid = self::posted($_POST['bpq_aprs_ssid'] ?? null);
+        $flags = wp_unslash($_POST['bpq_flags'] ?? []);
+        if (empty($_POST['save_caller']) || empty($_POST['edit_bpq_flags']) || !is_array($flags)
+            || !preg_match('/^(?:[0-9]|1[0-5])$/D', $ssid)) {
+            wp_die('Check packet flags and APRS SSID.', '', $error);
+        }
+        $changes['source_flags'] = CM_FIDO_BPQ_Import::editedFlags($row->source_flags, $flags, (int)$ssid);
+        $password = self::posted($_POST['replacement'] ?? null);
+        if ($password !== self::posted($_POST['confirmation'] ?? null) || ($password !== '' && !self::applicationField('password', $password))) {
+            wp_die(esc_html(self::passwordLabel() . '. Enter the same password twice.'), '', $error);
+        }
+        if ($password !== '') $changes['caller_password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+        $changes['updated_at'] = current_time('mysql', true);
+        global $wpdb;
+        $saved = $wpdb->update(CM_FIDO_BPQ_Import::users_table(), $changes, [
+            'id'=>$id,'caller_state'=>'approved','approved'=>1,'caller_login'=>$row->caller_login,
+            'caller_password_hash'=>$row->caller_password_hash,'updated_at'=>$row->updated_at,
+        ]);
+        if ($saved === false || (!$saved && (!($fresh = CM_FIDO_BPQ_Import::identity_by_id($id)) || self::editorNonce($row) !== self::editorNonce($fresh)))) {
+            wp_die('Could not save this caller. Reload the directory and check for changes.', '', $error);
+        }
+        self::returnToCard($id);
+    }
+
     public static function renderAdmin(): void
     {
         if (!current_user_can('manage_options')) {
@@ -432,13 +573,18 @@ final class CM_FIDO_Terminal_Callers
         $page = max(1, absint($_GET['caller_page'] ?? 1));
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
-            "SELECT id,caller_login,caller_state,full_name,caller_email,caller_qth,postal_code,caller_requested_call,home_bbs,wordpress_user_id
+            "SELECT *
              FROM %i WHERE caller_state<>'' ORDER BY (caller_state='pending') DESC,id DESC LIMIT 26 OFFSET %d",
             $users, min($page - 1, 1000000) * 25));
         foreach (array_slice((array) $rows, 0, 25) as $row) {
             $id = (int) $row->id;
             $account = $row->caller_login ?: (get_userdata((int) $row->wordpress_user_id)->user_login ?? 'WordPress #' . $row->wordpress_user_id);
-            echo '<details><summary>' . esc_html("$account — $row->caller_state") . '</summary>';
+            $saved = absint($_GET['saved_caller'] ?? 0) === $id;
+            echo '<details id="caller-' . esc_attr((string)$id) . '"' . ($saved ? ' open' : '') . '><summary>' . esc_html("$account — $row->caller_state") . '</summary>';
+            if ($row->caller_login && $row->caller_state === 'approved' && $row->approved) {
+                if ($saved) echo '<p role="status">Terminal caller saved.</p>';
+                self::identityCard($row);
+            }
             echo '<p>' . esc_html(implode(' · ', [$row->full_name, $row->caller_email, $row->caller_qth,
                 $row->postal_code, $row->caller_requested_call, $row->home_bbs])) . '</p>';
             $table = self::mailTable();
@@ -538,6 +684,7 @@ final class CM_FIDO_Terminal_Callers
                 }
                 if ($approve) {
                     CM_FIDO_EchoMail::adopt_packet_reader($id, (int) $row->wordpress_user_id);
+                    if ($row->caller_login) self::returnToCard($id);
                 }
             }
         }

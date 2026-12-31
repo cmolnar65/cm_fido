@@ -1459,7 +1459,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             return;
         }
         $b2 = $state['mode'] === 'FC';
-        $received = $type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0;
+        $received = $type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0 && empty($row->from_packet_id);
         $system_text = $type === 'P' && (int) ($row->from_user_id ?? 0) === 0
             && (in_array(($row->area_tag ?? ''), ['SYSTEM-NONDELIVERY', 'SYSTEM-WP-TRANSIT'], true)
                 || str_starts_with((string) ($row->area_tag ?? ''), 'SYSTEM-WP:'));
@@ -1807,16 +1807,27 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $table = CM_FIDO_Packet_Bulletins::outgoing_table();
         $deliveries = CM_FIDO_Packet_Bulletins::bulletin_deliveries_table();
         $profiles = $wpdb->prefix . 'cm_fido_packet_users';
+        // Keep native authors distinct from received bulletins and system notices.
+        $nativeJoin = $nativePersonal = $nativeBulletin = $noAuthor = '';
+        if (method_exists('CM_FIDO_Packet_Bulletins', 'mailboxPortColumn') && CM_FIDO_Packet_Bulletins::mailboxPortColumn()) {
+            $nativeJoin = $wpdb->prepare(" LEFT JOIN %i c ON q.from_user_id=0 AND c.id=q.from_packet_id
+                AND c.caller_state='approved' AND c.approved=1 AND c.caller_login IS NOT NULL
+                AND c.wordpress_user_id IS NULL AND c.callsign=q.from_callsign AND (c.source_flags & 1)=0",
+                CM_FIDO_BPQ_Import::users_table());
+            $noAuthor = ' AND q.from_packet_id=0';
+            $nativePersonal = ' OR (c.source_flags & 4096)<>0';
+            $nativeBulletin = ' OR (c.source_flags & 262144)=0';
+        }
         $types = (string) ($route['script_types'] ?? 'BPTR');
         $timing=class_exists('CM_FIDO_DB_Diagnostics',false);
         $started=$timing && strpos($types,'P')!==false ? CM_FIDO_DB_Diagnostics::begin() : 0;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $personal = strpos($types, 'P') === false ? [] : $wpdb->get_results($wpdb->prepare(
-            "SELECT q.* FROM %i q LEFT JOIN %i p ON p.user_id=q.from_user_id
+            "SELECT q.* FROM %i q LEFT JOIN %i p ON p.user_id=q.from_user_id {$nativeJoin}
              WHERE q.route_peer=%s AND q.message_type='P' AND q.state='ready_route'
-               AND ((q.from_user_id=0 AND q.area_tag='SYSTEM-NONDELIVERY')
-                    OR (q.from_user_id=0 AND (q.area_tag='SYSTEM-WP-TRANSIT' OR q.area_tag LIKE %s))
-                    OR (p.approval_status='approved' AND p.callsign=q.from_callsign AND p.permit_email=1))
+               AND ((q.from_user_id=0 {$noAuthor} AND q.area_tag='SYSTEM-NONDELIVERY')
+                    OR (q.from_user_id=0 {$noAuthor} AND (q.area_tag='SYSTEM-WP-TRANSIT' OR q.area_tag LIKE %s))
+                    OR (q.from_user_id<>0 AND p.approval_status='approved' AND p.callsign=q.from_callsign AND p.permit_email=1) {$nativePersonal})
              ORDER BY q.created_at,q.id LIMIT 50",
             $table, $profiles, $peer, 'SYSTEM-WP:%'
         ));
@@ -1828,10 +1839,10 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $bulletins = !$includeBulletins ? [] : $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
             "SELECT q.*,d.route_peer AS delivery_peer FROM %i d
              INNER JOIN %i q ON q.id=d.outgoing_id
-             LEFT JOIN %i p ON p.user_id=q.from_user_id
+             LEFT JOIN %i p ON p.user_id=q.from_user_id {$nativeJoin}
              WHERE d.route_peer=%s AND d.state='ready_route' AND q.message_type='B' AND q.state='ready_route'
-               AND ((q.from_user_id=0 AND %d=1)
-                   OR (q.from_user_id<>0 AND p.approval_status='approved' AND p.callsign=q.from_callsign AND p.allow_sending_bulls=1))
+               AND ((q.from_user_id=0 {$noAuthor} AND %d=1)
+                   OR (q.from_user_id<>0 AND p.approval_status='approved' AND p.callsign=q.from_callsign AND p.allow_sending_bulls=1) {$nativeBulletin})
              ORDER BY q.created_at,q.id LIMIT 50",
             $deliveries, $table, $profiles, $peer, !empty($route['forward_received_bulletins']) ? 1 : 0
         ));
@@ -1850,7 +1861,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             }
             if (isset($row->delivery_peer)) {
                 if (CM_FIDO_Packet_Bulletins::bulletin_matches_partner(
-                    (string) $row->area_tag, (string) $row->route_target, (string) $row->route_lines, $route, $transportPeer, (int) $row->from_user_id === 0
+                    (string) $row->area_tag, (string) $row->route_target, (string) $row->route_lines, $route, $transportPeer, (int) $row->from_user_id === 0 && empty($row->from_packet_id)
                 )) {
                     $row->route_peer = $row->delivery_peer;
                     return $row;
@@ -2236,7 +2247,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
             $updated = $wpdb->update(CM_FIDO_Packet_Bulletins::outgoing_table(), $changes, ['id' => (int) $row->id, 'state' => 'in_transfer', 'state_detail'=>'fbb_transfer_started']);
         }
         if ($updated === 1 && (string) $detail === 'forwarded'
-            && !((string) $row->message_type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0)) {
+            && !((string) $row->message_type === 'B' && isset($row->from_user_id) && (int) $row->from_user_id === 0 && empty($row->from_packet_id))) {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
             $wpdb->update(CM_FIDO_Packet_Bulletins::bids_table(), ['state' => 'forwarded', 'updated_at' => $now], ['bid_key' => (string) $row->bid_key]);
         }
