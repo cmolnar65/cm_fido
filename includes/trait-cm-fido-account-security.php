@@ -265,8 +265,8 @@ trait CM_FIDO_Account_Security
                 }
                 if (!in_array($op,['change','reset','share','activate'],true)) return $failure;
                 $new=$v['new'];
-                if (strlen($new)<12 || !CM_FIDO_Terminal_Callers::applicationField('password',$new)
-                    || !hash_equals($new,$v['confirm'])) return 'Use 12–72 letters and digits including upper, lower and a number. Confirm twice.';
+                $error = CM_FIDO_Terminal_Callers::passwordError($new, $v['confirm'], true);
+                if ($error !== '') return $error;
                 $share=$op==='share' || ($a->shared && $op!=='activate');
                 if ($share && (!$uid || self::separate($uid,$r))) return $failure;
                 $activate=$a->managed && $a->status==='reserved' && in_array($op,['activate','share'],true);

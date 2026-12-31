@@ -49,6 +49,41 @@ final class CM_FIDO_Terminal_Callers
             ?? self::PASSWORD_MIN_DEFAULT;
     }
 
+    public static function accountPasswordMinimum(): int
+    {
+        return max(12, self::passwordMinimum());
+    }
+
+    public static function passwordError(string $value, ?string $confirmation = null, bool $account = false): string
+    {
+        $minimum = $account ? self::accountPasswordMinimum() : self::passwordMinimum();
+        $errors = [];
+        if (strlen($value) < $minimum) {
+            $errors[] = "Password too short. Use at least $minimum characters.";
+        } elseif (strlen($value) > self::PASSWORD_MAX) {
+            $errors[] = 'Password too long. Use at most ' . self::PASSWORD_MAX . ' characters.';
+        }
+        if (preg_match('/\s/', $value)) {
+            $errors[] = 'Remove spaces and other whitespace.';
+        }
+        if (preg_match('/[^A-Za-z0-9\s]/', $value)) {
+            $errors[] = 'Remove special characters. Only A-Z, a-z and 0-9 are allowed.';
+        }
+        if (!preg_match('/[A-Z]/', $value)) {
+            $errors[] = 'Add an uppercase letter (A-Z).';
+        }
+        if (!preg_match('/[a-z]/', $value)) {
+            $errors[] = 'Add a lowercase letter (a-z).';
+        }
+        if (!preg_match('/[0-9]/', $value)) {
+            $errors[] = 'Add a digit (0-9).';
+        }
+        if ($confirmation !== null && !hash_equals($value, $confirmation)) {
+            $errors[] = 'The new password and confirmation do not match.';
+        }
+        return implode("\n", $errors);
+    }
+
     public static function passwordLabel(): string
     {
         return sprintf('New password (%d-%d characters, uppercase, lowercase, and number only)',
@@ -299,8 +334,7 @@ final class CM_FIDO_Terminal_Callers
             'login' => (strlen($value) <= 254 && is_email($value))
                 || (preg_match('/^[a-z0-9][a-z0-9_.-]{2,31}$/D', $value)
                     && !in_array($value, ['new', 'sysop', 'areafix', 'forgot', 'reset'], true)),
-            'password' => strlen($value) >= self::passwordMinimum() && strlen($value) <= self::PASSWORD_MAX
-                && preg_match('/^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]+$/D', $value),
+            'password' => self::passwordError($value) === '',
             'email' => $value === '' || (strlen($value) <= 254 && is_email($value)),
             'postal_code' => $value !== '' && strlen($value) <= 32,
             'qth' => $value !== '' && strlen($value) <= 128,

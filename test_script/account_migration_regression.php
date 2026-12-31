@@ -181,7 +181,13 @@ Accounts::security($newId,0,'fresh','verify',['current'=>$noEmail,'address'=>'fr
 accountCheck(preg_match('/Enter ([A-F0-9]{20})/',$letter,$m)===1,'new caller can verify their first email');
 Accounts::security($newId,0,'fresh','email',['current'=>$noEmail,'address'=>'fresh@example.org','code'=>$m[1]]);
 $activation=new CM_FIDO_Packet_Terminal_Session($stationData,true,'fresh',displayTransport:'telnet');
-$activation->receive("\xff\xfd\x01newuser\r$noEmail\rACCOUNT ACTIVATE\r$noEmail\r$web\r$web\r");
+$activation->receive("\xff\xfd\x01newuser\r$noEmail\rACCOUNT ACTIVATE\r$noEmail\rBad1!\rBad2!\r");
+accountCheck(str_contains($activation->output,'at least 12 characters') && str_contains($activation->output,'Remove special characters')
+    && str_contains($activation->output,'confirmation do not match') && !str_contains($activation->output,'Bad1!')
+    && !str_contains($activation->output,'Bad2!') && Accounts::account($newId)->status==='reserved',
+    'Rejected activation reports all failed rules and mismatch privately and leaves the reservation intact');
+$activation->output='';
+$activation->receive("ACCOUNT ACTIVATE\r$noEmail\r$web\r$web\r");
 $res=$activation->output;
 accountCheck(str_contains($res,'Your terminal password stays unchanged.')
     && str_contains($res,'Current terminal password: ***') && str_contains($res,'New WordPress web password: ***')

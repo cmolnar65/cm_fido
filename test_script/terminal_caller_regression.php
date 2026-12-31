@@ -115,6 +115,26 @@ verify(CM_FIDO_Terminal_Callers::applicationField('password', 'Test1234') === nu
     && CM_FIDO_Terminal_Callers::applicationField('password', 'Test123456') === 'Test123456'
     && str_contains(CM_FIDO_Terminal_Callers::applicationFields()['password'], '10-72'),
     'The configured minimum updates validation and the prompt');
+foreach ([
+    ['Aa123456789', 'at least 12'],
+    ['Aa' . str_repeat('1', 71), 'at most 72'],
+    ['NoSpaces 1234', 'spaces'],
+    ['Special!1234', 'special characters'],
+    ['lowercase123', 'uppercase'],
+    ['UPPERCASE123', 'lowercase'],
+    ['MissingDigit', 'digit'],
+] as [$candidate, $reason]) {
+    $error = CM_FIDO_Terminal_Callers::passwordError($candidate, $candidate, true);
+    verify(str_contains($error, $reason) && !str_contains($error, $candidate) && !str_contains($error, 'confirmation'),
+        'Account password reports only the failed rule for ' . $reason);
+}
+verify(CM_FIDO_Terminal_Callers::passwordError('ValidPass123', 'ValidPass124', true)
+    === 'The new password and confirmation do not match.', 'Confirmation mismatch has a distinct message');
+verify(CM_FIDO_Terminal_Callers::passwordError('ValidPass123', 'ValidPass123', true) === ''
+    && CM_FIDO_Terminal_Callers::passwordError('Aa' . str_repeat('1', 70), null, true) === '', 'Account password boundaries accepted');
+$testOptions[CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION] = 15;
+verify(str_contains(CM_FIDO_Terminal_Callers::passwordError('ValidPass123', null, true), 'at least 15'),
+    'A higher station minimum appears in the password error');
 unset($testOptions[CM_FIDO_Terminal_Callers::PASSWORD_MIN_OPTION]);
 
 $wpdb = new CallerDatabase();

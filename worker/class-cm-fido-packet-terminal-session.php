@@ -897,10 +897,11 @@ final class CM_FIDO_Packet_Terminal_Session
                 $this->output .= 'Confirm new password: ';
                 return;
             }
-            $notice = 'Password unchanged. Check your current password, password rules and confirmation.';
-            if (hash_equals($this->newPassword, $line)
-                && CM_FIDO_Terminal_Callers::changePassword($this->packetId, $this->oldPassword, $line)) {
-                $notice = 'Terminal password changed.';
+            $notice = CM_FIDO_Terminal_Callers::passwordError($this->newPassword, $line);
+            if ($notice === '') {
+                $notice = CM_FIDO_Terminal_Callers::changePassword($this->packetId, $this->oldPassword, $line)
+                    ? 'Terminal password changed.'
+                    : 'Password unchanged. Check your current password or contact the sysop.';
             }
         }
         $this->oldPassword = $this->newPassword = $this->loginStage = '';
@@ -1038,7 +1039,9 @@ final class CM_FIDO_Packet_Terminal_Session
         $field = $this->applicationField;
         $value = CM_FIDO_Terminal_Callers::applicationField($field, $line);
         if ($value === null) {
-            $this->printLine('Invalid entry. Try again.');
+            $this->printLine($field === 'password'
+                ? CM_FIDO_Terminal_Callers::passwordError($line)
+                : 'Invalid entry. Try again.');
         } else {
             $this->application[$field] = $value;
             $fields = array_keys(CM_FIDO_Terminal_Callers::applicationFields());
