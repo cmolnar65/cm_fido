@@ -75,6 +75,15 @@ final class CM_FIDO_Browser_Help
             echo '<h1>' . esc_html__('Help topic not found', 'anything-goes-bbs') . '</h1>';
         } else {
             echo '<article><h1>' . esc_html($entry['title']) . '</h1><p>' . esc_html($entry['summary']) . '</p>';
+            if (isset($entry['web_path']) && empty($entry['unavailable'])) {
+                echo '<p><strong>'.esc_html__('Main Menu', 'anything-goes-bbs').' &gt; '.esc_html($entry['web_path']).'</strong></p>';
+            }
+            if (isset($entry['terminal'])) {
+                echo '<h2>'.esc_html__('Terminal navigation', 'anything-goes-bbs').'</h2>';
+                foreach (array_diff($entry['terminal'], $entry['browser']) as $step) {
+                    echo '<p>'.esc_html($step).'</p>';
+                }
+            }
             echo '<h2>' . esc_html__('How to use it', 'anything-goes-bbs') . '</h2>';
             foreach ($entry['browser'] as $step) {
                 echo '<p>' . esc_html($step) . '</p>';

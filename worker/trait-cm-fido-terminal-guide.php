@@ -197,10 +197,10 @@ trait CM_FIDO_Terminal_Guide_Session
             return '';
         }
         $info = [
-            'help'=>"Select a number or use arrows and Enter. BACK goes up, MAIN returns home.\nBBS enters packet mail. NODE returns from mail. B or BYE logs off at the node.\nHELP MENU lists actions. MENU OFF hides menus. MENU restores them.\nUse /ABORT in a form. MAIL HELP lists direct commands.\nHELP TOPICS lists the manual. HELP SEARCH words finds commands. HELP mailbox covers guided mail.",
+            'help'=>"File Areas | Messaging | Doors | Chat | Utilities\nMessaging > Combined Inbox for private mail. Echomail Areas and Packet Bulletins are under Messaging.\nSelect a number or use arrows and Enter. BACK goes up, MAIN returns home.\nBBS enters packet mail. NODE returns from mail. B or BYE logs off at the node.\nHELP MENU lists actions. MENU OFF hides menus. MENU restores them.\nUse /ABORT in a form. MAIL HELP lists direct commands.\nHELP menus shows the layout. HELP TOPICS lists the manual. HELP SEARCH words finds commands. HELP mailbox covers guided mail.",
             'profile'=>'SETTINGS PROFILE NAME|QTH|ZIP|HOMEBBS [new value]. Use SETTINGS HELP for current preferences.',
             'radio'=>"PORTS lists available ports. CONNECT port callsign opens a link.\nMON port watches traffic. MON OFF stops it. /DISCONNECT leaves a remote link.\n".CM_FIDO_Mail_Policy::WARNING,
-            'areas'=>"BBS or FIDO, then AREAS and AREA tag. In FIDO use SUBSCRIBE or UNSUBSCRIBE in the selected area.\nL lists messages. R number reads. U switches unread in the graphical list.\nFIND text searches loaded headers. NEWMAIL scans your areas. NODE returns.",
+            'areas'=>"Messaging > Echomail Areas > network or All areas. Messaging > Packet Bulletins for packet areas.\nBBS or FIDO, then AREAS and AREA tag. In FIDO use SUBSCRIBE or UNSUBSCRIBE in the selected area.\nL lists messages. R number reads. U switches unread in the graphical list.\nFIND text searches loaded headers. NEWMAIL scans your areas. NODE returns.",
             'news'=>$action==='news' ? (CM_FIDO_Terminal_Guide::news() ?: 'No station news posted.') : '',
         ];
         if (isset($info[$action])) {

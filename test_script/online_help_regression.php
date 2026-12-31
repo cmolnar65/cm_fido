@@ -69,6 +69,13 @@ foreach ([false, true] as $staff) {
         help_check(str_contains($native,esc_html($line)), 'Native command text '.substr($line,0,20));
     }
     $commands = $topics['commands']['commands'];
+    help_check(str_contains($commands['[node] GUIDE BOOK'],'Main Menu > Messaging > Mail Tools > Address book'), 'Full nested terminal command path');
+    help_check(str_contains(help_render('menus'),'Sysop opens User management')===$staff, 'Menu guide respects sysop visibility');
+    help_check(str_contains(help_render('packet-bulletins'),'Messaging &gt; Packet Bulletins')
+        && str_contains(CM_FIDO_Help_Registry::terminal('packet-bulletins',$staff),'Messaging > Packet Bulletins'), 'Matching bulletin paths');
+    help_check(str_contains(help_render('fidonet'),'echomail/?network=choose'), 'Network chooser from manual');
+    help_check(str_contains(CM_FIDO_Help_Registry::terminal('menus',$staff),'BACK goes up')
+        && !str_contains(CM_FIDO_Help_Registry::terminal('menus',$staff),'parent link'), 'Terminal menu guide uses terminal controls');
     foreach (CM_FIDO_Terminal_Guide::tree()['menus'] as $menu) {
         foreach ($menu['entries'] as $item) {
             if ($item['type'] !== 'command') continue;

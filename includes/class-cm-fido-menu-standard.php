@@ -196,7 +196,7 @@ final class CM_FIDO_Menu_Standard
                 'Station information'=>$packet ? add_query_arg('from_radio','1',$url('packet')) : '',
             ]],
             'help'=>['Help','home',[
-                'User manual'=>$url('help'), 'Command reference'=>$url('help/commands'),
+                'Menu guide'=>$url('help/menus'), 'User manual'=>$url('help'), 'Command reference'=>$url('help/commands'),
                 'Contact Sysop'=>$contact ? add_query_arg('contact_sysop','1',$home) : '',
             ]],
         ];

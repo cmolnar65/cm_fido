@@ -120,6 +120,9 @@ foreach (['web','ssh','telnet'] as $transport) {
     $x->receive("\x1b[27~");
     guide_check(str_contains($x->output,'Messaging'),"$transport escape returns to main");
     typed($x,'2');
+    $menuHelp=typed($x,'HELP MENU');
+    guide_check(str_contains($menuHelp,'0 Back') && str_contains($menuHelp,'Echomail Areas - Open submenu'),"$transport submenu help uses visible names");
+    typed($x,'MENU');
     $networks=typed($x,'5');
     guide_check(str_contains($networks,'FidoNet') && str_contains($networks,'HealthNet'),"$transport network list");
     $health=typed($x,'2');
@@ -130,7 +133,7 @@ foreach (['web','ssh','telnet'] as $transport) {
     guide_check(str_contains(typed($x,'MAIN'),'Messaging'),"$transport MAIN from packet");
     guide_check(str_contains(typed($x,'SYSOP MENU'),'Forwarding and mail'),"$transport sysop dashboard");
     guide_check(str_contains(typed($x,'BACK'),'Messaging'),"$transport BACK");
-    foreach (['VERSION'=>CM_FIDO_Build::display(), 'HELP TOPICS'=>'HELP SEARCH', 'HELP SEARCH @ALLCALL'=>'js8-status', 'HELP mailbox'=>'GUIDE IN',
+    foreach (['VERSION'=>CM_FIDO_Build::display(), 'HELP TOPICS'=>'HELP SEARCH', 'HELP menus'=>'File Areas', 'HELP fidonet'=>'Messaging > Echomail Areas', 'HELP SEARCH @ALLCALL'=>'js8-status', 'HELP mailbox'=>'GUIDE IN',
         'HELP GAME'=>'HELP GAME FLEET', 'HELP GAME TICTACTOE'=>'squares', 'HELP GAME USURPER'=>'character',
          'HELP GAME FLEET'=>'GAME NEW SOLO', 'HELP GAME FLEET 2'=>'GAME FIRE', 'HELP SEARCH Signal Fleet'=>'game fleet - Signal Fleet',
         'HELP access'=>'Service and mail access', 'HELP operations'=>'Forwarding, RF and spool diagnostics',

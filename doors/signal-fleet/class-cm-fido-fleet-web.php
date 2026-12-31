@@ -105,7 +105,7 @@ final class CM_FIDO_Fleet_Web
             delete_transient($noticeKey);
         }
         CM_FIDO_Page_Layout::header();
-        echo '<main class="cm-fido-fleet"><nav><a href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">BBS home</a>';
+        echo '<main class="cm-fido-fleet"><nav><a href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">Main Menu</a>';
         echo ' / <a href="' . esc_url(CM_FIDO_Web_Games::url()) . '">Exit to Games</a>';
         if ($id) {
             echo ' / <a href="' . esc_url(self::url()) . '">Signal Fleet</a>';
@@ -131,6 +131,7 @@ final class CM_FIDO_Fleet_Web
         <details class="fleet-help">
             <summary>How to play Signal Fleet</summary>
             <h2>Start or join a game</h2>
+            <p>Open Main Menu &gt; Doors &gt; Play Signal Fleet. Choose Exit to Games to return to the game list.</p>
             <p>Choose <strong>Play the computer</strong> to start immediately. For two to four callers, start a game and share its number, or join one under <strong>Open games</strong>. Play starts when all seats fill. Return through <strong>Your games</strong> to continue.</p>
             <h2>Take a shot</h2>
             <p>Each player gets three ships, placed automatically on a 5×5 board. One covers three squares and the other two cover two each. Hit all seven ship squares to knock out a fleet. The last fleet afloat wins. If all remaining fleets sink together, the game ends in a draw.</p>

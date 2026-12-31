@@ -47,18 +47,18 @@ final class CM_FIDO_First_Login
         $packetEnabled=!empty($station['enable_packet_mail']);
         $display=$terminal
             ? 'Try DISPLAY ANSI, DISPLAY UTF8 or DISPLAY TEXT. Use SETTINGS to save display and theme preferences after approval.'
-            : 'Open Caller Settings to choose your terminal encoding, theme and menu preferences.';
+            : 'Open Settings to choose your terminal encoding, theme and menu preferences.';
         $nav=$terminal
-            ? 'Use MAIN for the menu, arrows or numbers to select, BACK to go up, and NODE to return from a mail area. Enter ? for native commands.'
-            : 'Choose Messaging on the main menu for private mail and public areas. Help has a searchable command reference. In an interactive terminal, MAIN opens the menu and NODE returns from a mail area.';
+            ? 'Use MAIN for File Areas, Messaging, Doors, Chat and Utilities. Select by number or arrow keys and press Enter. BACK goes up. NODE returns from mail. HELP menus explains navigation. Enter ? for native commands.'
+            : 'Start at Main Menu for File Areas, Messaging, Doors, Chat and Utilities. Use the parent link to go back. Help > Menu guide shows the layout. Help > User manual searches topics and commands.';
         $mail=$terminal
-            ? 'Use GUIDE IN for Personal Mail, GUIDE WRITE to compose, GUIDE DRAFTS to resume a draft and GUIDE BOOK for saved addresses. NEWMAIL scans public areas.'
-            : 'Open Personal Mail for Inbox, Sent Mail, Compose, Drafts and the Address book. New Mail scans public areas.';
+            ? 'Open Messaging > Combined Inbox or use GUIDE IN for Personal Mail, GUIDE WRITE to compose, GUIDE DRAFTS to resume a draft and GUIDE BOOK for saved addresses. NEWMAIL scans public areas.'
+            : 'Open Messaging > Combined Inbox for private mail. Messaging also has Compose, Sent & Queued, New Public Posts, Echomail Areas and Packet Bulletins. Find Drafts and Address book under Mail Tools.';
         $access=$verified
             ? 'Available modes and actions depend on your caller permissions, configured ports and station services.'
             : 'Station approval and an approved callsign may be needed before sending. You can check your account status or ask the sysop.';
         $services=['FidoNet'];
-        if ($packetEnabled) $services[]='Packet Station';
+        if ($packetEnabled) $services[]='Packet Mail';
         if ($packetEnabled && CM_FIDO_APRS::enabled()) $services[]='APRS';
         if ($packetEnabled && CM_FIDO_JS8_Received::receivePorts()) $services[]='JS8 receive';
         if (CM_FIDO_Files::enabled()) $services[]='file areas';
@@ -67,7 +67,7 @@ final class CM_FIDO_First_Login
             1=>['Display',$display],
             2=>['Navigation',$nav],
             3=>['Messaging',$mail.' '.$access],
-            4=>['Station services','Configured here: '.implode(', ',$services).'. Use '.($terminal?'HELP TOPICS and PORTS':'the BBS home and Help').' to see what is available to you.'],
+            4=>['Station services','Configured here: '.implode(', ',$services).'. Use '.($terminal?'HELP TOPICS and PORTS':'Utilities and Help').' to see what is available to you.'],
         ];
     }
 
@@ -102,10 +102,10 @@ final class CM_FIDO_First_Login
         $step=ctype_digit($step)?min(4,max(1,(int)$step)):1;
         [$title,$body]=self::steps($user,0,false,false)[$step];
         $links=[
-            1=>['Caller Settings',CM_FIDO_Caller_Settings::url()],
+            1=>['Settings',CM_FIDO_Caller_Settings::url()],
             2=>['Online Help',CM_FIDO_BBS_URL::url('help/')],
-            3=>['Personal Mail',CM_FIDO_Mailbox_UI::url()],
-            4=>['BBS home',CM_FIDO_BBS_URL::url()],
+            3=>['Combined Inbox',CM_FIDO_Menu_Standard::url('mailbox')],
+            4=>['Main Menu',CM_FIDO_Menu_Standard::url()],
         ];
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-netmail"><h1>First-login tour</h1>';

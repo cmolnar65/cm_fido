@@ -1614,13 +1614,13 @@ final class CM_FIDO_Packet_Terminal_Session
     private function printScreenHelp(): void
     {
         if ($this->interactiveGuide()) {
-            $this->printLine('MAIN or MENU ROOT - Main menu. BACK - Up one menu. BBS - Packet mail. GUIDE HELP - Quick guide. HELP TOPICS - Manual. HELP SEARCH words - Find a topic.');
+            $this->printLine('MAIN or MENU ROOT - Main menu. BACK - Up one menu. BBS - Packet mail. GUIDE HELP - Quick guide. HELP menus - Menu guide. HELP TOPICS - Manual. HELP SEARCH words - Find a topic.');
         }
         if (!$this->fido && !$this->filesMenu && !$this->doorsMenu && $this->hasBbsDirectory()) {
             $this->printLine(CM_FIDO_Native_Help::BBS_DIRECTORY);
         }
         if ($this->treeRoot() !== '') {
-            $this->printLine('Custom menus: MENU redraws; MENU ROOT returns to the assigned root; BACK goes up; HELP MENU lists entry help; MENU OFF restores direct commands.');
+            $this->printLine('MENU redraws. MENU ROOT returns to the first menu. BACK goes up. HELP MENU explains visible choices. MENU OFF restores direct commands.');
         }
         if ($this->displayTransport !== '') {
             $this->printLine('DISPLAY ANSI (CP437) / UTF8 - graphics; MENU - current menu; MENU OFF / DISPLAY TEXT (ASCII) - native text. Expert help suppresses automatic menus; MENU and ? remain available. On numbered menus, type the full number and press Enter.');
@@ -6054,8 +6054,11 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($command === 'HELP' && strtoupper($argument) === 'MENU') {
             $this->menu = [];
             $this->leaveScreenArtwork();
-            foreach ($this->currentTreeEntries() ?? [] as $i => $entry) {
-                $this->printLine(($i + 1) . ' ' . $entry['label'] . ' - ' . ($entry['help'] ?: $entry['target']));
+            $entries = $this->currentTreeEntries() ?? [];
+            if ($this->builtInGuide && count($this->treePath) > 1) $this->printLine('0 Back - Return to the previous menu');
+            foreach ($entries as $i => $entry) {
+                $hint = $entry['help'] ?: ($entry['type'] === 'menu' ? 'Open submenu' : $entry['target']);
+                $this->printLine(($i + 1) . ' ' . $entry['label'] . ' - ' . $hint);
             }
             $this->prompt(); return true;
         }
