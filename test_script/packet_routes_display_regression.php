@@ -13,7 +13,9 @@ final class CM_FIDO_Packet_Mail_Settings {
     public const OPTION_NAME = 'packet-settings';
     public static function defaults(): array { return ['port1'=>['maps'=>[]]]; }
 }
-final class CM_FIDO_BBS_URL { public static function url(string $path): string { return '/bbs/' . $path; } }
+require_once __DIR__.'/../includes/class-cm-fido-menu-standard.php';
+function add_query_arg($key,$value,$url) { return $url.'?'.http_build_query([$key=>$value]); }
+final class CM_FIDO_BBS_URL { public static function url(string $path=''): string { return '/bbs/' . $path; } }
 require __DIR__ . '/../includes/class-cm-fido-messages.php';
 function ck_route(bool $pass, string $label): void {
     if (!$pass) throw new RuntimeException('FAIL: ' . $label);
@@ -57,6 +59,7 @@ $snapshot = [
     ],
 ];
 $html = render_routes($snapshot, $now);
+ck_route(str_contains($html, 'bbs_menu=utilities') && !str_contains($html,'Packet station'), 'Routes return to Utilities');
 function displayed_calls(string $html): array {
     preg_match_all('/<th scope="row">([^<]+)<\/th>/', $html, $matches);
     return $matches[1];

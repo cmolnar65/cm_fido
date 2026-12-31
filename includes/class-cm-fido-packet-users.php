@@ -820,7 +820,7 @@ final class CM_FIDO_Packet_Users
         $show_all = $show_all && current_user_can('manage_options');
         $where = self::personal_inbox_where($user_id, $show_all);
         echo '<main class="cm-fido-netmail cm-fido-packet-personal cm-fido-mailbox">';
-        echo '<a href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'anything-goes-bbs') : __('Personal Mail', 'anything-goes-bbs')) . '</h1><p>' . esc_html($show_all
+        echo '<a href="' . esc_url(CM_FIDO_Menu_Standard::url('mailbox')) . '">← ' . esc_html__('Combined Inbox', 'anything-goes-bbs') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'anything-goes-bbs') : __('Personal Mail', 'anything-goes-bbs')) . '</h1><p>' . esc_html($show_all
             ? __('Administrator review of all received Personal messages, including unmapped or pending messages. NTS messages remain private and are not shown here.', 'anything-goes-bbs')
             : __('Private packet messages addressed to your approved callsign.', 'anything-goes-bbs')) . '</p>';
         $view_url = CM_FIDO_BBS_URL::url('packet/personal/');
@@ -1477,7 +1477,7 @@ final class CM_FIDO_Packet_Users
         }
 
         echo '<main class="cm-fido-netmail cm-fido-packet-profile">';
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Packet user profile', 'anything-goes-bbs') . '</h1>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_Menu_Standard::url('utilities')) . '">← ' . esc_html__('Utilities', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Packet user profile', 'anything-goes-bbs') . '</h1>';
         if (is_array($notice) && isset($notice['message'])) {
             echo '<p class="' . esc_attr(($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error') . '" role="status">' . esc_html((string) $notice['message']) . '</p>';
         }
@@ -1510,7 +1510,7 @@ final class CM_FIDO_Packet_Users
         submit_button(__('Save and submit for approval', 'anything-goes-bbs'));
         echo '</form>';
         CM_FIDO_Winlink::renderAccount((string) ($profile->callsign ?? ''));
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to Packet Station', 'anything-goes-bbs') . '</a>';
+        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_Menu_Standard::url('utilities')) . '">← ' . esc_html__('Utilities', 'anything-goes-bbs') . '</a>';
         echo '</main>';
     }
 

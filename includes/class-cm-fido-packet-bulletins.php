@@ -1416,7 +1416,7 @@ final class CM_FIDO_Packet_Bulletins
              LEFT JOIN %i r ON r.bulletin_id=b.id AND r.user_id=%d
              WHERE a.enabled=1 GROUP BY a.id,a.area_tag,a.display_name ORDER BY a.area_tag ASC',
             self::areas_table(), self::bulletins_table(), self::bulletin_reads_table(), get_current_user_id()));
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Bulletin areas', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Browse public bulletins received over the packet network.', 'anything-goes-bbs') . '</p></header>';
+        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_Menu_Standard::url('messaging')) . '">← ' . esc_html__('Messaging', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Bulletin areas', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Browse public bulletins received over the packet network.', 'anything-goes-bbs') . '</p></header>';
         if ($areas && self::current_user_can_compose_bulletins()) {
             echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/bulletins/compose/')) . '">' . esc_html__('Compose a bulletin', 'anything-goes-bbs') . '</a></p>';
         }

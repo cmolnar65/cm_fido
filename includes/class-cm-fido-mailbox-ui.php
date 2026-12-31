@@ -93,7 +93,8 @@ final class CM_FIDO_Mailbox_UI
         $result=self::field('result');
         if ($result!=='') $notice=(string)get_transient('cm_mail_'.$actor.'_'.$result);
         CM_FIDO_Page_Layout::header();
-        echo '<main class="cm-fido-netmail cm-fido-mailbox"><a href="'.esc_url(CM_FIDO_BBS_URL::url()).'">BBS home</a><h1>Personal Mail</h1>';
+        $parent = $trash ? 'tools' : ($sent ? 'messaging' : (in_array($mode,['APRS','Internet','QWKnet','Local'],true) ? 'modes' : 'mailbox'));
+        echo '<main class="cm-fido-netmail cm-fido-mailbox">'.wp_kses_post(CM_FIDO_Menu_Standard::back($parent)).'<h1>Personal Mail</h1>';
         echo '<p><a href="'.esc_url(CM_FIDO_BBS_URL::url('help/mailbox/')).'">Mailbox help</a> / '
             .'<a href="'.esc_url(CM_FIDO_BBS_URL::url('help/security/')).'">Permissions and RF access</a></p>';
         if ($review) echo '<strong>Read-only review of user #'.esc_html($guest ?: ($packet?'caller '.$packet:(string)$owner)).'</strong>';

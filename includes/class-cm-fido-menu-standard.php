@@ -9,17 +9,44 @@ final class CM_FIDO_Menu_Standard
     /** Run before settings registration. Keep staff grants, news, identities and authored pages. */
     public static function upgrade(): void
     {
-        if (get_option(self::REVISION)) return;
+        if ((int)get_option(self::REVISION) >= 2) return;
         // Only the request that won the upgrade lock may clear existing layouts.
         $lock = self::REVISION.'_lock';
         $since = (int)get_option($lock,0);
         if ($since && $since < time()-300) delete_option($lock);
         if (!add_option($lock,time(),'',false)) return;
         try {
-            if (!get_option(self::REVISION)) self::resetMenus();
+            $version = (int)get_option(self::REVISION);
+            if (!$version) {
+                self::resetMenus();
+            } elseif ($version === 1) {
+                self::repairFlatEditor();
+            }
         } finally {
             delete_option($lock);
         }
+    }
+
+    /** A saved copy of the old single-menu draft could survive the first reset. */
+    private static function repairFlatEditor(): void
+    {
+        $screens = (array)get_option('cm_fido_terminal_screens', []);
+        $menus = $screens['_trees']['menus'] ?? [];
+        if ($menus && (!is_array($menus) || array_keys($menus) !== ['main'])) {
+            // A new multi-menu layout was already saved. Keep its associated screens.
+            update_option(self::REVISION, 2);
+            return;
+        }
+        if (isset($screens['node']) || isset($screens['_trees']) || isset($screens['tree-main'])) {
+            unset($screens['node'], $screens['_trees'], $screens['tree-main']);
+            if (!update_option('cm_fido_terminal_screens', $screens, false)) return;
+        }
+        $guide = (array)get_option('cm_fido_terminal_guide', []);
+        if (empty($guide['enabled'])) {
+            $guide['enabled'] = true;
+            if (!update_option('cm_fido_terminal_guide', $guide, false)) return;
+        }
+        update_option(self::REVISION, 2);
     }
 
     private static function resetMenus(): void
@@ -44,7 +71,7 @@ final class CM_FIDO_Menu_Standard
             unset($prefs['menus'], $prefs['theme']);
             update_option($key, $prefs, false);
         }
-        add_option(self::REVISION, 1);
+        add_option(self::REVISION, 2);
     }
 
     public static function labels(): array
@@ -89,10 +116,24 @@ final class CM_FIDO_Menu_Standard
         exit;
     }
 
-    public static function web(array $settings, bool $contact): void
+    public static function url(string $id = 'home'): string
     {
         $home = get_option('permalink_structure') ? CM_FIDO_BBS_URL::url() : home_url('/?cm_fido_route=bbs-home');
-        $menu = static fn(string $id) => add_query_arg('bbs_menu', $id, $home);
+        return $id === 'home' ? $home : add_query_arg('bbs_menu', $id, $home);
+    }
+
+    public static function back(string $id): string
+    {
+        $labels = ['home'=>'Main Menu','messaging'=>'Messaging','mailbox'=>'Combined Inbox',
+            'modes'=>'Other modes','tools'=>'Mail Tools','files'=>'File Areas','chat'=>'Chat',
+            'utilities'=>'Utilities','radio'=>'Radio Tools','help'=>'Help'];
+        return '<a class="cm-fido-mail-back" href="'.esc_url(self::url($id)).'">← '.esc_html($labels[$id]).'</a>';
+    }
+
+    public static function web(array $settings, bool $contact): void
+    {
+        $home = self::url();
+        $menu = static fn(string $id) => self::url($id);
         $url = static fn(string $path) => CM_FIDO_BBS_URL::url($path.'/');
         $box = static fn(string $folder='in', string $mode='') => CM_FIDO_Mailbox_UI::url(
             ['mailbox'=>$folder] + ($mode ? ['mode'=>$mode] : []));
@@ -132,7 +173,7 @@ final class CM_FIDO_Menu_Standard
             'tools'=>['Mail Tools','messaging',[
                 'Drafts'=>$box('drafts'), 'Address book'=>$box('address-book'),
                 'Inbox trash'=>$box('trash'), 'Sent trash'=>$box('sent-trash'),
-                'Subscriptions'=>$url('echomail'),
+                'Subscriptions'=>add_query_arg('network','all',$url('echomail')),
             ]],
             'chat'=>['Chat','home',[
                 'Local Chat'=>add_query_arg('room','bbs-local',$url('packet/chat')), 'Packet Chat'=>$url('packet/chat'),
@@ -152,7 +193,7 @@ final class CM_FIDO_Menu_Standard
                 'JS8 map and console'=>$packet && CM_FIDO_JS8_Received::ports() ? $url('packet/js8map') : '',
                 'APRS map'=>CM_FIDO_APRS::enabled() ? CM_FIDO_APRS::url() : '',
                 'KISS monitor and ports'=>$packet && CM_FIDO_KISS_Port_Settings::ports() ? $url('packet/kiss') : '',
-                'Station information'=>$packet ? $url('packet') : '',
+                'Station information'=>$packet ? add_query_arg('from_radio','1',$url('packet')) : '',
             ]],
             'help'=>['Help','home',[
                 'User manual'=>$url('help'), 'Command reference'=>$url('help/commands'),
@@ -173,6 +214,7 @@ final class CM_FIDO_Menu_Standard
             || ($id==='chat' && !$pages['home'][2]['Chat'])) $id = 'home';
         [$title,$parent,$links] = $pages[$id];
         $summary = CM_FIDO_Caller_Notices::line($uid,0,'web',true);
+        if ($parent) echo wp_kses_post(self::back($parent));
         echo '<section class="agb-menu"><div class="agb-menu-bar"><strong>'.esc_html($title).'</strong>';
         echo '<a href="'.esc_url($box()).'">Inbox'.($summary!=='' ? ' · '.esc_html($summary) : '').'</a></div>';
         $notes = ['File Areas'=>'Browse and transfer files','Messaging'=>'Private mail and public areas',

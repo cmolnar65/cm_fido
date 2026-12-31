@@ -188,6 +188,7 @@ final class CM_FIDO_Web_Terminal
         $socket = preg_replace('/^https:/i', 'wss:', self::socketUrl());
         ?>
         <main class="cm-fido-web-terminal">
+            <?php if ($door === '') echo wp_kses_post(CM_FIDO_Menu_Standard::back('utilities')); ?>
             <h1><?php echo $title === '' ? esc_html__('Packet Terminal', 'anything-goes-bbs') : esc_html($title); ?></h1>
             <?php if ($door !== '') : ?>
                 <a data-games-return href="<?php echo esc_url(CM_FIDO_Web_Games::url()); ?>"><?php esc_html_e('Games', 'anything-goes-bbs'); ?></a> ·

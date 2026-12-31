@@ -415,8 +415,8 @@ final class CM_FIDO_JS8_Received
         uasort($stations, static fn(array $a, array $b): int => $b['time'] <=> $a['time']);
         if ($versions === null) {
             echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content">';
-            echo '<p><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">'
-                . esc_html__('Return to Packet Station', 'anything-goes-bbs') . '</a></p>';
+            echo '<p><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_Menu_Standard::url('radio')) . '">'
+                . esc_html__('Radio Tools', 'anything-goes-bbs') . '</a></p>';
             echo '<h1>' . esc_html__('JS8 Received Map', 'anything-goes-bbs') . '</h1>';
             echo '<p><a href="' . esc_url(CM_FIDO_BBS_URL::url('help/js8/')) . '">' . esc_html__('JS8 help', 'anything-goes-bbs') . '</a></p>';
             echo '<p>' . esc_html__('Station cards include heard callsigns without a grid when retained activity is available. Markers require a known grid. Time and band filters apply to local stations and PSK Reporter observations. Distances are approximate great-circle distances between reported Maidenhead grid centers.', 'anything-goes-bbs') . '</p>';

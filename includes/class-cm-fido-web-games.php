@@ -40,7 +40,7 @@ final class CM_FIDO_Web_Games
         ?>
         <main class="cm-fido-bbs-home cm-fido-games">
             <div class="cm-fido-bbs-home-inner">
-                <a href="<?php echo esc_url($home); ?>"><?php esc_html_e('BBS home', 'anything-goes-bbs'); ?></a>
+                <a href="<?php echo esc_url($home); ?>"><?php esc_html_e('Main Menu', 'anything-goes-bbs'); ?></a>
                 <h1 class="cm-fido-bbs-name"><?php esc_html_e('Games', 'anything-goes-bbs'); ?></h1>
                 <div class="cm-fido-bbs-links">
                     <section class="cm-fido-bbs-card">

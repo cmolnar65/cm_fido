@@ -152,7 +152,7 @@ final class CM_FIDO_Caller_Settings
         $saved = self::preferences($user);
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-netmail"><header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="'
-            . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'anything-goes-bbs') . '</a><h1>'
+            . esc_url(CM_FIDO_Menu_Standard::url('home')) . '">' . esc_html__('Main Menu', 'anything-goes-bbs') . '</a><h1>'
             . esc_html__('Caller Settings', 'anything-goes-bbs') . '</h1></header>';
         if ($notice !== '') {
             echo '<p role="status">' . esc_html($notice) . '</p>';

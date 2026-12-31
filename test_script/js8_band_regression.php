@@ -18,7 +18,9 @@ function get_current_user_id() { return 0; }
 function current_user_can($cap) { return false; }
 function get_option($name,$default=[]) { return ['locator'=>$GLOBALS['fixtureLocator'] ?? 'DM79','nodecall'=>'KO4YAW-7']; }
 function wp_json_encode($v) { return json_encode($v); }
-class CM_FIDO_BBS_URL { public static function url($path) { return '/anythinggoes/'.$path; } }
+require_once __DIR__.'/../includes/class-cm-fido-menu-standard.php';
+function add_query_arg($key,$value,$url) { return $url.'?'.http_build_query([$key=>$value]); }
+class CM_FIDO_BBS_URL { public static function url($path='') { return '/anythinggoes/'.$path; } }
 function number_format_i18n($value, $decimals = 0) { return number_format($value, $decimals, '.', ''); }
 function maybe_unserialize($value) { return is_array($value) ? $value : []; }
 class CM_FIDO_KISS_Port_Settings {

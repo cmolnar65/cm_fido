@@ -42,6 +42,11 @@ function editor(mode) {
                 assert.deepEqual(labels.slice(0,5),['File Areas','Messaging','Doors','Chat','Utilities']);
                 assert(!labels.includes('Sysop'));
                 assert(tree.menus.home);
+                await page.click('a[href="#trees"]');
+                const panels = page.locator('[data-tree-editor] > details');
+                assert.equal(await panels.first().locator('summary').innerText(),'Main Menu (home)');
+                await panels.first().getByText('Open submenu',{exact:true}).nth(1).click();
+                assert(await page.locator('[data-tree-editor] details[open]').filter({hasText:'Messaging (messaging)'}).count());
                 await page.click('a[href="#guide"]');
                 await page.waitForSelector('[name=news]');
                 await page.click('a[href="#native-node"]');

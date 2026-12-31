@@ -223,7 +223,7 @@ final class CM_FIDO_BBS_Directory_Web
     {
         $url = CM_FIDO_BBS_URL::url('packet/bbs-directory/');
         echo '<main class="cm-fido-packet-home cm-fido-bbs-directory"><header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="'
-            . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">' . esc_html__('Packet home', 'anything-goes-bbs')
+            . esc_url(CM_FIDO_Menu_Standard::url('utilities')) . '">' . esc_html__('Utilities', 'anything-goes-bbs')
             . '</a><h1 id="cm-fido-bbs-directory-title">' . esc_html__('World BBS Directory', 'anything-goes-bbs') . '</h1>';
         CM_FIDO_BBS_Directory::seedIfNeeded();
         $issue = CM_FIDO_BBS_Directory::install() ? CM_FIDO_BBS_Directory::active() : null;

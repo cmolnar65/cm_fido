@@ -118,7 +118,7 @@ final class CM_FIDO_New_Mail
         $areas = self::scan($user, 0, $all);
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-netmail"><header class="cm-fido-mail-heading">'
-            . '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'anything-goes-bbs')
+            . '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_Menu_Standard::url('messaging')) . '">' . esc_html__('Messaging', 'anything-goes-bbs')
             . '</a><h1>' . esc_html__('New Mail', 'anything-goes-bbs') . '</h1></header>';
         echo '<nav aria-label="' . esc_attr__('New Mail scope', 'anything-goes-bbs') . '">';
         foreach ([__('Subscribed areas', 'anything-goes-bbs'), __('All readable areas', 'anything-goes-bbs')] as $scope => $label) {

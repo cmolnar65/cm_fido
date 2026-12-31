@@ -277,6 +277,9 @@ final class CM_FIDO_Admin_Navigation
         }
         echo '<p><small>'.esc_html(CM_FIDO_Build::display()).'</small></p>';
         echo '<nav aria-label="Anything Goes BBS"><strong>Anything Goes BBS</strong>';
+        if (current_user_can('manage_options')) {
+            echo '<a href="'.esc_url(CM_FIDO_Menu_Standard::url('ops')).'">← Sysop</a>';
+        }
         foreach (self::SECTIONS as $id=>$label) {
             echo '<a '.($key===$id?'aria-current="page" ':'').'href="'.esc_url(self::url($id)).'">'.esc_html($label).'</a>';
         }

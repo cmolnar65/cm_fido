@@ -481,7 +481,7 @@ final class CM_FIDO_Packet_Chat
         CM_FIDO_Page_Layout::header();
         ?>
         <main class="cm-fido-packet-home">
-            <a href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><?php esc_html_e('Packet Station', 'anything-goes-bbs'); ?></a>
+            <a href="<?php echo esc_url(CM_FIDO_Menu_Standard::url('chat')); ?>"><?php esc_html_e('Chat', 'anything-goes-bbs'); ?></a>
             <h1><?php esc_html_e('Packet Chat', 'anything-goes-bbs'); ?></h1>
             <?php if ($enabled): ?>
             <section data-packet-chat data-room="<?php echo ($_GET['room'] ?? '') === 'bbs-local' ? 'bbs-local' : 'general'; ?>" data-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>"

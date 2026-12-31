@@ -122,7 +122,7 @@ final class CM_FIDO_Mail_Editor
         }
 
         CM_FIDO_Page_Layout::header();
-        echo '<main class="cm-fido-netmail"><h1>'.esc_html($title).'</h1><nav aria-label="Personal mail">';
+        echo '<main class="cm-fido-netmail">'.wp_kses_post(CM_FIDO_Menu_Standard::back($page==='compose' ? 'messaging' : 'tools')).'<h1>'.esc_html($title).'</h1><nav aria-label="Personal mail">';
         self::link('Inbox',['mailbox'=>'in']);
         self::navigation();
         echo '</nav>';

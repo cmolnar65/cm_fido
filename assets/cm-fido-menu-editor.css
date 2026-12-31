@@ -25,3 +25,13 @@
 .cm-terminal-screens .widefat input[name$="[order]"],
 .cm-terminal-screens .widefat input[name$="[key]"] { width: 5em; }
 .cm-terminal-screens pre, .cm-terminal-screens [data-ansi-workspace] { overflow-x: auto; }
+.cm-terminal-screens [data-tree-editor] fieldset { min-width: 0; }
+.cm-terminal-screens [data-tree-editor] fieldset > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+.cm-terminal-screens [data-tree-editor] label,
+.cm-terminal-screens [data-tree-editor] input,
+.cm-terminal-screens [data-tree-editor] select { max-width: 100%; }

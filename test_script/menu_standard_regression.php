@@ -44,6 +44,28 @@ try {
     update_option('cm_fido_terminal_screens',['node'=>['custom'=>1]]);
     CM_FIDO_Menu_Standard::upgrade();
     menu_assert(get_option('cm_fido_terminal_screens')['node']['custom']===1,'Later edits survive');
+    $legacy = CM_FIDO_Menu_Trees::defaults();
+    update_option(CM_FIDO_Menu_Standard::REVISION,1);
+    update_option('cm_fido_terminal_screens',['node'=>['custom'=>1],'_trees'=>$legacy,'tree-main'=>['custom'=>1],'files'=>['title'=>'Preserved']]);
+    CM_FIDO_Menu_Standard::upgrade();
+    menu_assert(get_option('cm_fido_terminal_screens')===['files'=>['title'=>'Preserved']], 'Repair flat editor without clearing other screens');
+    $modern = ['_trees'=>CM_FIDO_Terminal_Guide::tree()];
+    update_option('cm_fido_terminal_screens',$modern);
+    update_option(CM_FIDO_Menu_Standard::REVISION,1);
+    CM_FIDO_Menu_Standard::upgrade();
+    menu_assert(get_option('cm_fido_terminal_screens')===$modern, 'Keep a saved hierarchical menu');
+    update_option('cm_fido_terminal_screens',['_trees'=>$legacy]);
+    CM_FIDO_Menu_Standard::upgrade();
+    menu_assert(get_option('cm_fido_terminal_screens')===['_trees'=>$legacy], 'Repair runs only once');
+    $bulletins = new ReflectionMethod(CM_FIDO_Packet_Bulletins::class,'render_areas');
+    $bulletins->setAccessible(true);
+    ob_start();
+    $bulletins->invoke(null);
+    $html = ob_get_clean();
+    menu_assert(str_contains($html,'bbs_menu=messaging') && !str_contains($html,'Packet station'), 'Packet Bulletins return to Messaging');
+    foreach (['mailbox'=>'messaging','modes'=>'mailbox','tools'=>'messaging','news'=>'utilities'] as $child=>$parent) {
+        menu_assert(str_starts_with(menu_html($child),CM_FIDO_Menu_Standard::back($parent)), 'Top parent link on '.$child);
+    }
     foreach (['LOCAL'=>[0,'',0],'FIDOTEST'=>[0,'1:123/4',0],'HN'=>[999,'1:1/2',0],
               'OTHER'=>[22,'',0],'PRIVATE'=>[77,'',1]] as $tag=>[$zone,$uplink,$staff]) {
         $now = gmdate('Y-m-d H:i:s');
@@ -63,12 +85,14 @@ try {
     ob_start();
     $render->invoke(null);
     $html = ob_get_clean();
+    menu_assert(str_starts_with($html,CM_FIDO_Menu_Standard::back('messaging')), 'Network chooser returns to Messaging');
     foreach (['Local/Unassigned','FidoNet','HealthNet','Custom Net'] as $title)
         menu_assert(str_contains($html,$title) && !str_contains($html,'Zone 77'),'Web category '.$title);
     $_GET = ['network'=>'999'];
     ob_start();
     $render->invoke(null);
     $html = ob_get_clean();
+    menu_assert(str_contains($html,'network=choose'), 'HealthNet returns to Echomail Areas');
     menu_assert(str_contains($html,'>HN</a>') && !str_contains($html,'FIDOTEST'),'Web area filtering');
     menu_assert(!str_contains(menu_html('ops'),'User management'),'Unauthorized Sysop URL is ignored');
     wp_set_current_user($admin);

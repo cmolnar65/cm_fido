@@ -130,8 +130,8 @@ final class CM_FIDO_QWK_Web
 
     private static function return_to_bbs(): void
     {
-        echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">'
-            . esc_html__('Return to BBS', 'anything-goes-bbs') . '</a></p>';
+        echo '<p><a class="cm-fido-mail-button" href="' . esc_url(CM_FIDO_Menu_Standard::url('messaging')) . '">'
+            . esc_html__('Messaging', 'anything-goes-bbs') . '</a></p>';
     }
 
     private static function upload(int $userId, int $packetId)

@@ -177,6 +177,7 @@ final class CM_FIDO_Packet_White_Pages
             ), ARRAY_A);
 
         echo '<main class="cm-fido-packet-home cm-fido-packet-white-pages">';
+        echo wp_kses_post(CM_FIDO_Menu_Standard::back('utilities'));
         echo '<h1 class="cm-fido-packet-node-heading">' . esc_html__('White Pages', 'anything-goes-bbs') . '</h1>';
         echo '<form action="' . esc_url($url) . '" method="get">';
         echo '<label for="cm-fido-wp-search">' . esc_html__('Callsign, name, or Home BBS', 'anything-goes-bbs') . '</label> ';
@@ -216,7 +217,7 @@ final class CM_FIDO_Packet_White_Pages
             }
             echo '</nav>';
         }
-        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'anything-goes-bbs') . '</a></main>';
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_Menu_Standard::url('utilities')) . '">← ' . esc_html__('Utilities', 'anything-goes-bbs') . '</a></main>';
     }
 
     public static function home_bbs_for_callsign(string $callsign): string

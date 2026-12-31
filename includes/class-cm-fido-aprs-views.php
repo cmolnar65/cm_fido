@@ -81,8 +81,8 @@ final class CM_FIDO_APRS_Views
         $labels = self::labels();
         $label = $view === 'station' ? ($station->source_call ?? __('Station unavailable', 'anything-goes-bbs')) : ($labels[CM_FIDO_APRS_Message_Pages::is_message_view($view) ? 'messages' : $view] ?? 'APRS');
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' .
-            esc_url($view === '' ? CM_FIDO_BBS_URL::url() : CM_FIDO_APRS::url()) . '">← ' .
-            esc_html($view === '' ? __('BBS home', 'anything-goes-bbs') : __('APRS dashboard', 'anything-goes-bbs')) . '</a><h1>' . esc_html($label) . '</h1></header>';
+            esc_url($view === '' ? CM_FIDO_Menu_Standard::url('radio') : CM_FIDO_APRS::url()) . '">← ' .
+            esc_html($view === '' ? __('Radio Tools', 'anything-goes-bbs') : __('APRS dashboard', 'anything-goes-bbs')) . '</a><h1>' . esc_html($label) . '</h1></header>';
         echo '<nav class="cm-fido-mail-pagination" aria-label="' . esc_attr__('APRS pages', 'anything-goes-bbs') . '">';
         foreach ($labels as $key => $name) {
             echo '<a class="cm-fido-mail-button" href="' . esc_url(self::url($key)) . '"' .

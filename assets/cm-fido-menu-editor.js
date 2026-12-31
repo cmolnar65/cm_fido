@@ -27,6 +27,7 @@
         const template = form.querySelector('[data-guide-template]');
         let config = JSON.parse(json.value);
         let dragged = null;
+        const expanded = new Set([config.rules[0]?.root || Object.keys(config.menus)[0]]);
         const sync = () => { json.value = JSON.stringify(config); };
         const render = () => {
             editor.replaceChildren();
@@ -38,6 +39,8 @@
                 editor.append(button('Load shared main menu', () => {
                     if (!window.confirm('Replace the working copy with the shared menu? Save to apply. Staff shortcuts in this copy are sysop-only.')) return;
                     config = JSON.parse(template.value);
+                    expanded.clear();
+                    expanded.add('home');
                     sync();
                     render();
                 }));
@@ -93,10 +96,20 @@
                     const {from, position} = dragged; dragged = null; move(from, position, id, index);
                 });
             };
+            const panels = new Map();
             for (const id of ids) {
+                const panel = make('details');
+                const heading = make('summary', config.menus[id].title + ' (' + id + ')');
+                panels.set(id, panel);
+                panel.open = expanded.has(id);
+                panel.addEventListener('toggle', () => {
+                    if (panel.open) expanded.add(id);
+                    else expanded.delete(id);
+                });
+                panel.append(heading);
                 const menu = config.menus[id], card = make('fieldset');
                 card.style.cssText = 'border:1px solid #a7aaad;margin:12px 0;padding:12px';
-                card.append(make('legend', 'Menu: ' + id), field('Title', menu.title, v => { menu.title = v; sync(); }));
+                card.append(make('legend', 'Menu: ' + id), field('Title', menu.title, v => { menu.title = v; heading.textContent = v + ' (' + id + ')'; sync(); }));
                 card.append(button('Remove menu', () => {
                     if (ids.length === 1 || config.rules.some(r => r.root === id) ||
                         Object.values(config.menus).some(m => m.entries.some(e => e.type === 'menu' && e.target === id))) {
@@ -124,6 +137,13 @@
                         button('Down', () => move(id, position, id, Math.min(menu.entries.length, position + 2))),
                         dest, button('Move to end', () => move(id, position, dest.value, config.menus[dest.value].entries.length)),
                         button('Remove entry', () => { menu.entries.splice(position, 1); sync(); render(); }));
+                    if (entry.type === 'menu') row.append(button('Open submenu', () => {
+                        const child = panels.get(entry.target);
+                        if (!child) return;
+                        child.open = true;
+                        child.firstElementChild.focus();
+                        child.firstElementChild.scrollIntoView();
+                    }));
                     card.append(row);
                 });
                 const end = make('div', 'Drop here to append'); end.style.cssText = 'border:1px dashed #777;padding:8px;margin:6px 0';
@@ -131,12 +151,13 @@
                 card.append(end, button('Add entry', () => {
                     menu.entries.push({label:'New entry',type:'command',target:'INFO',context:'node',key:'',access:'any',help:''}); sync(); render();
                 }));
-                editor.append(card);
+                panel.append(card);
+                editor.append(panel);
             }
             editor.append(button('Add menu', () => {
                 const id = window.prompt('Unique menu ID (lowercase letters, numbers, hyphens)');
                 if (!id || !/^[a-z][a-z0-9-]{0,31}$/.test(id) || Object.hasOwn(config.menus,id)) return;
-                config.menus[id] = {title:id,entries:[]}; sync(); render();
+                expanded.add(id); config.menus[id] = {title:id,entries:[]}; sync(); render();
             }), make('h3','User profile assignments (first match wins)'));
             config.rules.forEach((rule, i) => {
                 const row = make('p');

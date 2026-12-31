@@ -1188,18 +1188,16 @@ final class CM_FIDO_EchoMail
             $base = CM_FIDO_BBS_URL::url('echomail/');
             $zones = self::visibleZones($user_id);
             if (!ctype_digit($network) || !in_array((int)$network,$zones,true)) {
+                echo wp_kses_post(CM_FIDO_Menu_Standard::back('messaging'));
                 echo '<h1>Echomail Areas</h1><nav class="cm-fido-mail-actions" aria-label="Echomail networks">';
                 foreach ($zones as $zone) {
                     echo '<a class="cm-fido-mail-button" href="'.esc_url(add_query_arg('network',$zone,$base)).'"><span class="cm-fido-bbs-card-title">'
                         .esc_html(CM_FIDO_Menu_Standard::label($zone)).'</span></a>';
                 }
                 echo '<a class="cm-fido-mail-button" href="'.esc_url($base).'">All areas</a></nav>';
-                echo '<a href="'.esc_url(add_query_arg('bbs_menu','messaging',CM_FIDO_BBS_URL::url())).'">Back to Messaging</a>';
                 return;
             }
             $filter = ' AND ('.self::CATEGORY_ZONE.')='.(int)$network;
-            echo '<a href="'.esc_url(add_query_arg('network','choose',$base)).'">Back to networks</a><h2>'
-                .esc_html(CM_FIDO_Menu_Standard::label((int)$network)).'</h2>';
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $areas = $wpdb->get_results($wpdb->prepare(
@@ -1209,7 +1207,10 @@ final class CM_FIDO_EchoMail
              WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1)'.$filter.' ORDER BY a.area_tag ASC',
             self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::individual_reads_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id,
             (int) self::has_sysop_access($user_id)));
-        echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html__('BBS home', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Echomail groups', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to post, or select Download to include unread messages in QWK.', 'anything-goes-bbs') . '</p></header>';
+        $back = $network === 'all' && isset($_GET['network']) ? CM_FIDO_Menu_Standard::back('tools')
+            : '<a class="cm-fido-mail-back" href="'.esc_url(add_query_arg('network','choose',CM_FIDO_BBS_URL::url('echomail/'))).'">← Echomail Areas</a>';
+        $title = $network === 'all' ? __('Echomail groups', 'anything-goes-bbs') : CM_FIDO_Menu_Standard::label((int)$network);
+        echo '<header class="cm-fido-mail-heading">'.wp_kses_post($back).'<h1>' . esc_html($title) . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to post, or select Download to include unread messages in QWK.', 'anything-goes-bbs') . '</p></header>';
         if (!$areas) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'anything-goes-bbs') . '</div>';
             return;

@@ -1966,6 +1966,7 @@ final class CM_FIDO_Messages
         }
 
         if (isset($_GET['contact_sysop'])) {
+            echo wp_kses_post(CM_FIDO_Menu_Standard::back('help'));
             CM_FIDO_Terminal_Callers::renderWebContact();
             return;
         }
@@ -2111,7 +2112,7 @@ final class CM_FIDO_Messages
             : (string) max(0, (int) $value * 10) . ' ms';
 
         echo '<main class="cm-fido-packet-home cm-fido-packet-routes">';
-        echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25 / NET/ROM', 'anything-goes-bbs') . '</p><h1>' . esc_html__('Packet routes', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Connected-mode session state and recent activity for enabled UDP and Raw IP MAP peers. Connected peers appear first, then other peers by most recent accepted inbound frame. Recent activity does not guarantee a successful connection.', 'anything-goes-bbs') . '</p></header>';
+        echo '<header class="cm-fido-packet-route-heading"><a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_Menu_Standard::url('utilities')) . '">← ' . esc_html__('Utilities', 'anything-goes-bbs') . '</a><p class="cm-fido-packet-section-label">' . esc_html__('Amateur radio · AX.25 / NET/ROM', 'anything-goes-bbs') . '</p><h1>' . esc_html__('Packet routes', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Connected-mode session state and recent activity for enabled UDP and Raw IP MAP peers. Connected peers appear first, then other peers by most recent accepted inbound frame. Recent activity does not guarantee a successful connection.', 'anything-goes-bbs') . '</p></header>';
 
         if (!$fresh) {
             echo '<p class="cm-fido-packet-route-notice" role="status">' . esc_html__('The AX/IP worker status is unavailable or stale. Confirm that cm-fido-axip is running and the system clocks are correct.', 'anything-goes-bbs') . '</p>';
@@ -2213,7 +2214,7 @@ final class CM_FIDO_Messages
         }
         echo '</tbody></table></div>';
         echo '<p class="cm-fido-packet-route-note">' . esc_html__('Node count is the number of distinct destinations with a usable advertised route through this peer among the best three candidates. Frames accepted counts validated frames successfully queued, including UI ID and NODES broadcasts; Link frames RX counts frames observed on a connected-mode link. Uplink means the AX.25 link is connected but no connected-mode NET/ROM PID 0xCF I-frame has been accepted or acknowledged yet. Node-Node is reported while connected after an incoming NET/ROM PID 0xCF I-frame is accepted or an outgoing NET/ROM frame is acknowledged. Direction and NET/ROM evidence are labeled Current, Attempt or Last; Last describes retained evidence from the prior link, not an active connection. Recent peer activity means an accepted inbound frame was heard within 30 minutes; it can include NODES broadcasts and does not verify two-way reachability. Exact last-heard time remains visible. No recent traffic does not prove a peer is offline. Enable NET/ROM crosslink on an individual MAP entry to send one L3RTT activation I-frame after connection; it is separate from periodic ENABLEINP3 probes. On BPQ, the port must allow a neighbour route (normally nonzero QUALITY; INP3ONLY also permits it but changes port behavior). Automatic link initiation uses SABM on eligible MAP peers. FRACK controls the SABM retry interval, RETRIES controls retries per attempt cycle, and Link retry delay controls the wait before another cycle. MAP KEEPALIVE remains a separate UDP transport keepalive. SRTT values are measured in 10 ms protocol ticks and displayed as milliseconds; local SRTT uses LinBPQ’s 80/20 smoothing. Remote SRTT is learned only from a valid INP3 request. N/A means the value has not been learned or is not calculated. NET/ROM entries age out using BPQ reference defaults (OBSINIT 5 × NODESINTERVAL 15 minutes). ALLOWINP3 accepts and echoes peer requests. The worker does not forward RIFs or expose packet contents. Runtime data resets when the worker restarts.', 'anything-goes-bbs') . '</p>';
-        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'anything-goes-bbs') . '</a>';
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_Menu_Standard::url('utilities')) . '">← ' . esc_html__('Utilities', 'anything-goes-bbs') . '</a>';
         echo '</main>';
     }
 
@@ -2259,6 +2260,7 @@ final class CM_FIDO_Messages
             'traffic' => __('Nodes with traffic', 'anything-goes-bbs'),
         ];
         echo '<main class="cm-fido-packet-home cm-fido-packet-nodes">';
+        echo wp_kses_post(CM_FIDO_Menu_Standard::back('utilities'));
         echo '<nav class="cm-fido-packet-node-sort" aria-label="' . esc_attr__('Sort nodes', 'anything-goes-bbs') . '">';
         foreach ($sort_labels as $key => $label) {
             $class = 'cm-fido-packet-node-sort-button' . ($sort === $key ? ' is-current' : '');
@@ -2291,7 +2293,7 @@ final class CM_FIDO_Messages
             }
             echo '</div>';
         }
-        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Return to packet station', 'anything-goes-bbs') . '</a>';
+        echo '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_Menu_Standard::url('utilities')) . '">← ' . esc_html__('Utilities', 'anything-goes-bbs') . '</a>';
         echo '</main>';
     }
 
@@ -2366,7 +2368,7 @@ final class CM_FIDO_Messages
         ?>
         <main class="cm-fido-packet-home cm-fido-packet-routes">
             <header class="cm-fido-packet-route-heading">
-                <a class="cm-fido-packet-back" href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Back to Packet Station', 'anything-goes-bbs'); ?></a>
+                <a class="cm-fido-packet-back" href="<?php echo esc_url(CM_FIDO_Menu_Standard::url('radio')); ?>"><span aria-hidden="true">←</span> <?php esc_html_e('Radio Tools', 'anything-goes-bbs'); ?></a>
                 <h1><?php esc_html_e('Radio Ports', 'anything-goes-bbs'); ?></h1>
             </header>
             <?php if ($ports === []): ?>
@@ -2479,11 +2481,7 @@ final class CM_FIDO_Messages
         $callsign = trim((string) ($packet['nodecall'] ?? ''));
         $callsign_display = $callsign !== '' ? $callsign : __('Callsign not configured', 'anything-goes-bbs');
         $return_url = CM_FIDO_BBS_URL::url('packet/');
-        $settings = (array) get_option(CM_FIDO_Settings::OPTION_NAME, []);
-        $bbs_name = trim((string) ($settings['bbs_name'] ?? ''));
-        /* translators: %s is the configured BBS name. */
-        $bbs_back_label = $bbs_name !== '' ? sprintf(__('Return to %s', 'anything-goes-bbs'), $bbs_name) : __('Return to Fido BBS', 'anything-goes-bbs');
-        $bbs_back_link = '<a class="cm-fido-packet-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html($bbs_back_label) . '</a>';
+        $bbs_back_link = CM_FIDO_Menu_Standard::back(isset($_GET['from_radio']) ? 'radio' : 'utilities');
 
         echo '<main class="cm-fido-packet-home">';
         echo '<p>' . wp_kses_post($bbs_back_link) . '</p>';
@@ -2564,7 +2562,7 @@ final class CM_FIDO_Messages
         if ($view_all) {
             $inbox_url = add_query_arg('cm_fido_inbox_view', 'all', $inbox_url);
         }
-        echo '<a href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">BBS home</a><h1>Netmail inbox</h1>';
+        echo '<a href="' . esc_url(CM_FIDO_Menu_Standard::url('mailbox')) . '">Combined Inbox</a><h1>Netmail inbox</h1>';
         echo '<nav aria-label="Inbox view"><a class="cm-fido-mail-button" ' . (!$view_all ? 'aria-current="page" ' : '')
             . 'href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '">' . esc_html__('My inbox', 'anything-goes-bbs') . '</a>';
         if ($admin) {

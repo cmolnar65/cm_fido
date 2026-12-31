@@ -44,7 +44,7 @@ final class CM_FIDO_Browser_Help
         $entry = $topics[$topic] ?? null;
         echo '<main class="cm-fido-packet-home"><div class="cm-fido-packet-content">';
         echo '<nav aria-label="' . esc_attr__('Help navigation', 'anything-goes-bbs') . '"><p>';
-        self::link('', __('BBS home', 'anything-goes-bbs'));
+        echo wp_kses_post(CM_FIDO_Menu_Standard::back('help'));
         if ($topic !== '') {
             echo ' / ';
             self::link('help/', __('Help index', 'anything-goes-bbs'));

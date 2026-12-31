@@ -1736,7 +1736,7 @@ final class CM_FIDO_Files
         $visit = self::web_visit($caller);
         CM_FIDO_Page_Layout::header();
         echo '<main class="cm-fido-bbs-home"><div class="cm-fido-bbs-home-inner"><p><a href="'
-            . esc_url(CM_FIDO_BBS_URL::url()) . '">' . esc_html__('Return to BBS', 'anything-goes-bbs') . '</a></p><h1>'
+            . esc_url(CM_FIDO_Menu_Standard::url('files')) . '">' . esc_html__('File Areas', 'anything-goes-bbs') . '</a></p><h1>'
             . esc_html__('Files', 'anything-goes-bbs') . '</h1>';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read a display-only success flag.
         if ($notice !== '' || self::field($_GET, 'submitted') === '1') {
