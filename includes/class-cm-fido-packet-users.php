@@ -700,6 +700,16 @@ final class CM_FIDO_Packet_Users
         return get_date_from_gmt($received_at, get_option('date_format') . ' ' . get_option('time_format'));
     }
 
+    public static function personal_inbox_where(int $user_id, bool $show_all): string
+    {
+        global $wpdb;
+        $where = $show_all
+            ? $wpdb->prepare('message_type=%s', 'P')
+            : $wpdb->prepare('message_type=%s AND recipient_user_id=%d AND recipient_status=%s', 'P', $user_id, 'approved');
+        $where .= ' AND ' . self::without_personal_flag($user_id, 'deleted');
+        return $where;
+    }
+
     private static function render_personal_inbox(bool $show_all, bool $show_all_outgoing, int $outgoing_page): void
     {
         global $wpdb;
@@ -709,10 +719,7 @@ final class CM_FIDO_Packet_Users
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The URL value only selects a read-only mailbox view.
         $page = max(1, absint($_GET['paged'] ?? 1));
         $show_all = $show_all && current_user_can('manage_options');
-        $where = $show_all
-            ? $wpdb->prepare('message_type=%s', 'P')
-            : $wpdb->prepare('message_type=%s AND recipient_user_id=%d AND recipient_status=%s', 'P', $user_id, 'approved');
-        $where .= ' AND ' . self::without_personal_flag($user_id, 'deleted');
+        $where = self::personal_inbox_where($user_id, $show_all);
         echo '<main class="cm-fido-netmail cm-fido-packet-personal cm-fido-mailbox">';
         echo '<a href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '">← ' . esc_html__('Packet station', 'anything-goes-bbs') . '</a><h1>' . esc_html($show_all ? __('All Personal Messages', 'anything-goes-bbs') : __('Personal Mail', 'anything-goes-bbs')) . '</h1><p>' . esc_html($show_all
             ? __('Administrator review of all received Personal messages, including unmapped or pending messages. NTS messages remain private and are not shown here.', 'anything-goes-bbs')
@@ -757,10 +764,7 @@ final class CM_FIDO_Packet_Users
             foreach ($rows as $row) {
                 $subject = self::display_personal_subject((string) $row->subject);
                 $id = (int)$row->id;
-                $url = CM_FIDO_BBS_URL::url('packet/personal/' . (int) $row->id . '/');
-                if ($show_all) {
-                    $url = add_query_arg('view', 'all', $url);
-                }
+                $url = CM_FIDO_Mailbox_UI::inboxItemUrl(true, $id, $params + $hidden + ['paged'=>$page]);
                 /* translators: %s: packet message recipient. */
                 $summary = sprintf(__('To %s', 'anything-goes-bbs'), (string) $row->to_field);
                 if (!empty($row->message_date)) $summary .= ' · ' . $row->message_date;
@@ -970,15 +974,13 @@ final class CM_FIDO_Packet_Users
     {
         $show_admin_all = $show_admin_all && current_user_can('manage_options');
         echo '<main class="cm-fido-netmail cm-fido-packet-personal">';
-        $back_url = CM_FIDO_BBS_URL::url('packet/personal/');
-        if ($show_admin_all) {
-            $back_url = add_query_arg('view', 'all', $back_url);
-        }
+        [$back_url, $navigation] = CM_FIDO_Mailbox_UI::inboxReader(true, $message, $show_admin_all);
         echo '<a class="cm-fido-mail-back" href="' . esc_url($back_url) . '">← ' . esc_html($show_admin_all ? __('Back to All Personal Messages', 'anything-goes-bbs') : __('Back to Personal Mail', 'anything-goes-bbs')) . '</a>';
         if (!$message) {
             echo '<div class="cm-fido-mail-empty">' . esc_html__('That Personal Mail message is not available.', 'anything-goes-bbs') . '</div></main>';
             return;
         }
+        if ($navigation) CM_FIDO_Page_Layout::message_navigation(...$navigation);
         $subject = self::display_personal_subject((string) $message->subject);
         echo '<article class="cm-fido-message-card"><header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Private packet Personal Mail', 'anything-goes-bbs') . '</p><h1>' . esc_html($subject) . '</h1></div></header>';
         echo '<dl class="cm-fido-message-meta"><div><dt>' . esc_html__('From', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->from_field) . '</dd></div><div><dt>' . esc_html__('To', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->to_field) . '</dd></div><div><dt>' . esc_html__('Received', 'anything-goes-bbs') . '</dt><dd>' . esc_html(self::personal_received_date((string) $message->received_at)) . '</dd></div><div><dt>' . esc_html__('Message date', 'anything-goes-bbs') . '</dt><dd>' . esc_html((string) $message->message_date) . '</dd></div>';
@@ -1020,7 +1022,9 @@ final class CM_FIDO_Packet_Users
         if (self::owns_personal_message($message, get_current_user_id())) {
             self::render_personal_delete((int) $message->id, true, $show_admin_all);
         }
-        echo '</article></main>';
+        echo '</article>';
+        if ($navigation) CM_FIDO_Page_Layout::message_navigation(...$navigation);
+        echo '</main>';
     }
 
     public static function download_isp_attachment(): void

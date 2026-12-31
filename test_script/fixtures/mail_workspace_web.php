@@ -46,6 +46,30 @@ if ($mode==='setup') {
 }
 $user=get_userdata($id);
 if (!$user || !str_starts_with($user->user_login,'mail_workspace_')) exit(2);
+if ($mode==='neighbors') {
+    foreach (['Net','Packet','Mixed'] as $group) {
+        foreach ([1,2,3,4,5,6] as $n) {
+            $row = ['recipient_user_id'=>$id, 'recipient_status'=>'approved',
+                'subject'=>($n===4?'Outside':'Navigate '.$group).' '.$n,
+                'received_at'=>'2025-04-01 10:00:0'.$n];
+            $token = 'NV'.$id.$group[0].$n;
+            if ($group==='Packet' || ($group==='Mixed' && $n!==3)) {
+                if (!$wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(), $row + [
+                    'bid_key'=>$token, 'message_type'=>'P','from_field'=>'N2NOV','to_field'=>'K1ABC',
+                    'raw_headers'=>'','raw_message'=>'Neighbor','mail_port'=>1,'state'=>'delivered_local',
+                ])) throw new RuntimeException($wpdb->last_error);
+                if (in_array($n,[2,5],true)) CM_FIDO_Packet_Users::mark_personal_read($id,$wpdb->insert_id);
+            } else {
+                $hash = hash('sha256',$token);
+                if (!$wpdb->insert($wpdb->prefix.'cm_fido_netmail',$row + [
+                    'from_name'=>'Tester','body'=>'Neighbor','terminal_read'=>(int)in_array($n,[2,5],true),
+                    'dedupe_key'=>$hash,'packet_sha256'=>$hash,
+                ])) throw new RuntimeException($wpdb->last_error);
+            }
+        }
+    }
+    exit;
+}
 if ($mode==='packet') {
     if (!$wpdb->insert(CM_FIDO_Packet_Bulletins::deferred_table(),[
         'bid_key'=>'WEBTEST'.$id, 'message_type'=>'P', 'from_field'=>'N2NOV', 'to_field'=>'K1ABC',
@@ -141,7 +165,7 @@ if ($mode==='cleanup') {
     }
     $wpdb->delete($wpdb->prefix.'cm_fido_outbox',['sender_user_id'=>$id]);
     $wpdb->delete(CM_FIDO_Packet_Bulletins::outgoing_table(),['from_user_id'=>$id]);
-    $wpdb->delete(CM_FIDO_Packet_Bulletins::deferred_table(),['recipient_user_id'=>$id,'bid_key'=>'WEBTEST'.$id]);
+    $wpdb->delete(CM_FIDO_Packet_Bulletins::deferred_table(),['recipient_user_id'=>$id]);
     wp_set_current_user($admin);
     foreach (['cm_fido_mail_contacts_wp_','cm_fido_mail_drafts_wp_','cm_fido_notice_wp_','cm_fido_tour_done_wp_',
         'cm_fido_tour_seen_web_wp_','cm_fido_tour_seen_terminal_wp_','cm_fido_caller_settings_wp_'] as $prefix) {

@@ -54,7 +54,7 @@ final class CM_FIDO_Mailbox_UI
         $mode=self::field('mode');
         $search=self::field('find');
         $order=self::field('sort');
-        $args=compact('owner','mode','guest')+['caller'=>$packet]+['mailbox'=>$folder,'find'=>$search,'mbpage'=>$page,'sort'=>$order];
+        $args=compact('owner','mode','guest')+['caller'=>$packet]+['mailbox'=>$folder,'find'=>rawurlencode($search),'mbpage'=>$page,'sort'=>$order];
         $key=self::field('item');
         $port=absint(self::field('port'));
         $notice='';
@@ -112,7 +112,20 @@ final class CM_FIDO_Mailbox_UI
                 }
                 $r=$box->open($key,true,$trash);
                 $port=$port ?: (int)$r['port'];
-                echo '<p role="status">'.esc_html(self::indicatorLine($box)).'</p>';
+                $navigation = null;
+                if (!$review && !$trash && !$sent && $key[0] === 'i') {
+                    try {
+                        [$counts, $neighbors] = $box->inboxReaderState($r, $mode, $search, $order === 'Oldest');
+                        $indicator = self::formatIndicators($counts);
+                        $navigation = array_map(static fn($target) => self::itemUrl($target, $args), $neighbors);
+                    } catch (RuntimeException $e) {
+                        $indicator = 'Unread Inbox and pending delivery: unavailable';
+                    }
+                } else {
+                    $indicator = self::indicatorLine($box);
+                }
+                echo '<p role="status">'.esc_html($indicator).'</p>';
+                if ($navigation) CM_FIDO_Page_Layout::message_navigation(...$navigation);
                 echo '<h2>'.esc_html($r['subject']).'</h2><p>'.esc_html(self::summary($r)).'</p>';
                 if (!empty($r['is_unverified'])) {
                     echo '<p class="cm-fido-message-warning">'.esc_html__('Sender verification incomplete.', 'anything-goes-bbs').'</p>';
@@ -138,6 +151,7 @@ final class CM_FIDO_Mailbox_UI
                             'mailbox'=>'address-book','source'=>$key])).'">Save address</a></p>';
                     }
                 }
+                if ($navigation) CM_FIDO_Page_Layout::message_navigation(...$navigation);
             } else {
                 self::filters(['mailbox'=>$folder, 'owner'=>$owner, 'caller'=>$packet, 'guest'=>$guest],
                     CM_FIDO_Mail_Policy::MODES, $search, $mode, $order);
@@ -177,7 +191,7 @@ final class CM_FIDO_Mailbox_UI
     }
 
     /** Apply the same controls to each standalone inbox before counting and paging. */
-    public static function inboxFilters(bool $packet, array $hidden): array
+    public static function inboxFilters(bool $packet, array $hidden, bool $render = true): array
     {
         global $wpdb;
         $modes = $packet ? ['Packet', 'JS8', 'Internet'] : ['FTN'];
@@ -185,7 +199,7 @@ final class CM_FIDO_Mailbox_UI
         $mode = self::field('mode');
         if (!in_array($mode, $modes, true)) $mode = '';
         $sort = self::field('sort') === 'Oldest' ? 'Oldest' : 'Newest';
-        self::filters($hidden + self::listParams(true), $modes, $search, $mode, $sort);
+        if ($render) self::filters($hidden + self::listParams(true), $modes, $search, $mode, $sort);
         $filter = '';
         if ($search !== '') {
             $like = '%' . $wpdb->esc_like($search) . '%';
@@ -199,13 +213,72 @@ final class CM_FIDO_Mailbox_UI
         return [$filter, $sort === 'Oldest' ? 'ASC' : 'DESC', ['find'=>rawurlencode($search), 'mode'=>$mode, 'sort'=>$sort] + array_map('rawurlencode', self::listParams(true))];
     }
 
+    private static function itemUrl(?string $key, array $args): ?string
+    {
+        if ($key === null) return null;
+        $token = wp_create_nonce("cm-mail-view-{$args['owner']}-{$args['caller']}-{$args['guest']}-$key");
+        return self::url(['item'=>$key, 'view_token'=>$token] + $args);
+    }
+
+    public static function inboxItemUrl(bool $packet, int $id, array $params): string
+    {
+        if (!$packet && empty($params['cm_fido_inbox_view'])) {
+            $params['view_token'] = wp_create_nonce('cm-netmail-view-' . $id);
+        }
+        return add_query_arg($params, CM_FIDO_BBS_URL::url(($packet ? 'packet/personal/' : 'netmail/') . $id . '/'));
+    }
+
+    /** Seek on the same (receipt time, id) pair used for standalone inbox pagination. */
+    public static function inboxReader(bool $packet, ?object $message, bool $audit): array
+    {
+        global $wpdb;
+        [$filter, $direction, $params] = self::inboxFilters($packet, [], false);
+        foreach ($packet ? ['paged','outbox_page'] : ['cm_fido_page','cm_fido_outbox_page'] as $name) {
+            $page = absint(self::field($name));
+            if ($page > 1) $params[$name] = $page;
+        }
+        if ($packet && current_user_can('manage_options') && self::field('outbox_view') === 'all') $params['outbox_view'] = 'all';
+        if ($audit) $params[$packet ? 'view' : 'cm_fido_inbox_view'] = 'all';
+        $back = add_query_arg($params, CM_FIDO_BBS_URL::url($packet ? 'packet/personal/' : 'netmail/'));
+        $user = get_current_user_id();
+        if (!$user || !$message || $audit) return [$back, null];
+
+        if ($packet) {
+            $table = CM_FIDO_Packet_Bulletins::deferred_table();
+            $where = CM_FIDO_Packet_Users::personal_inbox_where($user, false);
+            $unread = CM_FIDO_Packet_Users::without_personal_flag($user, 'read');
+        } else {
+            $table = CM_FIDO_Messages::table_name();
+            $where = CM_FIDO_Messages::mailbox_predicate(false, ['user_id'=>$user, 'packet_id'=>0]);
+            $unread = $wpdb->prepare(
+                'terminal_read=0 AND NOT EXISTS (SELECT 1 FROM %i AS flags WHERE flags.user_id=%d AND flags.meta_key IN (CONCAT(%s,%i.id),CONCAT(%s,%i.id)))',
+                $wpdb->usermeta, $user, '_cm_fido_box_read_if', $table, '_cm_fido_box_deleted_if', $table
+            );
+        }
+        // Administrators may have opened another owner's message directly.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Prepared inbox predicate and current ID.
+        if (!$wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE id=%d AND $where", $table, $message->id))) return [$back, null];
+        $links = [];
+        foreach (['ASC','DESC'] as $order) {
+            $op = $order === 'ASC' ? '>' : '<';
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Fixed order/operator and prepared mailbox predicates.
+            $id = $wpdb->get_var($wpdb->prepare(
+                "SELECT id FROM %i WHERE $where $filter AND $unread
+                 AND (received_at $op %s OR (received_at=%s AND id $op %d))
+                 ORDER BY received_at $order, id $order LIMIT 1",
+                $table, $message->received_at, $message->received_at, $message->id
+            ));
+            $links[] = $id ? self::inboxItemUrl($packet, (int)$id, $params) : null;
+        }
+        return [$back, $direction === 'DESC' ? $links : array_reverse($links)];
+    }
+
     private static function messageTable(array $rows, bool $sent, array $args): void
     {
         foreach ($rows as $index => $row) {
             $key = $row['key'];
             if ($key[0] !== '#') {
-                $token = wp_create_nonce("cm-mail-view-{$args['owner']}-{$args['caller']}-{$args['guest']}-$key");
-                $rows[$index]['url'] = self::url(['item'=>$key, 'view_token'=>$token] + $args);
+                $rows[$index]['url'] = self::itemUrl($key, $args);
             }
         }
         self::renderTable($rows, $sent);

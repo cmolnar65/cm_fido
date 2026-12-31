@@ -974,7 +974,7 @@
     }
 }
 
-.cm-fido-echomail .cm-fido-echo-message-navigation {
+.cm-fido-netmail .cm-fido-echo-message-navigation {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -982,7 +982,7 @@
     margin: 1rem 0 1.5rem;
 }
 
-.cm-fido-echomail .cm-fido-echo-message-navigation [aria-disabled="true"] {
+.cm-fido-netmail .cm-fido-echo-message-navigation [aria-disabled="true"] {
     border-color: #d7dde3;
     color: #687482;
     background: #f5f7f9;

@@ -74,6 +74,21 @@ for ($i=1;$i<=510;++$i) {
         'received_at'=>$now,'dedupe_key'=>hash('sha256','bulk'.$i),'packet_sha256'=>hash('sha256','packet')]);
 }
 mailbox_check($box->indicators()['unread']===$beforeBulk+510,'Unread indicator counts beyond 500 visible records');
+$wpdb->query($wpdb->prepare('UPDATE %i SET terminal_read=1 WHERE id BETWEEN %d AND %d',$netmail,$id+3,$id+510));
+[$totals,$neighbors] = $box->inboxReaderState($box->open('if'.($id+300)), 'FTN', '', false);
+mailbox_check($neighbors === ['if'.($id+511),'if'.($id+2)] && $totals === $box->indicators(),
+    'Unread neighbors cross pages of read mail with identical receipt times and preserve totals');
+$anchor = (object)['id'=>$id+300,'received_at'=>$now];
+[, $links] = CM_FIDO_Mailbox_UI::inboxReader(false, $anchor, false);
+mailbox_check(str_contains($links[0], '/netmail/'.($id+511).'/') && str_contains($links[1], '/netmail/'.($id+2).'/'),
+    'Netmail links skip read messages across pages at identical receipt times');
+$box->trash('if'.($id+511),false);
+[, $links] = CM_FIDO_Mailbox_UI::inboxReader(false, $anchor, false);
+mailbox_check($links[0] === null && $links[1] !== null, 'Netmail navigation skips combined trash');
+$box->trash('if'.($id+511),true);
+mailbox_check(CM_FIDO_Mailbox_UI::inboxReader(false, $anchor, true)[1] === null
+    && CM_FIDO_Mailbox_UI::inboxReader(false, (object)['id'=>$id+1,'received_at'=>$now], false)[1] === null,
+    'No inbox links in administrator review or on another owner’s message');
 $wpdb->query($wpdb->prepare('DELETE FROM %i WHERE id BETWEEN %d AND %d',$netmail,$id+2,$id+511));
 $box->trash('ip'.$id,false);
 mailbox_check(!$box->listing(false,1,'Packet') && $box->listing(false,1,'Packet','',false,true)[0]['key']==='ip'.$id,'trash');

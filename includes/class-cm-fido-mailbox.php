@@ -199,10 +199,15 @@ final class CM_FIDO_Mailbox
         return str_starts_with($key,'ip') ? '_cm_fido_personal_'.$flag.'_'.substr($key,2) : '_cm_fido_box_'.$flag.'_'.$key;
     }
 
+    private static function matchesFilter(array $row, string $mode, string $search): bool
+    {
+        return (!$mode || $mode === $row['mode'])
+            && ($search === '' || stripos($row['peer'].' '.$row['subject'], $search) !== false);
+    }
+
     private function visible(array &$r,bool $sent,string $mode,string $search,bool $trash): bool
     {
-        if ($mode && $mode!==$r['mode']) return false;
-        if ($search!=='' && stripos($r['peer'].' '.$r['subject'],$search)===false) return false;
+        if (!self::matchesFilter($r, $mode, $search)) return false;
         if (!$sent && !$this->review && !$this->allowed('receive',$r['mode'],(int)$r['port'])) return false;
         if ($this->radio && !$this->review && (!$this->allowed('pickup',$r['mode'],$this->accessPort)
             || ($r['mode']==='Internet' && !$this->allowed('internet_rf','Packet',$this->accessPort)))) return false;
@@ -220,6 +225,23 @@ final class CM_FIDO_Mailbox
         return $days && $time && $time+$days*DAY_IN_SECONDS<=time();
     }
 
+    /** Find adjacent unread keys during the existing count pass, in merged list order. */
+    public function inboxReaderState(array $current, string $mode, string $search, bool $oldest): array
+    {
+        $here = [$current['stamp'], $current['key']];
+        $lower = $higher = null;
+        $counts = $this->notificationCounts(
+            static function (array $row) use ($here, $mode, $search, &$lower, &$higher): void {
+                if ($row['seen'] || !self::matchesFilter($row, $mode, $search)) return;
+                $candidate = [$row['stamp'], $row['key']];
+                if ($candidate < $here && ($lower === null || $candidate > $lower)) $lower = $candidate;
+                if ($candidate > $here && ($higher === null || $candidate < $higher)) $higher = $candidate;
+            }
+        );
+        $keys = [$lower[1] ?? null, $higher[1] ?? null];
+        return [self::indicatorTotals($counts), $oldest ? $keys : array_reverse($keys)];
+    }
+
     public function listing(bool $sent=false,int $page=1,string $mode='',string $search='',bool $oldest=false,bool $trash=false): array
     {
         $page = min(10000,max(1,$page));
@@ -227,11 +249,12 @@ final class CM_FIDO_Mailbox
     }
 
     /** Stream owned rows through the same visibility and read-state rules as the mailbox. */
-    public function notificationCounts(): array
+    public function notificationCounts(?callable $onInboxRow = null): array
     {
         require_once __DIR__.'/class-cm-fido-delivery-overview.php';
         $counts = array_fill_keys(CM_FIDO_Mail_Policy::MODES,['unread'=>0,'waiting'=>0,'pending'=>0]);
-        $this->rows(false,'','','',false,0,false,static function (array $row) use (&$counts): void {
+        $this->rows(false,'','','',false,0,false,static function (array $row) use (&$counts, $onInboxRow): void {
+            if ($onInboxRow) $onInboxRow($row);
             $mode=$row['mode'];
             ++$counts[$mode]['waiting'];
             if (empty($row['seen'])) ++$counts[$mode]['unread'];

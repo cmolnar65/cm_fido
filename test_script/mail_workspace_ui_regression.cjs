@@ -298,6 +298,23 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         await page.goto(url('caller_settings=1'));
         assert.equal(await page.locator('select[name="notices[FTN]"]').inputValue(), 'off');
         console.log('PASS: Terminal notification choice is visible in Caller Settings');
+        php('neighbors', String(first.id));
+        for (const [group, path] of [['Mixed','?mailbox=in&'], ['Net','netmail/?'], ['Packet','packet/personal/?']]) {
+            const oldest = group === 'Packet';
+            const title = 'Navigate ' + group + ' ';
+            await page.goto(new URL(path + 'find=' + encodeURIComponent(title.trim()) + '&sort=' + (oldest?'Oldest':'Newest'),first.home).href);
+            await page.getByRole('link',{name:title+'3',exact:true}).click();
+            assert.equal(await page.locator('.cm-fido-echo-message-navigation').count(),2);
+            await nav.getByText('Previous Message').click();
+            const heading = page.locator('.cm-fido-netmail').getByRole('heading',{name:title+(oldest?'1':'6'),exact:true});
+            await heading.waitFor();
+            assert.equal(await nav.getByText('Previous Message').getAttribute('aria-disabled'),'true');
+            await nav.getByText('Next Message').click();
+            await page.locator('.cm-fido-netmail').getByRole('heading',{name:title+(oldest?'6':'1'),exact:true}).waitFor();
+            assert.equal(await nav.locator('[aria-disabled=true]').count(),2);
+            assert.equal(new URL(page.url()).searchParams.get('find'),title.trim());
+            console.log('PASS: Unread-only navigation with filtered messages and disabled ends for',group);
+        }
     } finally {
         if (browser) await browser.close();
         if (second) php('cleanup', String(second.id));

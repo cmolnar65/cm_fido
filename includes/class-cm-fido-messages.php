@@ -70,7 +70,7 @@ final class CM_FIDO_Messages
         }
     }
 
-    private static function table_name(): string
+    public static function table_name(): string
     {
         global $wpdb;
         return $wpdb->prefix . 'cm_fido_netmail';
@@ -2660,11 +2660,8 @@ final class CM_FIDO_Messages
             $items = [];
             foreach ($rows as $row) {
                 $id = (int)$row->id;
-                $url = CM_FIDO_BBS_URL::url('netmail/' . $id . '/');
+                $url = CM_FIDO_Mailbox_UI::inboxItemUrl(false, $id, $params + $hidden + ['cm_fido_page'=>$page]);
                 $detail = '';
-                if (!$view_all) {
-                    $url = add_query_arg('view_token', wp_create_nonce('cm-netmail-view-' . $id), $url);
-                }
                 if ($admin && ($view_all || in_array($row->recipient_status, ['unmatched','ambiguous'], true))) {
                     $detail = sprintf(__('To: %1$s · %2$s', 'anything-goes-bbs'), $row->to_name, $row->recipient_status);
                 }
@@ -2979,7 +2976,11 @@ final class CM_FIDO_Messages
         if (!$message) { self::not_found(); return; }
         $admin = current_user_can('manage_options');
         $origin_time = CM_FIDO_Packed_Message::origin_time($message->ftn_date);
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'anything-goes-bbs') . '</a>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only inbox context.
+        $audit = $admin && sanitize_key(wp_unslash($_GET['cm_fido_inbox_view'] ?? '')) === 'all';
+        [$back, $navigation] = CM_FIDO_Mailbox_UI::inboxReader(false, $message, $audit);
+        echo '<a class="cm-fido-mail-back" href="' . esc_url($back) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'anything-goes-bbs') . '</a>';
+        if ($navigation) CM_FIDO_Page_Layout::message_navigation(...$navigation);
         echo '<article class="cm-fido-message-card">';
         echo '<header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Private netmail', 'anything-goes-bbs') . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h1></div>';
         if ($message->is_unverified) { echo '<span class="cm-fido-mail-badge cm-fido-mail-badge-warning">' . esc_html__('Unverified source', 'anything-goes-bbs') . '</span>'; }
@@ -2995,6 +2996,7 @@ final class CM_FIDO_Messages
         if ($message->is_unverified) { echo '<p class="cm-fido-message-warning">' . esc_html__('The BinkP session or the FTN packet password could not be verified. Review this message before acting on it.', 'anything-goes-bbs') . '</p>'; }
         CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
         echo '</article>';
+        if ($navigation) CM_FIDO_Page_Layout::message_navigation(...$navigation);
         $reply_url = add_query_arg('reply_to', (int) $message->id, CM_FIDO_BBS_URL::url('netmail/compose/'));
         $forward_url = add_query_arg('forward', (int) $message->id, CM_FIDO_BBS_URL::url('netmail/compose/'));
         echo '<div class="cm-fido-message-actions">';
