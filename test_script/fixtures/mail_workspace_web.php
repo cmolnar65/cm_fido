@@ -31,7 +31,7 @@ if ($mode==='setup') {
     $visible="\x1b[4;33;44mFixture original body\x1b[0m <img src=x> &#27;";
     if (!$wpdb->insert($netmail,['recipient_user_id'=>$id,'subject'=>'Original workspace message','body'=>'Fixture original body <img src=x> &#27;',
         'ansi_source'=>CM_FIDO_ANSI::source("\x01MSGID: hidden fixture metadata\r".$visible,$visible),
-        'from_name'=>'Example Caller','origin_address'=>'1:2/3','received_at'=>gmdate('Y-m-d H:i:s'),
+        'from_name'=>'Example Caller','origin_address'=>'1:2/3','ftn_date'=>'07 Jun 98  15:03:42','received_at'=>gmdate('Y-m-d H:i:s'),
         'dedupe_key'=>$token,'packet_sha256'=>$token])) throw new RuntimeException('Could not create original message.');
     $key='if'.$wpdb->insert_id;
     $stamp=['revision'=>1,'updated'=>time()];
@@ -99,11 +99,40 @@ if ($mode==='echo') {
     update_option('mail_workspace_echo_'.$id,$area);
     exit;
 }
+if ($mode==='check-unread') {
+    wp_set_current_user($id);
+    $owner = ['user_id'=>$id,'packet_id'=>0];
+    $tag = 'WEBTEST'.$id;
+    $area = CM_FIDO_EchoMail::terminal_area($tag,$owner);
+    $rows = CM_FIDO_EchoMail::terminal_reader_rows($owner,$area,PHP_INT_MAX,true);
+    $plain = CM_FIDO_EchoMail::terminal_messages($owner,$area,PHP_INT_MAX);
+    $scan = CM_FIDO_New_Mail::scan($id,0,true);
+    $matches = array_filter($scan ?? [],static fn($a)=>$a->area_tag===$tag);
+    $conference = array_key_first($matches);
+    if (!$conference || (int)$matches[$conference]->unread!==1 || count($rows)!==1 || (int)$rows[0]->id!==1
+        || count($plain)!==2 || $plain[0]->unread || !$plain[1]->unread) {
+        throw new RuntimeException('Terminal and NEWMAIL must retain only the unread parent.');
+    }
+    $batch = new ReflectionMethod(CM_FIDO_QWK_Mail::class, 'message_batch');
+    $batch->setAccessible(true);
+    $mail = $batch->invoke(null,$matches[$conference],$conference,CM_FIDO_QWK_State::caller($id,0),0);
+    if (count($mail)!==1 || (int)$mail[0]->message_number!==1) throw new RuntimeException('QWK unread mismatch');
+    exit;
+}
+if ($mode==='extra-echo') {
+    $area = get_option('mail_workspace_echo_'.$id);
+    if (!$wpdb->insert(CM_FIDO_EchoMail::messages_table(), [
+        'area_id'=>$area,'message_number'=>3,'thread_root_number'=>3,'subject'=>'Another thread',
+        'author_name'=>'Test caller','body'=>'Newer post','control_data'=>'{}',
+        'dedupe_key'=>hash('sha256',"fixture-$id-3"),'created_at'=>gmdate('Y-m-d H:i:s'),
+    ])) throw new RuntimeException($wpdb->last_error);
+    exit;
+}
 if ($mode==='cleanup') {
     delete_transient('cm_fido_list_echo_'.hash('sha256','workspace'.$id));
     $area = get_option('mail_workspace_echo_'.$id);
     if ($area) {
-        foreach ([CM_FIDO_EchoMail::messages_table(), CM_FIDO_EchoMail::thread_state_table(),
+        foreach ([CM_FIDO_EchoMail::messages_table(), CM_FIDO_EchoMail::thread_state_table(), CM_FIDO_EchoMail::individual_reads_table(),
             $wpdb->prefix.'cm_fido_echo_user_area_state'] as $table) {
             $wpdb->delete($table,['area_id'=>$area]);
         }

@@ -46,6 +46,7 @@ class CM_FIDO_Messages {
 }
 class CM_FIDO_EchoMail {
     static function messages_table() { return 'echo'; }
+    static function individual_reads_table() { return 'individual_reads'; }
     static function thread_state_table() { return 'threads'; }
 }
 class CM_FIDO_Packet_Bulletins {

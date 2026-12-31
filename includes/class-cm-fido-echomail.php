@@ -19,7 +19,7 @@ require_once __DIR__ . '/class-cm-fido-ansi.php';
 
 final class CM_FIDO_EchoMail
 {
-    private const DB_VERSION = '7';
+    private const DB_VERSION = '8';
     private const BULK_AREA_FIELDS = ['enabled', 'moderated', 'downloadable', 'sysop_only'];
     private const DB_VERSION_OPTION = 'cm_fido_echomail_db_version';
     private const ROUTE_VERSION_OPTION = 'cm_fido_echomail_route_version';
@@ -246,6 +246,13 @@ final class CM_FIDO_EchoMail
         return $wpdb->prefix . 'cm_fido_echo_user_thread_state';
     }
 
+    /** Single replies opened out of order, without advancing the whole conversation. */
+    public static function individual_reads_table(): string
+    {
+        global $wpdb;
+        return $wpdb->prefix . 'cm_fido_echo_individual_reads';
+    }
+
     private static function quarantine_table(): string
     {
         global $wpdb;
@@ -357,6 +364,15 @@ final class CM_FIDO_EchoMail
             updated_at datetime NOT NULL,
             PRIMARY KEY  (user_id,area_id,thread_root_number),
             KEY area_thread_read (area_id,thread_root_number,last_read_message_number)
+        ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
+            return;
+        }
+        $individual = self::individual_reads_table();
+        if (!CM_FIDO_Schema::apply("CREATE TABLE {$individual} (
+            user_id bigint(20) NOT NULL,
+            area_id bigint(20) unsigned NOT NULL,
+            message_number bigint(20) unsigned NOT NULL,
+            PRIMARY KEY  (user_id,area_id,message_number)
         ) {$collate};", self::DB_VERSION_OPTION, self::DB_VERSION)) {
             return;
         }
@@ -1118,7 +1134,15 @@ final class CM_FIDO_EchoMail
             if ($message) {
                 $thread_read = self::thread_last_read((int) $area->id, (int) $message->thread_root_number);
                 $message_unread = (int) $message->message_number > $thread_read;
-                self::mark_read((int) $area->id, (int) $message->thread_root_number, (int) $message->message_number);
+                if ($message_unread && (int) $message->message_number !== (int) $message->thread_root_number) {
+                    global $wpdb;
+                    // A newer reply can be opened before its parent from a newest-first list.
+                    $message_unread = $wpdb->query($wpdb->prepare(
+                        'INSERT IGNORE INTO %i (user_id,area_id,message_number) VALUES (%d,%d,%d)',
+                        self::individual_reads_table(), get_current_user_id(), $area->id, $number)) === 1;
+                } elseif ($message_unread) {
+                    self::mark_read((int) $area->id, $number, $number);
+                }
             }
         } elseif ($route === 'echomail-thread' && $area) {
             $thread = self::get_published_thread((int) $area->id, $number);
@@ -1170,10 +1194,10 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $areas = $wpdb->get_results($wpdb->prepare(
             'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, (SELECT COUNT(*) FROM %i total_messages WHERE total_messages.area_id=a.id AND total_messages.status=\'published\') AS message_count,
-             (SELECT COUNT(*) FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(ts.last_read_message_number,0)) AS unread_count
+             (SELECT COUNT(*) FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(ts.last_read_message_number,0) AND seen.message_number IS NULL) AS unread_count
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
              WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) ORDER BY a.area_tag ASC',
-            self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id,
+            self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::individual_reads_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id,
             (int) self::has_sysop_access($user_id)));
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html__('BBS home', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Echomail groups', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to post, or select Download to include unread messages in QWK.', 'anything-goes-bbs') . '</p></header>';
         if (!$areas) {
@@ -1240,20 +1264,21 @@ final class CM_FIDO_EchoMail
                     (SELECT last_post.ftn_date FROM %i last_post
                      WHERE last_post.area_id=root.area_id AND last_post.thread_root_number=root.thread_root_number
                        AND last_post.status=\'published\' ORDER BY last_post.message_number DESC LIMIT 1) AS ftn_date,
-                    MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END) AS unread_count
+                    MAX(m.message_number) AS latest_number,COUNT(*) AS message_count,SUM(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) AND seen.message_number IS NULL THEN 1 ELSE 0 END) AS unread_count
                  FROM %i root INNER JOIN %i m ON m.area_id=root.area_id AND m.thread_root_number=root.thread_root_number AND m.status=\'published\'
                  LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=root.area_id AND ts.thread_root_number=root.thread_root_number
+                 LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number
                  WHERE root.area_id=%d AND root.status=\'published\' AND root.message_number=root.thread_root_number
                  GROUP BY root.id,root.area_id,root.message_number,root.thread_root_number,root.author_name,root.subject
-                 ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC LIMIT %d OFFSET %d',
-                self::messages_table(), self::messages_table(), self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
+                 ORDER BY MAX(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) AND seen.message_number IS NULL THEN 1 ELSE 0 END) DESC,MAX(m.message_number) DESC LIMIT %d OFFSET %d',
+                self::messages_table(), self::messages_table(), self::messages_table(), self::thread_state_table(), get_current_user_id(), self::individual_reads_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         } else {
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             $rows = $wpdb->get_results($wpdb->prepare(
-                'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.ftn_date,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) THEN 1 ELSE 0 END AS is_unread FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL'
+                'SELECT m.id,m.message_number,m.thread_root_number,m.author_name,m.subject,m.ftn_date,CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) AND seen.message_number IS NULL THEN 1 ELSE 0 END AS is_unread FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number WHERE m.area_id=%d AND m.status=\'published\' AND m.message_number IS NOT NULL'
                 // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
-                . ($unread_only ? ' AND m.message_number>COALESCE(ts.last_read_message_number,0)' : '') . ' ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
-                self::messages_table(), self::thread_state_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
+                . ($unread_only ? ' AND m.message_number>COALESCE(ts.last_read_message_number,0) AND seen.message_number IS NULL' : '') . ' ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
+                self::messages_table(), self::thread_state_table(), get_current_user_id(), self::individual_reads_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         }
         echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '">← ' . esc_html__('All echomail groups', 'anything-goes-bbs') . '</a>';
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html((string) $area->area_tag) . '</span><h1>' . esc_html($area->display_name !== '' ? $area->display_name : $area->area_tag) . '</h1></div>';
@@ -1331,17 +1356,8 @@ final class CM_FIDO_EchoMail
             echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail message is not available.', 'anything-goes-bbs') . '</div>';
             return;
         }
-        $navigation = null;
-        if (!self::groups_threads((int) $area->id)) {
-            $navigation = [
-                (string) $area->area_tag,
-                self::adjacent_message_number((int) $area->id, (int) $message->message_number, 'previous'),
-                self::adjacent_message_number((int) $area->id, (int) $message->message_number, 'next')
-            ];
-        }
-        if ($navigation !== null) {
-            self::render_message_navigation(...$navigation);
-        }
+        $navigation = self::unread_navigation($area, (int) $message->message_number);
+        self::render_message_navigation(...$navigation);
         /* translators: 1: sender name. 2: message time. */
         echo '<article class="cm-fido-message-view' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h1><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, CM_FIDO_Packed_Message::origin_time((string) $message->ftn_date))) . '</p></header>';
         CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
@@ -1351,12 +1367,19 @@ final class CM_FIDO_EchoMail
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group from Echomail groups before replying.', 'anything-goes-bbs') . '</p>';
         }
         echo '</article>';
-        if ($navigation !== null) {
-            self::render_message_navigation(...$navigation);
-        }
+        self::render_message_navigation(...$navigation);
     }
 
-    /** Find the adjacent published message in the area-wide newest-to-oldest list. */
+    private static function unread_navigation(object $area, int $number): array
+    {
+        return [
+            (string) $area->area_tag,
+            self::adjacent_message_number((int) $area->id, $number, 'previous'),
+            self::adjacent_message_number((int) $area->id, $number, 'next'),
+        ];
+    }
+
+    /** Nearest unread post in area list order, newest to oldest. */
     private static function adjacent_message_number(int $area_id, int $message_number, string $direction): ?int
     {
         global $wpdb;
@@ -1372,8 +1395,13 @@ final class CM_FIDO_EchoMail
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $candidate = $wpdb->get_var($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
-            'SELECT message_number FROM %i WHERE area_id=%d AND status=\'published\' AND message_number ' . $operator . ' %d ORDER BY message_number ' . $order . ' LIMIT 1',
-            self::messages_table(), $area_id, $message_number));
+            "SELECT m.message_number FROM %i m
+             LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number
+             LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number
+             WHERE m.area_id=%d AND m.status='published' AND m.message_number>COALESCE(ts.last_read_message_number,0)
+               AND seen.message_number IS NULL AND m.message_number {$operator} %d ORDER BY m.message_number {$order} LIMIT 1",
+            self::messages_table(), self::thread_state_table(), get_current_user_id(),
+            self::individual_reads_table(), get_current_user_id(), $area_id, $message_number));
         $candidate = (int) $candidate;
         return $candidate > 0 ? $candidate : null;
     }
@@ -1395,11 +1423,19 @@ final class CM_FIDO_EchoMail
             echo '<div class="cm-fido-mail-empty">' . esc_html__('That echomail conversation is not available.', 'anything-goes-bbs') . '</div>';
             return;
         }
-        $has_unread = (int) end($messages)->message_number > $last_read;
+        $navigation = self::unread_navigation($area, (int) end($messages)->message_number);
+        self::render_message_navigation(...$navigation);
+        $has_unread = false;
+        foreach ($messages as $post) {
+            if (!$post->seen && (int) $post->message_number > $last_read) {
+                $has_unread = true;
+                break;
+            }
+        }
         /* translators: Number of messages. */
         echo '<header class="cm-fido-mail-heading cm-fido-echo-thread-heading' . ($has_unread ? ' cm-fido-echo-unread' : '') . '"><p class="cm-fido-field-label">' . esc_html($area->area_tag) . ' · ' . esc_html(sprintf(_n('%s message', '%s messages', count($messages), 'anything-goes-bbs'), number_format_i18n(count($messages)))) . '</p><h1>' . esc_html($messages[0]->subject !== '' ? $messages[0]->subject : __('(no subject)', 'anything-goes-bbs')) . '</h1></header>';
         foreach ($messages as $message) {
-            $unread = (int) $message->message_number > $last_read;
+            $unread = !$message->seen && (int) $message->message_number > $last_read;
             /* translators: 1: sender name. 2: message time. */
             echo '<article class="cm-fido-message-view cm-fido-echo-thread-message' . ($unread ? ' cm-fido-echo-unread' : '') . '"><header><p class="cm-fido-field-label">' . esc_html($area->area_tag . ' · #' . $message->message_number) . '</p><h2>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h2><p>' . esc_html(sprintf(__('From %1$s · %2$s', 'anything-goes-bbs'), $message->author_name, CM_FIDO_Packed_Message::origin_time((string) $message->ftn_date))) . '</p></header>';
             CM_FIDO_ANSI_Web::body((string) $message->body, $message->ansi_source ?? null);
@@ -1411,6 +1447,7 @@ final class CM_FIDO_EchoMail
         if (!self::can_post($area) && !self::is_subscribed((int) $area->id)) {
             echo '<p class="cm-fido-mail-admin-note">' . esc_html__('Subscribe to this group from Echomail groups before replying.', 'anything-goes-bbs') . '</p>';
         }
+        self::render_message_navigation(...$navigation);
     }
 
     private static function view_mode_form(int $area_id, bool $grouped): void
@@ -1870,11 +1907,11 @@ final class CM_FIDO_EchoMail
                 "SELECT a.area_tag, COALESCE(s.subscribed,0) AS subscribed,
                  (SELECT COUNT(*) FROM %i m WHERE m.area_id=a.id AND m.status='published') AS total,
                  (SELECT COUNT(*) FROM %i m LEFT JOIN %i r ON r.user_id=%d AND r.area_id=m.area_id
-                  AND r.thread_root_number=m.thread_root_number WHERE m.area_id=a.id AND m.status='published'
-                  AND m.message_number>COALESCE(r.last_read_message_number,0)) AS unread
+                  AND r.thread_root_number=m.thread_root_number LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number WHERE m.area_id=a.id AND m.status='published'
+                  AND m.message_number>COALESCE(r.last_read_message_number,0) AND seen.message_number IS NULL) AS unread
                  FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
                  WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
-                $messages, $messages, $reads, self::reader_id($owner), $areas, $state, self::reader_id($owner), $sysop, $after, max(1, min(21, $limit)))) ?: [];
+                $messages, $messages, $reads, self::reader_id($owner), self::individual_reads_table(), self::reader_id($owner), $areas, $state, self::reader_id($owner), $sysop, $after, max(1, min(21, $limit)))) ?: [];
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
@@ -1912,10 +1949,10 @@ final class CM_FIDO_EchoMail
         $state = self::thread_state_table();
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
-            "SELECT m.message_number,m.author_name,m.subject,m.ftn_date,m.message_number>COALESCE(s.last_read_message_number,0) AS unread
-             FROM %i m LEFT JOIN %i s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
+            "SELECT m.message_number,m.author_name,m.subject,m.ftn_date,m.message_number>COALESCE(s.last_read_message_number,0) AND seen.message_number IS NULL AS unread
+             FROM %i m LEFT JOIN %i s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number
              WHERE m.area_id=%d AND m.status='published' AND m.message_number<%d ORDER BY m.message_number DESC LIMIT 20",
-            $messages, $state, self::reader_id($owner), (int) $area->id, $before)) ?: [];
+            $messages, $state, self::reader_id($owner), self::individual_reads_table(), self::reader_id($owner), (int) $area->id, $before)) ?: [];
     }
 
     public static function terminal_reader_rows(array $owner, object $area, int $before, bool $unread): array
@@ -1926,15 +1963,15 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $messages = self::messages_table();
         $state = self::thread_state_table();
-        $isUnread = 'm.message_number>COALESCE(s.last_read_message_number,0)';
+        $isUnread = 'm.message_number>COALESCE(s.last_read_message_number,0) AND seen.message_number IS NULL';
         $filter = $unread ? " AND {$isUnread}" : '';
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return (array) $wpdb->get_results($wpdb->prepare(
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The query expressions come from fixed SQL in this method.
             "SELECT m.message_number AS id,m.author_name AS from_field,m.subject,m.ftn_date,{$isUnread} AS unread
-             FROM %i m LEFT JOIN %i s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number
+             FROM %i m LEFT JOIN %i s ON s.user_id=%d AND s.area_id=m.area_id AND s.thread_root_number=m.thread_root_number LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number
              WHERE m.area_id=%d AND m.status='published' AND m.message_number<%d{$filter}
-             ORDER BY m.message_number DESC LIMIT 51", $messages, $state, self::reader_id($owner), (int) $area->id, $before));
+             ORDER BY m.message_number DESC LIMIT 51", $messages, $state, self::reader_id($owner), self::individual_reads_table(), self::reader_id($owner), (int) $area->id, $before));
             // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
@@ -2278,7 +2315,11 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        return $wpdb->get_results($wpdb->prepare('SELECT * FROM %i WHERE area_id=%d AND thread_root_number=%d AND status=\'published\' ORDER BY message_number ASC', self::messages_table(), $area_id, $root_number)) ?: [];
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT m.*, seen.message_number IS NOT NULL AS seen FROM %i m
+             LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number
+             WHERE m.area_id=%d AND m.thread_root_number=%d AND m.status='published' ORDER BY m.message_number ASC",
+            self::messages_table(), self::individual_reads_table(), get_current_user_id(), $area_id, $root_number)) ?: [];
     }
 
     private static function get_message_by_id_in_area(int $id, int $area_id)

@@ -284,7 +284,7 @@ final class CM_FIDO_Mailbox_UI
                         <small class="mailbox-detail"><?php echo esc_html($r['detail']); ?></small>
                     <?php endif; ?>
                 </td>
-                <td data-label="Date and time"><?php echo esc_html($r['stamp']); ?></td>
+                <td data-label="Date and time"><?php echo esc_html($r['origin_time'] ?? $r['stamp']); ?></td>
                 <td data-label="Status"><span class="mailbox-state <?php echo esc_attr($tone); ?>"><?php
                     echo esc_html($r['status_label'] ?? ucfirst(str_replace('_', ' ', $status))); ?></span>
                     <?php if ($actions) $actions($r); ?>
@@ -309,7 +309,7 @@ final class CM_FIDO_Mailbox_UI
 
     public static function summary(array $r): string
     {
-        return ($r['seen']?'':'* ').$r['key'].' ['.self::modeLabel($r).'] '.$r['peer'].' | '.$r['subject'].' | '.$r['stamp'].' '.$r['status'];
+        return ($r['seen']?'':'* ').$r['key'].' ['.self::modeLabel($r).'] '.$r['peer'].' | '.$r['subject'].' | '.($r['origin_time'] ?? $r['stamp']).' '.$r['status'];
     }
 
     public static function indicatorLine(CM_FIDO_Mailbox $box): string

@@ -329,9 +329,10 @@ final class CM_FIDO_QWK_Mail
                              m.created_at AS posted_at,COALESCE(p.message_number,0) AS reply_number
                       FROM %i m LEFT JOIN %i p ON p.id=m.parent_id AND p.area_id=m.area_id AND p.status='published'
                       LEFT JOIN %i r ON r.user_id=%d AND r.area_id=m.area_id AND r.thread_root_number=m.thread_root_number
-                      WHERE m.status='published' AND m.message_number>COALESCE(r.last_read_message_number,0) AND {$where}";
+                      LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number
+                      WHERE m.status='published' AND seen.message_number IS NULL AND m.message_number>COALESCE(r.last_read_message_number,0) AND {$where}";
             $reader = $caller['user_id'] ?: -$caller['packet_id'];
-            $tables = [$table, $table, CM_FIDO_EchoMail::thread_state_table(), $reader];
+            $tables = [$table, $table, CM_FIDO_EchoMail::thread_state_table(), $reader, CM_FIDO_EchoMail::individual_reads_table(), $reader];
         }
         $rows = $wpdb->get_results($wpdb->prepare($query, ...array_merge($tables, [(int) $area->area_id, $after, $delivered, $caller['key'], $conference]))); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- Both query templates and their shared WHERE clause are literals. Identifiers and values are prepared.
         return $wpdb->last_error === '' ? (array) $rows : null;

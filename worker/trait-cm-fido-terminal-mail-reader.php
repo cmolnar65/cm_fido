@@ -103,7 +103,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             if ($row) {
                 $message = [
                     'subject' => $row->subject, 'from' => $row->from_name, 'to' => $row->to_name,
-                    'date' => $row->received_at,
+                    'date' => CM_FIDO_Packed_Message::origin_time($row->ftn_date),
                     'body' => $row->body, 'unverified' => !empty($row->is_unverified),
                     'headers' => 'MSGID: ' . $row->msgid . "\nOrigin: " . $row->origin_address
                         . "\nDestination: " . $row->destination_address . "\nFTN date: " . $row->ftn_date,
@@ -299,7 +299,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             'personal' => 'Packet BBS > Personal Mail',
         };
         $title = $location . ' | ' . ($state['unread'] ? 'Unread only' : 'All messages');
-        $heading = in_array($state['kind'], ['echo', 'bulletin'], true) && $this->columns >= 68;
+        $heading = in_array($state['kind'], ['echo', 'netmail', 'bulletin'], true) && $this->columns >= 68;
         return max(1, $this->readerHeight(false)
             - (strlen($title) > $this->columns - 2 ? 1 : 0) - ($heading ? 1 : 0));
     }
@@ -336,6 +336,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             'bulletin' => 'Bulletins > ' . $state['area'],
             'personal' => 'Packet BBS > Personal Mail',
         };
+        $ftn = in_array($state['kind'], ['echo', 'netmail'], true);
         $this->clearCallerDisplay();
         $this->output .= $this->terminalColor('information');
         if ($state['message'] === null) {
@@ -348,16 +349,16 @@ trait CM_FIDO_Terminal_Mail_Reader
                 $this->printLine($title);
             }
             $this->output .= "\x1b[0m";
-            $columns = in_array($state['kind'], ['echo', 'bulletin'], true) && $this->columns >= 68;
+            $columns = in_array($state['kind'], ['echo', 'netmail', 'bulletin'], true) && $this->columns >= 68;
             if ($columns) {
                 $this->terminalColoredLine('information',
-                    sprintf('%10s %2s %-14s %-16s %s', 'No.', 'St', 'From', $state['kind'] === 'echo' ? 'Origin date/time' : 'Date/Time UTC', 'Subject'));
+                    sprintf('%10s %2s %-14s %-16s %s', 'No.', 'St', 'From', $ftn ? 'Origin date/time' : 'Date/Time UTC', 'Subject'));
             }
             $height = $this->readerListHeight();
             $start = intdiv($state['index'], $height) * $height;
             foreach (array_slice($state['rows'], $start, $height, true) as $index => $row) {
                 $this->output .= $index === $state['index'] ? $this->terminalSelection() : $this->terminalColor('menu');
-                $date = $state['kind'] === 'echo' ? CM_FIDO_Packed_Message::origin_time($row->ftn_date)
+                $date = $ftn ? CM_FIDO_Packed_Message::origin_time($row->ftn_date)
                     : $this->readerDate((string) ($row->sent_at ?? ''));
                 preg_match_all('/\X/u', (string) $row->from_field, $sender);
                 $from = implode('', array_slice($sender[0] ?? [], 0, 14));
@@ -368,7 +369,7 @@ trait CM_FIDO_Terminal_Mail_Reader
                         . $this->readerColumn(substr($date, 0, 16), 16) . ' ';
                 } else {
                     $label = (empty($row->unread) ? '  ' : '* ') . $row->id . ' ';
-                    if ($state['kind'] === 'echo') {
+                    if ($ftn) {
                         $label .= $date . ' ' . ($this->columns >= 50 ? $from . ' ' : '');
                     } elseif ($this->columns >= 50) {
                         $label .= $from . ' ' . substr($date, 0, 10) . ' ';
@@ -391,7 +392,7 @@ trait CM_FIDO_Terminal_Mail_Reader
             $this->output .= "\x1b[0m";
             $this->printLine($this->displayLabel('Subject: ' . ($msg['subject'] ?: '(no subject)')));
             $this->printLine($this->displayLabel('From: ' . $msg['from'] . '  To: ' . $msg['to']));
-            $this->printLine($this->displayLabel($state['kind'] === 'echo' ? 'Origin date: ' . $msg['date'] : $this->readerDate((string) $msg['date'])));
+            $this->printLine($this->displayLabel($ftn ? 'Origin date: ' . $msg['date'] : $this->readerDate((string) $msg['date'])));
             if (!empty($msg['unverified'])) {
                 $this->printLine($this->verificationWarning());
             }

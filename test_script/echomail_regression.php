@@ -107,7 +107,7 @@ final class CM_FIDO_EchoMail_TestWpdb
                 return $item['area_tag'] === $m[1] && $item['reason'] === 'unknown_area';
             }));
         }
-        if (preg_match('/SELECT message_number FROM wp_cm_fido_echo_messages WHERE area_id=(\d+) AND status=\'published\' AND message_number ([<>]) (\d+) ORDER BY message_number (ASC|DESC) LIMIT 1/', $sql, $m)) {
+        if (preg_match("/SELECT m.message_number FROM wp_cm_fido_echo_messages m.*WHERE m.area_id=(\\d+) AND m.status='published'.*seen.message_number IS NULL AND m.message_number ([<>]) (\\d+) ORDER BY m.message_number (ASC|DESC) LIMIT 1/s", $sql, $m)) {
             $candidates = array_values(array_filter($this->messages, static function (array $message) use ($m): bool {
                 return (int) $message['area_id'] === (int) $m[1]
                     && ($message['status'] ?? '') === 'published'
@@ -572,14 +572,14 @@ $echo_source = file_get_contents(dirname(__DIR__) . '/includes/class-cm-fido-ech
 $echo_css = file_get_contents(dirname(__DIR__) . '/assets/cm-fido-netmail.css');
 expect(strpos($echo_source, 'cm_fido_echo_user_thread_state') !== false && strpos($echo_source, 'group_threads') !== false, 'thread read cursors and sticky per-area grouping preference are represented in storage');
 expect(strpos($echo_source, "group_threads tinyint(1) unsigned NOT NULL DEFAULT 1") !== false && strpos($echo_source, 'ON DUPLICATE KEY UPDATE group_threads=VALUES(group_threads)') !== false, "grouped view defaults on and the user's selection persists per area");
-expect(strpos($echo_source, 'ORDER BY CASE WHEN MAX(m.message_number)>COALESCE(MAX(ts.last_read_message_number),0) THEN 1 ELSE 0 END DESC,MAX(m.message_number) DESC') !== false && strpos($echo_source, 'cm-fido-echo-unread') !== false, 'conversation list sorts unread threads before newer-to-older read threads and marks unread roots and replies');
+expect(strpos($echo_source, 'ORDER BY MAX(CASE WHEN m.message_number>COALESCE(ts.last_read_message_number,0) AND seen.message_number IS NULL THEN 1 ELSE 0 END) DESC,MAX(m.message_number) DESC') !== false && strpos($echo_source, 'cm-fido-echo-unread') !== false, 'conversation list sorts unread threads before newer-to-older read threads and marks unread roots and replies');
 expect(CM_FIDO_Packed_Message::origin_time(' 3 Jan 98  17:42:51') === '1998-01-03 17:42'
     && CM_FIDO_Packed_Message::origin_time('29 Feb 2024 11:12') === '2024-02-29 11:12'
     && CM_FIDO_Packed_Message::origin_time('31 Feb 25 10:00:00') === 'Unknown'
     && CM_FIDO_Packed_Message::origin_time('') === 'Unknown', 'FTN origin clock handles rescans and rejects invalid dates');
 expect(strpos($echo_source, 'SELECT last_post.ftn_date') !== false && strpos($echo_source, 'cm-fido-echo-message-count') !== false && strpos($echo_source, 'cm-fido-echo-expand-icon') !== false, 'conversation headers include the latest message time, total count, and compact expand cue');
 expect(strpos($echo_source, 'echo-messages') !== false && strpos($echo_source, 'echo-areas') !== false && strpos($echo_css, '.mailbox-list tr.is-unread') !== false, 'area and message tables share the mailbox unread styling');
-expect(strpos($echo_source, 'if (!self::groups_threads((int) $area->id))') !== false && strpos($echo_css, '.cm-fido-echo-message-navigation [aria-disabled="true"]') !== false, 'adjacent-message controls are limited to the ungrouped view and disabled controls are visibly inactive');
+expect(strpos($echo_source, 'self::unread_navigation($area, (int) end($messages)->message_number)') !== false && strpos($echo_css, '.cm-fido-echo-message-navigation [aria-disabled="true"]') !== false, 'unread navigation is available in thread view and disabled controls are visibly inactive');
 expect(strpos($echo_source, 'echomail-thread') !== false && strpos($echo_source, 'thread_url') !== false, 'thread links resolve to a conversation view');
 expect(strpos($echo_source, 'quarantine_area_action') !== false && strpos($echo_source, "'reason' => 'unknown_area'") !== false, 'unknown-area bulk deletion is separated from malformed-message quarantine records');
 expect(strpos($echo_source, 'refresh_unknown_area_notice') !== false && strpos($echo_source, 'sysop_notifications') !== false, 'unknown-area Sysop alerts are refreshed and deduplicated by area tag');

@@ -2906,7 +2906,7 @@ final class CM_FIDO_Packet_Terminal_Session
                 }
                 foreach ($rows as $row) {
                     $recipient = $this->netmailAuditMailbox !== null ? ' -> ' . $row->to_name : '';
-                    $this->printLine($row->id . '  ' . $row->from_name . $recipient . '  ' . $row->subject);
+                    $this->printLine($row->id . '  ' . CM_FIDO_Packed_Message::origin_time($row->ftn_date) . '  ' . $row->from_name . $recipient . '  ' . $row->subject);
                     $this->netmailBefore = (int) $row->id;
                 }
                 if (!$rows) {
@@ -2938,6 +2938,7 @@ final class CM_FIDO_Packet_Terminal_Session
                     if ($this->netmailAuditMailbox !== null) {
                         $heading .= "\nTo: " . $message->to_name;
                     }
+                    $heading .= "\nOrigin date: " . CM_FIDO_Packed_Message::origin_time($message->ftn_date);
                     $heading .= "\nSubject: " . $message->subject;
                     $this->printFidoBody($heading, $message);
                     return;

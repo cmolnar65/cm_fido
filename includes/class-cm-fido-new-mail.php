@@ -39,9 +39,10 @@ final class CM_FIDO_New_Mail
                 } else {
                     $sql = "SELECT m.area_id,COUNT(*) AS unread,MAX(m.message_number) AS latest
                         FROM %i m LEFT JOIN %i r ON r.area_id=m.area_id AND r.thread_root_number=m.thread_root_number AND r.user_id=%d
-                        WHERE m.status='published' AND m.message_number>COALESCE(r.last_read_message_number,0)
+                        LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number
+                        WHERE m.status='published' AND seen.message_number IS NULL AND m.message_number>COALESCE(r.last_read_message_number,0)
                         AND m.area_id IN ($slots) GROUP BY m.area_id";
-                    $tables = [CM_FIDO_Echomail::messages_table(), CM_FIDO_Echomail::thread_state_table()];
+                    $tables = [CM_FIDO_Echomail::messages_table(), CM_FIDO_Echomail::thread_state_table(), $reader, CM_FIDO_Echomail::individual_reads_table()];
                 }
                 // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQL.NotPrepared -- These two fixed templates interpolate only generated %d placeholders. All values and identifiers are prepared.
                 $rows = $wpdb->get_results($wpdb->prepare($sql, array_merge($tables, [$reader], $ids)));

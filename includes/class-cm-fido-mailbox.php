@@ -119,6 +119,8 @@ final class CM_FIDO_Mailbox
             if ($mode!=='' && isset($fixed[$source]) && $fixed[$source]!==$mode) continue;
             $cols = explode('|','mode|peer|subject|stamp|status|port|route|seen');
             $payload = $key === '' ? '' : ','.$body;
+            // Append the author clock after the optional body columns. Keep received_at for merged paging.
+            if ($source === 'f' && !$sent) $payload .= ',ftn_date';
             if ($key !== '') {
                 if (!ctype_digit(substr($key,2))) continue;
                 $where .= $wpdb->prepare(' AND id=%d',(int)substr($key,2));
@@ -143,6 +145,9 @@ final class CM_FIDO_Mailbox
                     $r['key'] = $prefix.$id;
                     if ($key && $key !== $r['key']) continue;
                     if (is_numeric($r['stamp'])) $r['stamp'] = gmdate('Y-m-d H:i:s',(int)$r['stamp']);
+                    if ($source === 'f' && !$sent && !$count) {
+                        $r['origin_time'] = CM_FIDO_Packed_Message::origin_time((string) end($record));
+                    }
                     if (!$this->visible($r,$sent,$mode,$search,$trash)) continue;
                     if ($key) {
                         if ($source === 'f' && !$sent) {

@@ -37,7 +37,7 @@ $id = random_int(100000000, 900000000);
 foreach ([$user,$user+1] as $offset=>$owner) {
     $wpdb->insert($messages,['id'=>$id+$offset,'bid_key'=>'TEST'.$offset,'message_type'=>'P','raw_headers'=>'',
         'raw_message'=>'test','received_at'=>$now,'recipient_user_id'=>$owner,'recipient_status'=>'approved']);
-    $wpdb->insert($netmail,['id'=>$id+$offset,'recipient_user_id'=>$owner,'body'=>'test','received_at'=>$now,
+    $wpdb->insert($netmail,['id'=>$id+$offset,'recipient_user_id'=>$owner,'body'=>'test','received_at'=>$now,'ftn_date'=>'07 Jun 98 15:03:42',
         'dedupe_key'=>hash('sha256',(string)$owner),'packet_sha256'=>hash('sha256','packet')]);
 }
 $owner = ['user_id'=>$user,'packet_id'=>0];
@@ -47,6 +47,12 @@ add_filter('pre_option_cm_fido_mail_policy',static function () use (&$policy) { 
 $box=new CM_FIDO_Mailbox($user);
 $keys=array_column($box->listing(),'key');
 mailbox_check(in_array('ip'.$id,$keys,true) && in_array('if'.$id,$keys,true),'Packet and FTN with overlapping IDs');
+$listed = array_column($box->listing(), null, 'key');
+mailbox_check($listed['if'.$id]['stamp'] === $now && $listed['ip'.$id]['stamp'] === $now
+    && !isset($listed['ip'.$id]['origin_time'])
+    && str_contains(CM_FIDO_Mailbox_UI::summary($listed['if'.$id]),'1998-06-07 15:03')
+    && str_contains(CM_FIDO_Mailbox_UI::summary($box->open('if'.$id)),'1998-06-07 15:03'),
+    'Combined inbox and reader display the FTN clock without changing Packet or sort timestamps');
 $initialIndicators=$box->indicators();
 mailbox_check($initialIndicators['unread']>=2, 'Unified unread count includes Packet and FTN');
 $indicatorLine=CM_FIDO_Mailbox_UI::indicatorLine($box);

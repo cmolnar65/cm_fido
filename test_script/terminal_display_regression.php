@@ -117,11 +117,20 @@ final class CM_FIDO_Packet_Terminal_Data
 final class CM_FIDO_Messages
 {
     public static bool $netmailRead = false;
+    public static function terminal_inbox(array $owner, int $before): array
+    {
+        return [(object) ['id'=>12, 'from_name'=>'N0MAIL', 'subject'=>'Private FTN message', 'ftn_date'=>'07 Jun 98 15:03:42']];
+    }
+    public static function terminal_message(array $owner, int $id): ?object
+    {
+        return (object) ['from_name'=>'N0MAIL','subject'=>'Private FTN message','origin_address'=>'1:104/125',
+            'body'=>'Fixture','ftn_date'=>'07 Jun 98 15:03:42'];
+    }
     public static function terminal_reader_rows(array $owner, int $before, bool $unread): array
     {
         return $owner['user_id'] === 1 && $before > 12 && (!$unread || !self::$netmailRead)
             ? [(object) ['id' => 12, 'from_field' => 'N0MAIL', 'subject' => 'Private FTN message',
-                'sent_at' => '2026-12-10 19:00:00', 'unread' => !self::$netmailRead]] : [];
+                'ftn_date' => '07 Jun 98 15:03:42', 'unread' => !self::$netmailRead]] : [];
     }
     public static function terminal_reader_message(array $owner, int $id): ?object
     {
@@ -131,7 +140,7 @@ final class CM_FIDO_Messages
         self::$netmailRead = true;
         return (object) ['from_name' => 'N0MAIL', 'to_name' => 'N0CALL', 'subject' => 'Private FTN message',
             'body' => 'NetMail body', 'received_at' => '2026-12-10 19:00:00', 'msgid' => '1:104/125 sample',
-            'origin_address' => '1:104/125', 'destination_address' => '1:104/126', 'ftn_date' => '10 Dec 26'];
+            'origin_address' => '1:104/125', 'destination_address' => '1:104/126', 'ftn_date' => '07 Jun 98 15:03:42'];
     }
     public static function canonical_aka(string $aka): ?string { return $aka ?: null; }
     public static function mailbox_owner(int $user, int $packet, bool $pending): array
@@ -316,7 +325,9 @@ check(str_contains($telnet->output, 'Chat > DX') && str_contains($telnet->output
 
 $plain = new CM_FIDO_Packet_Terminal_Session($station, true, '', false, false, '', 0, 'telnet');
 $plain->receive("test\rpassword\rDISPLAY ASCII\r");
-$plain->receive("FIDO\rAREA ECHO1\rL\rNODE\r");
+$plain->receive("FIDO\rL\rR 12\rAREA ECHO1\rL\rNODE\r");
+check(str_contains($plain->output,'12  1998-06-07 15:03  N0MAIL') && str_contains($plain->output,'Origin date: 1998-06-07 15:03'),
+    'Plain Telnet Netmail list and reader use the FTN date');
 check(str_contains($plain->output, '* 2  1998-01-03 17:42  Echo Author  First subject'),
     'Plain Telnet lists original Echomail date and time with the unread marker');
 $plain->output = '';
@@ -459,11 +470,11 @@ $wire->output = '';
 $wire->receive("\r");
 $wire->receive("\n");
 check(substr_count($wire->output, "\x1b[2J") === 1 && str_contains($wire->output, 'Private FTN message')
-    && str_contains($wire->output, 'All messages') && !str_contains($wire->output, 'Subject:'),
+    && str_contains($wire->output, '1998-06-07 15:03') && str_contains($wire->output, 'All messages') && !str_contains($wire->output, 'Subject:'),
     'Consecutive Enter keys and a split CRLF open one NetMail list');
 $wire->output = '';
 $wire->receive("\r");
-check(str_contains($wire->output, 'NetMail body') && CM_FIDO_Messages::$netmailRead,
+check(str_contains($wire->output, 'NetMail body') && str_contains($wire->output, 'Origin date: 1998-06-07 15:03') && CM_FIDO_Messages::$netmailRead,
     'Opening owned NetMail shows the body and marks it read');
 $wire->receive("\x1b[27~U");
 check(str_contains($wire->output, 'Unread only') && str_contains($wire->output, 'No unread messages. Press U to show all.')

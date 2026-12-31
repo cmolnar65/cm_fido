@@ -128,11 +128,17 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         assert.match(await selectView(view,'Show original text'),/\[11C\[36m#/);
         assert.doesNotMatch(await selectView(view,'Show plain text'),/\[36m/);
         assert.equal(await selectView(view,'Show ANSI'),await art.textContent());
+        const nav = page.locator('.cm-fido-echo-message-navigation').first();
+        const replyUrl = page.url();
+        php('check-unread',String(first.id));
+        assert.match(await nav.getByText('Next Message').getAttribute('href'),/\/1\/$/);
+        assert.equal(await nav.getByText('Previous Message').getAttribute('aria-disabled'),'true');
         caller = second;
         await page.goto(new URL('echomail/',first.home).href);
         await area.locator('a').click();
         await page.locator('.echo-messages a').click();
         await page.locator('.cm-fido-echo-thread-heading').waitFor();
+        assert.equal(await nav.locator('[aria-disabled=true]').count(),2);
         await art.waitFor();
         assert.equal(await art.count(),1);
         const literal = page.locator('.cm-fido-echo-thread-message').filter({hasText:'Discussion body'});
@@ -145,6 +151,14 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         assert.equal(await area.locator('td').nth(2).innerText(),'0');
         caller = first;
         await page.setViewportSize({width:390,height:800});
+        php('extra-echo',String(first.id));
+        await page.goto(replyUrl);
+        await nav.getByText('Previous Message').click();
+        await page.waitForURL(/\/3\/$/);
+        assert.match(await nav.getByText('Next Message').getAttribute('href'),/\/1\/$/);
+        await nav.getByText('Next Message').click();
+        await page.waitForURL(/\/1\/$/);
+        assert.equal(await nav.locator('[aria-disabled=true]').count(),2);
         console.log('PASS: Echomail area choices, responsive threads, individual messages and unread navigation');
 
         const headers = ['ID','Mode / route','From','Subject','Date and time','Status'];
@@ -162,6 +176,7 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
             assert.equal(await inbox.locator('form input[name="_wpnonce"]').count(), 1);
             const sent = page.locator('.cm-fido-outbox .mailbox-list');
             const ftn = route === 'FTN';
+            if (ftn) assert.equal(await inbox.locator('td').nth(4).innerText(),'1998-06-07 15:03');
             assert.deepEqual(await sent.locator('th').allTextContents(), headers.map(h=>h==='From'?'To':h));
             assert.equal(await sent.locator('tbody tr').count(),ftn ? 4 : 2);
             assert.equal(await sent.locator('.mailbox-unread').count(),0);
@@ -198,7 +213,10 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
             assert.equal(await page.locator('input[name=find]:visible').inputValue(),'workspace');
             await inbox.getByRole('link',{name:title}).click();
             assert.ok(new URL(page.url()).pathname.includes(path));
-            if (ftn) await checkNetmailViews('div.cm-fido-message-body');
+            if (ftn) {
+                assert.match(await page.locator('.cm-fido-message-meta').innerText(),/1998-06-07 15:03/);
+                await checkNetmailViews('div.cm-fido-message-body');
+            }
             else {
                 // The oversized packet line exceeds the canvas bound. Keep its text readable.
                 const packet = page.locator('.cm-fido-ansi');
@@ -220,6 +238,7 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         const list = page.locator('.mailbox-list');
         assert.deepEqual(await list.locator('th').allTextContents(), ['ID','Mode / route','From','Subject','Date and time','Status']);
         assert.equal(await list.locator('tbody td').count(),6);
+        assert.equal(await list.locator('tbody td').nth(4).innerText(),'1998-06-07 15:03');
         assert.equal(await list.evaluate(el=>el.scrollWidth <= el.clientWidth),true);
         await page.setViewportSize({width:1280,height:800});
         assert.equal(await list.locator('td').first().evaluate(el=>getComputedStyle(el).display),'table-cell');
@@ -227,6 +246,7 @@ const php = (...args) => execFileSync('php', [fixture, ...args], { encoding: 'ut
         await page.getByRole('button',{name:'Filter'}).click();
         await page.getByRole('link',{name:'Original workspace message'}).click();
         await checkNetmailViews('pre.cm-fido-mailbox-body');
+        assert.match(await page.locator('body').innerText(), /1998-06-07 15:03/);
         await page.setViewportSize({width:390,height:800});
         console.log('PASS: Combined mailbox columns, mobile layout, search and opening a message');
 

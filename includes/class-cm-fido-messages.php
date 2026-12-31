@@ -1541,7 +1541,7 @@ final class CM_FIDO_Messages
         global $wpdb;
         $where = self::owner_where('recipient', $owner['user_id'], $owner['packet_id']);
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
-        return $wpdb->get_results($wpdb->prepare("SELECT id,from_name,subject FROM %i WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20", self::table_name(), $before)) ?: [];
+        return $wpdb->get_results($wpdb->prepare("SELECT id,from_name,subject,ftn_date FROM %i WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20", self::table_name(), $before)) ?: [];
     }
 
     public static function terminal_reader_rows(array $owner, int $before, bool $unread): ?array
@@ -1552,7 +1552,7 @@ final class CM_FIDO_Messages
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $rows = $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
-            "SELECT id,from_name AS from_field,subject,received_at AS sent_at,terminal_read=0 AS unread FROM %i WHERE {$where} AND id<%d{$filter} ORDER BY id DESC LIMIT 51", self::table_name(), $before
+            "SELECT id,from_name AS from_field,subject,ftn_date,terminal_read=0 AS unread FROM %i WHERE {$where} AND id<%d{$filter} ORDER BY id DESC LIMIT 51", self::table_name(), $before
         ));
         return $wpdb->last_error === '' ? (array) $rows : null;
     }
@@ -1628,7 +1628,7 @@ final class CM_FIDO_Messages
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL.
-            "SELECT id,from_name,to_name,subject FROM %i WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20",
+            "SELECT id,from_name,to_name,subject,ftn_date FROM %i WHERE {$where} AND id<%d ORDER BY id DESC LIMIT 20",
             self::table_name(), $before
         )) ?: [];
     }
@@ -2647,7 +2647,7 @@ final class CM_FIDO_Messages
         $where .= $filter;
         $inbox_url = add_query_arg($params + $hidden, $inbox_url);
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- The mailbox predicate uses prepared owner IDs and identifiers or fixed SQL. Use the prepared plugin query against current database state.
-        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,received_at,terminal_read,is_unverified,recipient_status FROM %i WHERE {$where} ORDER BY received_at {$direction},id {$direction} LIMIT %d OFFSET %d", $table, $per_page, ($page - 1) * $per_page));
+        $rows = $wpdb->get_results($wpdb->prepare("SELECT id,to_name,from_name,subject,ftn_date,terminal_read,is_unverified,recipient_status FROM %i WHERE {$where} ORDER BY received_at {$direction},id {$direction} LIMIT %d OFFSET %d", $table, $per_page, ($page - 1) * $per_page));
         $notice = get_transient('cm_fido_mail_notice_' . get_current_user_id());
         if (is_array($notice) && isset($notice['message'])) {
             $notice_class = ($notice['type'] ?? '') === 'success' ? 'cm-fido-compose-success' : 'cm-fido-compose-error';
@@ -2671,7 +2671,7 @@ final class CM_FIDO_Messages
                 $items[] = [
                     'id'=>$id, 'key'=>'if'.$id, 'mode'=>'FTN', 'port'=>0, 'url'=>$url,
                     'peer'=>$row->from_name !== '' ? $row->from_name : __('Unknown sender', 'anything-goes-bbs'),
-                    'subject'=>$row->subject, 'stamp'=>$row->received_at, 'detail'=>$detail,
+                    'subject'=>$row->subject, 'stamp'=>CM_FIDO_Packed_Message::origin_time($row->ftn_date), 'detail'=>$detail,
                     'seen'=>$view_all || $row->terminal_read || get_user_meta(get_current_user_id(), '_cm_fido_box_read_if'.$id, true),
                     'status'=>$row->is_unverified ? 'unverified' : 'received',
                 ];
@@ -2978,7 +2978,7 @@ final class CM_FIDO_Messages
     {
         if (!$message) { self::not_found(); return; }
         $admin = current_user_can('manage_options');
-        $received = get_date_from_gmt($message->received_at, get_option('date_format') . ' ' . get_option('time_format'));
+        $origin_time = CM_FIDO_Packed_Message::origin_time($message->ftn_date);
         echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '"><span aria-hidden="true">←</span> ' . esc_html__('Back to inbox', 'anything-goes-bbs') . '</a>';
         echo '<article class="cm-fido-message-card">';
         echo '<header class="cm-fido-message-header"><div><p class="cm-fido-message-eyebrow">' . esc_html__('Private netmail', 'anything-goes-bbs') . '</p><h1>' . esc_html($message->subject !== '' ? $message->subject : __('(no subject)', 'anything-goes-bbs')) . '</h1></div>';
@@ -2989,7 +2989,7 @@ final class CM_FIDO_Messages
         if ($message->origin_address !== '') { echo '<dd class="cm-fido-message-address">' . esc_html($message->origin_address) . '</dd>'; }
         echo '</div><div><dt>' . esc_html__('To', 'anything-goes-bbs') . '</dt><dd>' . esc_html($message->to_name) . '</dd>';
         if ($message->destination_address !== '') { echo '<dd class="cm-fido-message-address">' . esc_html($message->destination_address) . '</dd>'; }
-        echo '</div><div><dt>' . esc_html__('Received', 'anything-goes-bbs') . '</dt><dd>' . esc_html($received) . '</dd></div>';
+        echo '</div><div><dt>' . esc_html__('Origin date/time', 'anything-goes-bbs') . '</dt><dd>' . esc_html($origin_time) . '</dd></div>';
         if ($admin) { echo '<div><dt>' . esc_html__('Delivery', 'anything-goes-bbs') . '</dt><dd>' . esc_html($message->recipient_status) . '</dd></div>'; }
         echo '</dl>';
         if ($message->is_unverified) { echo '<p class="cm-fido-message-warning">' . esc_html__('The BinkP session or the FTN packet password could not be verified. Review this message before acting on it.', 'anything-goes-bbs') . '</p>'; }
