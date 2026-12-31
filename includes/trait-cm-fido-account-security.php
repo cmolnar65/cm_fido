@@ -180,22 +180,27 @@ trait CM_FIDO_Account_Security
         });
     }
 
-    private static function mailCode(object $a,string $email,string $purpose): bool
+    private static function mailCode(object $a,string $email,string $purpose,?callable $deliver): bool
     {
         global $wpdb;
         if (!is_email($email) || self::limited('mail:'.$a->id,3) || self::limited('address:'.strtolower($email),3)) return false;
         $wpdb->delete(self::table('_codes'),['account_id'=>$a->id,'purpose'=>$purpose]);
         $code=self::issue($a,$purpose,600);
+        return $deliver ? $deliver($email,$code) : self::deliverCode($email,$code);
+    }
+
+    public static function deliverCode(string $email,string $code): bool
+    {
         return wp_mail($email,'Anything Goes BBS verification',"Enter $code in your BBS session within 10 minutes. Do not share this code.");
     }
 
-    public static function security(int $packet,int $user,string $endpoint,string $op,array $v): string
+    public static function security(int $packet,int $user,string $endpoint,string $op,array $v,?callable $deliver=null): string
     {
         global $wpdb;
         $failure='Unable to complete request. Check your credentials or contact the sysop.';
         $sent='If eligible, a code was sent. Use RESET within 10 minutes.';
         try {
-            return self::locked(static function() use ($wpdb,$packet,$user,$endpoint,$op,$v,$failure,$sent) {
+            return self::locked(static function() use ($wpdb,$packet,$user,$endpoint,$op,$v,$failure,$sent,$deliver) {
                 $forgot=in_array($op,['send','reset'],true);
                 $deny=$op==='send'?$sent:$failure;
                 if (self::limited('endpoint:'.($endpoint?:$user.'-'.$packet),24)) return $deny;
@@ -212,7 +217,7 @@ trait CM_FIDO_Account_Security
                 if ($forgot && $protected) return $deny;
                 if ($op==='send') {
                     if ($a->verified_email && (!$uid || $a->status==='reserved' || get_userdata($uid)->user_email===$a->verified_email)) {
-                        self::mailCode($a,$a->verified_email,'email');
+                        self::mailCode($a,$a->verified_email,'email',$deliver);
                     }
                     return $sent;
                 }
@@ -233,7 +238,7 @@ trait CM_FIDO_Account_Security
                     if ($a->managed && $a->status==='active' && !$a->shared && strcasecmp(get_userdata($uid)->user_email,$email)!==0
                         && !self::webProof($uid,$v['web']??'')) return 'WordPress verification required.';
                     $purpose='v'.substr(hash('sha256',$email),0,22);
-                    if ($op==='verify') return self::mailCode($a,$email,$purpose)?'Code sent. Use ACCOUNT EMAIL to confirm.':$failure;
+                    if ($op==='verify') return self::mailCode($a,$email,$purpose,$deliver)?'Code sent. Use ACCOUNT EMAIL to confirm.':$failure;
                     if (!self::consume($a,$purpose,$v['code'])) return $failure;
                     if ($a->managed && $a->status==='active' && is_wp_error(wp_update_user(['ID'=>$uid,'user_email'=>$email]))) return $failure;
                     self::invalidate($id);

@@ -45,6 +45,7 @@ function cm_fido_telnet_log(bool $enabled, string $event, int $id = 0, ?string $
 /** Multiplex bounded terminal sessions; no client owns the worker's input loop. */
 function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $logging, callable $reload): void
 {
+    CM_FIDO_Packet_Terminal_Session::enableMailWorkers(ABSPATH);
     $clients = [];
     $webClients = [];
     $nextId = 0;
@@ -52,6 +53,7 @@ function cm_fido_telnet_run(array $listeners, array $station, int $limit, bool $
     $monitorPath = getenv('CM_FIDO_PORT1_MONITOR') ?: dirname($station['status_path']) . '/ax25-monitor.json';
     $nextReload = time() + 10;
     while (true) {
+        CM_FIDO_Terminal_Mail_Job::reap();
         $now = time();
         if ($now >= $nextReload) {
             $nextReload = $now + 10;

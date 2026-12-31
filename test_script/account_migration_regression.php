@@ -329,3 +329,66 @@ $wpdb->update($profiles,['expert'=>1],['user_id'=>$noAccess]);
 $wpdb->update($cards,['source_flags'=>$word|4],['id'=>$radio]);
 CM_FIDO_Caller_Settings::resetLegacyExpert();
 accountCheck($expertFlag($noAccess) && (int)CM_FIDO_BPQ_Import::identity_by_id($radio)->source_flags===($word|4),'upgrade never clears a subsequent Expert choice');
+
+// Exercise the actual child protocol without SMTP. Only the child sees this fake WP root.
+$fixture=sys_get_temp_dir().'/terminal-mail-'.bin2hex(random_bytes(8));
+mkdir($fixture,0700);
+file_put_contents($fixture.'/wp-load.php', <<<'STUB'
+<?php
+function is_email($email) { return filter_var($email,FILTER_VALIDATE_EMAIL); }
+class CM_FIDO_Accounts {
+    public static function deliverCode($email,$code) {
+        if ($email==='slow@example.org') {
+            touch(__DIR__.'/waiting');
+            sleep(60);
+        }
+        return $email==='ok@example.org' && strlen($code)===20;
+    }
+}
+STUB);
+CM_FIDO_Packet_Terminal_Session::enableMailWorkers($fixture);
+wp_set_current_user(0);
+$first=$insert(['caller_login'=>'mailtest']+$caller);
+$second=$insert(['caller_login'=>'otherlogin']+$caller);
+Accounts::migrate($first);
+Accounts::migrate($second);
+$client=new CM_FIDO_Packet_Terminal_Session($stationData,true,'mailtest',displayTransport:'telnet');
+$client->receive("mailtest\r$term\rACCOUNT VERIFY\r$term\rslow@example.org\r\n");
+$client->tick();
+accountCheck(str_contains($client->output,'Email address received. Checking request...')
+    && !str_contains($client->output,'Sending verification code') && !file_exists($fixture.'/waiting'),'Enter acknowledged before validation and mail');
+$client->output='';
+$client->tick();
+accountCheck(str_contains($client->output,'Sending verification code') && !str_contains($client->output,'Code sent.'),'delivery progress without claiming success');
+$until=microtime(true)+5;
+while (!file_exists($fixture.'/waiting') && microtime(true)<$until) usleep(10000);
+accountCheck(file_exists($fixture.'/waiting'),'delayed verification runs in another process');
+$other=new CM_FIDO_Packet_Terminal_Session($stationData,true,'otherlogin',displayTransport:'telnet');
+$other->receive("otherlogin\r$term\rACCOUNT\r");
+accountCheck(str_contains($other->output,'Account security'),'second Telnet caller logs in during stalled delivery');
+$job=new ReflectionProperty($client,'mailJob');
+$job->setAccessible(true);
+$deadline=new ReflectionProperty(CM_FIDO_Terminal_Mail_Job::class,'deadline');
+$deadline->setAccessible(true);
+$deadline->setValue($job->getValue($client),0);
+$client->tick();
+accountCheck(str_contains($client->output,'Could not confirm') && !$client->secretInput(),'timeout restores prompt without blocking');
+foreach (['reject','ok'] as $address) {
+    $client->output='';
+    $client->receive("ACCOUNT VERIFY\r$term\r$address@example.org\r");
+    $client->output='';
+    $client->tick();
+    $until=microtime(true)+5;
+    while ($job->getValue($client) && microtime(true)<$until) { usleep(10000); $client->tick(); }
+    accountCheck(str_contains($client->output,$address==='ok'?'Code sent.':'Could not confirm'),'worker reports mail result '.$address);
+}
+$other->receive("2\r$term\rslow@example.org\r");
+$other->output='';
+$other->tick();
+accountCheck($job->getValue($other)!==null,'second caller can start delivery');
+$other->end();
+accountCheck($job->getValue($other)===null,'disconnect releases stalled mail worker');
+$client->end();
+unlink($fixture.'/waiting');
+unlink($fixture.'/wp-load.php');
+rmdir($fixture);

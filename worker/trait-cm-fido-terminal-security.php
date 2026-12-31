@@ -5,6 +5,34 @@ if (!defined('ABSPATH') && PHP_SAPI!=='cli') exit;
 trait CM_FIDO_Terminal_Security
 {
     private array $securityForm=[];
+    private static ?string $mailRoot = null;
+    private ?CM_FIDO_Terminal_Mail_Job $mailJob = null;
+
+    public static function enableMailWorkers(string $root): void
+    {
+        require_once __DIR__.'/class-cm-fido-terminal-mail-job.php';
+        self::$mailRoot = $root;
+    }
+
+    private function startMailJob(string $email,string $code): bool
+    {
+        try {
+            $this->mailJob = new CM_FIDO_Terminal_Mail_Job(self::$mailRoot,$email,$code);
+            return true;
+        } catch (Throwable $error) {
+            error_log('Terminal verification mail worker unavailable');
+            return false;
+        }
+    }
+
+    private function pollMailJob(): void
+    {
+        $sent = $this->mailJob->poll();
+        if ($sent === null) return;
+        $this->mailJob = null;
+        $this->finishSecurity(false, $sent ? $this->securityForm['notice']
+            : 'Could not confirm email delivery. Try again later or contact the sysop.');
+    }
 
     public function secretInput(): bool
     {
@@ -81,14 +109,49 @@ trait CM_FIDO_Terminal_Security
             else $this->dispatch('MAIN');
             return;
         }
-        $notice='Cancelled.';
-        if (!$this->lineTooLong && strcasecmp(trim($line),'/ABORT')!==0 && $line!=='') {
-            $field=array_shift($form['fields']);
-            $form['values'][$field]=$line;
-            if ($form['fields']) { $this->securityPrompt(); return; }
-            $notice=CM_FIDO_Accounts::security($this->packetId,$this->userId,$this->endpoint,$form['op'],$form['values']);
+        if ($this->lineTooLong || strcasecmp(trim($line),'/ABORT')===0 || $line==='') {
+            $this->finishSecurity($form['forgot'],'Cancelled.');
+            return;
         }
-        $forgot=$form['forgot'];
+        $field=array_shift($form['fields']);
+        $form['values'][$field]=$line;
+        if ($field === 'address') {
+            if ($form['op'] === 'verify') {
+                $this->printLine('Email address received. Checking request...');
+                if (self::$mailRoot !== null) {
+                    // Let the worker flush the acknowledgement before checking credentials.
+                    $form['submitted'] = true;
+                    return;
+                }
+            } else {
+                $this->printLine('Email address received.');
+            }
+        }
+        if ($form['fields']) { $this->securityPrompt(); return; }
+        $this->submitSecurity();
+    }
+
+    private function submitSecurity(): void
+    {
+        $form=$this->securityForm;
+        $this->securityForm=[];
+        $notice=CM_FIDO_Accounts::security($this->packetId,$this->userId,$this->endpoint,$form['op'],$form['values'],
+            self::$mailRoot !== null ? Closure::fromCallable([$this,'startMailJob']) : null);
+        if ($this->mailJob !== null && $form['forgot']) {
+            // Do not disclose which recovery requests have an eligible address.
+            $this->mailJob->detach();
+            $this->mailJob = null;
+        }
+        if ($this->mailJob !== null) {
+            $this->securityForm=['notice'=>$notice];
+            $this->printLine('Sending verification code. Please wait up to 30 seconds.');
+            return;
+        }
+        $this->finishSecurity($form['forgot'],$notice);
+    }
+
+    private function finishSecurity(bool $forgot,string $notice): void
+    {
         $this->securityForm=[];
         $this->loginStage=$forgot?'username':'';
         $this->printLine($notice);

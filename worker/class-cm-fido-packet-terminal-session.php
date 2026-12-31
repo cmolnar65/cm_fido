@@ -539,7 +539,7 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->greet();
         }
         foreach (str_split($bytes) as $byte) {
-            if ($this->closing) {
+            if ($this->closing || $this->mailJob !== null || !empty($this->securityForm['submitted'])) {
                 return;
             }
             if ($this->download !== null) {
@@ -5137,6 +5137,9 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function end(): void
     {
+        $this->securityForm = [];
+        $this->mailJob?->close();
+        $this->mailJob = null;
         $this->download?->close();
         $this->download = null;
         $this->downloadConfirmed = null;
@@ -5158,6 +5161,14 @@ final class CM_FIDO_Packet_Terminal_Session
 
     public function tick(): void
     {
+        if (!empty($this->securityForm['submitted'])) {
+            if (!$this->closing && $this->output === '') $this->submitSecurity();
+            return;
+        }
+        if ($this->mailJob !== null) {
+            if (!$this->closing) $this->pollMailJob();
+            return;
+        }
         if ($this->download !== null) {
             if ($this->download instanceof CM_FIDO_Terminal_Yapp) {
                 // Send the initial YAPP record after the text has left this application.
