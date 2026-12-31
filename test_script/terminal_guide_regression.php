@@ -19,6 +19,9 @@ function typed($session,string $line): string {
     $session->receive($line."\r");
     return $session->output;
 }
+add_filter('pre_option_cm_fido_files_schema',static fn()=>'5');
+add_filter('pre_option_cm_fido_files_settings',static fn()=>['enabled'=>true]);
+add_filter('pre_option_cm_fido_packet_mail_config',static fn()=>['chat_enabled'=>true]);
 add_filter('pre_option_cm_fido_terminal_news',static fn()=>'Fixture news');
 add_filter('pre_option_cm_fido_settings',static fn()=>['enable_packet_mail'=>1]);
 add_filter('pre_option_cm_fido_kiss_ports',static fn()=>[7=>['driver'=>'js8','enabled'=>1]]);
@@ -42,6 +45,13 @@ $ddl=$wpdb->get_row("SHOW CREATE TABLE $table",ARRAY_N);
 if ($wpdb->query('CREATE TEMPORARY TABLE '.substr($ddl[1],13))===false) exit(2);
 $wpdb->insert($table,['id'=>32,'recipient_user_id'=>$id,'subject'=>'UNIFIED TOPIC','body'=>'UNIFIED TEXT','from_name'=>'Net user','origin_address'=>'1:2/3','received_at'=>gmdate('Y-m-d H:i:s'),'dedupe_key'=>hash('sha256','fixture'),'packet_sha256'=>hash('sha256','packet')]);
 
+$areas=CM_FIDO_EchoMail::areas_table();
+$ddl=$wpdb->get_row("SHOW CREATE TABLE $areas",ARRAY_N);
+if ($wpdb->query('CREATE TEMPORARY TABLE '.substr($ddl[1],13))===false) exit(2);
+foreach ([1=>'FIDO.TEST',999=>'HN_TEST'] as $zone=>$tag) {
+    $now=gmdate('Y-m-d H:i:s');
+    $wpdb->insert($areas,['area_tag'=>$tag,'network_zone'=>$zone,'description'=>'','created_at'=>$now,'updated_at'=>$now]);
+}
 foreach (['users','callsigns'] as $n) {
     $t=$wpdb->prefix.'cm_fido_packet_'.$n;
     $schema=$wpdb->get_row("SHOW CREATE TABLE $t",ARRAY_N);
@@ -75,7 +85,8 @@ foreach (['web','ssh','telnet'] as $transport) {
         $x->receive("DISPLAY ANSI\rMENU\r");
     }
     $labels=array_column($prop('menu')->getValue($x),0);
-    guide_check(in_array('Personal mail',$labels,true) && in_array('Station operations',$labels,true),"$transport shows caller and sysop menus");
+    guide_check(in_array('Messaging',$labels,true) && in_array('Sysop',$labels,true),"$transport shows caller and sysop menus");
+    guide_check(array_slice($labels,0,5)===['File Areas','Messaging','Doors','Chat','Utilities'],"$transport five standard sections");
     $expected ??= $labels;
     guide_check($expected===$labels,"$transport identical actions");
     $games = typed($x, 'GAME');
@@ -91,28 +102,34 @@ foreach (['web','ssh','telnet'] as $transport) {
     $x->output='';
     $x->receive("\x1b[");
     $x->receive('D');
-    guide_check(str_contains($x->output,'Personal mail'),"$transport fragmented CSI Left returns to parent");
+    guide_check(str_contains($x->output,'Messaging'),"$transport fragmented CSI Left returns to parent");
     typed($x,'SETTINGS');
     $x->output='';
     $x->receive("\x1bOD");
-    guide_check(str_contains($x->output,'Personal mail'),"$transport SS3 Left returns to parent");
+    guide_check(str_contains($x->output,'Messaging'),"$transport SS3 Left returns to parent");
     typed($x,'SETTINGS');
     $x->output='';
     $x->receive("\x1b");
     $prop('readerEscapeAt')->setValue($x,microtime(true)-1);
     $x->tick();
-    guide_check(str_contains($x->output,'Personal mail'),"$transport standalone Escape returns to parent");
+    guide_check(str_contains($x->output,'Messaging'),"$transport standalone Escape returns to parent");
     typed($x,'SETTINGS');
-    guide_check(str_contains(typed($x,'BACK'),'Personal mail'),"$transport typed BACK returns to parent");
-    guide_check(str_contains(typed($x,'1'),'Inbox'),"$transport personal mail menu");
+    guide_check(str_contains(typed($x,'BACK'),'Messaging'),"$transport typed BACK returns to parent");
+    guide_check(str_contains(typed($x,'2'),'Inbox'),"$transport personal mail menu");
     $x->output = '';
     $x->receive("\x1b[27~");
-    guide_check(str_contains($x->output,'Personal mail'),"$transport escape returns to main");
-    typed($x,'1');
+    guide_check(str_contains($x->output,'Messaging'),"$transport escape returns to main");
+    typed($x,'2');
+    $networks=typed($x,'5');
+    guide_check(str_contains($networks,'FidoNet') && str_contains($networks,'HealthNet'),"$transport network list");
+    $health=typed($x,'2');
+    guide_check(str_contains($health,'HN_TEST') && !str_contains($health,'FIDO.TEST'),"$transport HealthNet is isolated");
+    typed($x,'MAIN');
+    typed($x,'2');
     guide_check(str_contains(typed($x,'BBS'),'Connected to BBS') && $prop('mail')->getValue($x),"$transport direct BBS from submenu");
-    guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),"$transport MAIN from packet");
+    guide_check(str_contains(typed($x,'MAIN'),'Messaging'),"$transport MAIN from packet");
     guide_check(str_contains(typed($x,'SYSOP MENU'),'Forwarding and mail'),"$transport sysop dashboard");
-    guide_check(str_contains(typed($x,'BACK'),'Personal mail'),"$transport BACK");
+    guide_check(str_contains(typed($x,'BACK'),'Messaging'),"$transport BACK");
     foreach (['VERSION'=>CM_FIDO_Build::display(), 'HELP TOPICS'=>'HELP SEARCH', 'HELP SEARCH @ALLCALL'=>'js8-status', 'HELP mailbox'=>'GUIDE IN',
         'HELP GAME'=>'HELP GAME FLEET', 'HELP GAME TICTACTOE'=>'squares', 'HELP GAME USURPER'=>'character',
          'HELP GAME FLEET'=>'GAME NEW SOLO', 'HELP GAME FLEET 2'=>'GAME FIRE', 'HELP SEARCH Signal Fleet'=>'game fleet - Signal Fleet',
@@ -132,8 +149,8 @@ typed($x,'FIND field');
 guide_check($prop('reader')->getValue($x)['index']===1,'Find selects a loaded subject without opening mail');
 typed($x,'MAIN');
 guide_check($prop('reader')->getValue($x)===null,'MAIN releases reader input');
-guide_check(str_contains(typed($x,'3'),'Fixture news'),'News reachable by menu');
-typed($x,'1');
+guide_check(str_contains(typed($x,'5').' '.typed($x,'7'),'Fixture news'),'News reachable by menu');
+typed($x,'MAIN'); typed($x,'2'); typed($x,'1');
 guide_check(str_contains(typed($x,'1'),'UNIFIED TOPIC'),'Inbox lists fixture by menu');
 guide_check(str_contains(typed($x,'1'),'UNIFIED TEXT'),'Reader opens by number');
 typed($x,'R');
@@ -168,10 +185,10 @@ remove_filter('user_has_cap',$limit);
 guide_check(!CM_FIDO_Terminal_Guide::grants('coordinator','review') && !CM_FIDO_Terminal_Guide::grants('observer','publish'),'Staff boundaries');
 $wpdb->update($wpdb->prefix.'cm_fido_packet_users',['expert'=>1],['user_id'=>$id]);
 $x=new $class($station,false,'',false,false,'',$id,'web');
-guide_check(!str_contains($x->output,'Personal mail') && !str_contains($x->output,'GUIDE TOUR')
+guide_check(!str_contains($x->output,'Messaging') && !str_contains($x->output,'GUIDE TOUR')
     && !str_contains($x->output,"\x1b"),'Expert prompt has no menu or first-login invitation');
 guide_check(str_contains(typed($x,'BBS'),'Connected to BBS') && !str_contains($x->output,'Bulletin areas'),'Expert BBS directly without menu');
-guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),'Expert explicitly requests menus');
+guide_check(str_contains(typed($x,'MAIN'),'Messaging'),'Expert explicitly requests menus');
 $wpdb->update($wpdb->prefix.'cm_fido_packet_users',['expert'=>0,'bbs_user'=>1],['user_id'=>$id]);
 foreach (['web','ssh','telnet'] as $transport) {
     $x=new $class($station,$transport==='telnet','',false,false,'',$transport==='web'?$id:0,$transport);
@@ -186,7 +203,7 @@ foreach (['web','ssh','telnet'] as $transport) {
     guide_check(trim($x->output)==='TEST}',"$transport BBS flag alone overrides Normal help and automatic menus");
     $out=typed($x,'BBS');
     guide_check(str_contains($out,'Connected to BBS') && str_contains($out,'de TEST>') && !str_contains($out,'Bulletin areas'),"$transport BBS flag preserves scripted entry");
-    guide_check(str_contains(typed($x,'MAIN'),'Personal mail'),"$transport BBS caller can request menus");
+    guide_check(str_contains(typed($x,'MAIN'),'Messaging'),"$transport BBS caller can request menus");
 }
 $identities=CM_FIDO_BPQ_Import::users_table();
 $schema=$wpdb->get_row("SHOW CREATE TABLE $identities",ARRAY_N);

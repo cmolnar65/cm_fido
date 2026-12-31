@@ -55,50 +55,57 @@ final class CM_FIDO_Terminal_Guide
             $menus[$id] = compact('title','entries');
         };
         $page('home','Main Menu', [
-            'Personal mail'=>'@mailbox|approved|Inbox, sent, search and compose',
-            'Public messages'=>'@public|approved|Bulletins, echomail and unread scans',
-            'Station news'=>'GUIDE NEWS|approved',
-            'Files and offline mail'=>'@offline|approved',
-            'Radio and network'=>'@radio|approved',
-            'People and chat'=>'@people|approved',
-            'Doors'=>'DOORS|approved',
-            'My settings'=>'@prefs|approved',
-            'Packet BBS'=>'BBS||Direct packet mail access',
-            'FidoNet'=>'FIDO',
-            'Application status'=>'STATUS|pending',
-            'Help and commands'=>'@help',
-            'Station operations'=>'@ops|'.($profile ? 'approved' : 'sysop'),
-            'Log off'=>'BYE',
+            'File Areas'=>'@files|approved', 'Messaging'=>'@messaging|approved', 'Doors'=>'DOORS|approved',
+            'Chat'=>'@chat|approved', 'Utilities'=>'@utilities|approved',
+            'Combined Inbox'=>'GUIDE IN|approved', 'Settings'=>'@prefs|approved',
+            'Application status'=>'STATUS|pending', 'Packet BBS'=>'BBS|pending', 'FidoNet'=>'FIDO|pending', 'Help'=>'@help',
+            'Sysop'=>'@ops|'.($profile ? 'approved' : 'sysop'), 'Log Off'=>'BYE',
         ],'any');
-        $page('mailbox','Personal mail', [
-            'Inbox'=>'GUIDE IN','Sent mail'=>'GUIDE SENT','Write a message'=>'GUIDE WRITE',
-            'Saved drafts'=>'GUIDE DRAFTS','Address book'=>'GUIDE BOOK',
-            'Search inbox'=>'GUIDE SEARCH','Search sent'=>'GUIDE FINDOUT',
-            'Deleted received'=>'GUIDE TRASH','Deleted sent'=>'GUIDE OUTTRASH',
-            'Mail command reference'=>'MAIL HELP',
+        $page('files','File Areas', [
+            'Browse areas'=>'FILES','New files'=>'files:NEW','Search files'=>'GUIDE FILE',
+            'Upload'=>'files:UPLOAD','My downloads'=>'files:DOWNLOADS','Selected files'=>'files:BATCH LIST','Transfer protocols'=>'@transfer',
         ]);
-        $page('public','Public messages', [
-            'New mail scan'=>'NEWMAIL','Packet bulletin areas'=>'packet:AREAS',
-            'FidoNet echomail areas'=>'fido:AREAS','Subscriptions and reading'=>'GUIDE AREAS',
-            'Scan subscribed areas'=>'NEWMAIL SUBSCRIBED','Scan all areas'=>'NEWMAIL ALL',
-            'Unread only'=>'SETTINGS READER unread','Read all'=>'SETTINGS READER all',
+        $page('messaging','Messaging', [
+            'Combined Inbox'=>'@mailbox','Compose'=>'GUIDE WRITE','Sent & Queued'=>'GUIDE SENT',
+            'New Public Posts'=>'NEWMAIL','Echomail Areas'=>'@networks','Packet Bulletins'=>'packet:AREAS',
+            'Offline Mail'=>'@offline','Mail Tools'=>'@tools',
         ]);
-        $page('offline','Files and offline mail', [
-            'Browse files'=>'FILES','New files'=>'files:NEW','Search catalog'=>'GUIDE FILE',
-            'QWK / REP offline mail'=>'packet:QWK','FidoNet offline mail'=>'fido:QWK',
-            'Transfer protocols'=>'@transfer',
+        $page('networks','Echomail Areas',['All areas'=>'fido:AREAS']);
+        $page('mailbox','Combined Inbox', [
+            'All private mail'=>'GUIDE IN','Netmail'=>'fido:L','Packet Mail'=>'packet:L',
+            'JS8'=>'GUIDE IN JS8','Other modes'=>'@modes','Search inbox'=>'GUIDE SEARCH',
         ]);
-        $page('radio','Radio and network', [
+        $page('modes','Other modes', [
+            'APRS messages'=>'GUIDE IN APRS','Internet mail'=>'GUIDE IN Internet',
+            'QWKnet'=>'GUIDE IN QWKnet','Local sysop mail'=>'GUIDE IN Local',
+        ]);
+        $page('tools','Mail Tools', [
+            'Drafts'=>'GUIDE DRAFTS','Address book'=>'GUIDE BOOK','Inbox trash'=>'GUIDE TRASH',
+            'Sent trash'=>'GUIDE OUTTRASH','Subscriptions'=>'@public','Search sent'=>'GUIDE FINDOUT',
+            'Mail command reference'=>'MAIL HELP','Packet BBS'=>'BBS','FidoNet'=>'FIDO',
+        ]);
+        $page('public','Subscriptions', [
+            'Subscriptions and reading'=>'GUIDE AREAS','Scan subscribed areas'=>'NEWMAIL SUBSCRIBED',
+            'Scan all areas'=>'NEWMAIL ALL','Unread only'=>'SETTINGS READER unread','Read all'=>'SETTINGS READER all',
+        ]);
+        $page('offline','Offline Mail', [
+            'QWK / REP offline mail'=>'packet:QWK','FidoNet offline mail'=>'fido:QWK','Transfer protocols'=>'@transfer',
+        ]);
+        $page('chat','Chat', ['Local Chat'=>'CHAT bbs-local','Packet Chat'=>'CHAT','Online users'=>'USERS']);
+        $page('utilities','Utilities', [
+            'MHeard'=>'MHEARD','Routes'=>'ROUTES','Nodes & Links'=>'@nodes','BBS Directory'=>'BBSLIST',
+            'White Pages'=>'GUIDE WP','Radio Tools'=>'@radio','Station news'=>'GUIDE NEWS','Station information'=>'INFO',
+        ]);
+        $page('nodes','Nodes & Links',['NET/ROM nodes'=>'NODES','Links'=>'LINKS']);
+        $page('radio','Radio Tools', [
             'Configured ports'=>'PORTS','Heard stations'=>'MHEARD','NET/ROM nodes'=>'NODES',
             'Routes'=>'ROUTES','Links'=>'LINKS','JS8 activity'=>'JS8 WHOHEARD',
             'JS8 console by port'=>'GUIDE JS8','Radio commands'=>'JS8 HELP',
             'Connect and monitor help'=>'GUIDE RADIO',
         ]);
-        $page('people','People and chat', ['Online users'=>'USERS','Chat room'=>'CHAT','Station information'=>'INFO',
-            'World BBS Directory'=>'BBSLIST||Find stations by callsign or country']);
-        $page('prefs','My settings', [
+        $page('prefs','Settings', [
             'Account and preferences'=>'SETTINGS HELP','Display and prompts'=>'@display',
-            'Reading and scans'=>'@reading','File transfers'=>'@transfer','Profile help'=>'GUIDE PROFILE',
+            'Reading and scans'=>'@reading','File transfers'=>'@transfer','Profile help'=>'GUIDE PROFILE','Change password'=>'PASSWD',
             'Mail notifications'=>'SETTINGS NOTIFY',
         ]);
         $page('display','Display and prompts', [
@@ -121,15 +128,15 @@ final class CM_FIDO_Terminal_Guide
             'Display and BBS flags'=>'HELP display','Operations guide'=>'HELP sysop|sysop',
         ],'any');
         $ops = [
-            'Worker status'=>'SYSOP WORKERS','Callers and oversight'=>'@callers',
+            'Worker status'=>'SYSOP WORKERS','User management'=>'@callers',
             'Forwarding and mail'=>'@forward','Radio diagnostics'=>'@radio','Maintenance'=>'@maint',
         ];
         foreach (['health'=>'AX/IP health','publish'=>'Edit station news'] as $task=>$label) {
             $ops[$label] = 'GUIDE '.strtoupper($task).'|'.(self::grants($profile,$task)?'approved':'sysop');
         }
-        $page('ops','Station operations',$ops,'sysop');
-        $page('callers','Callers and oversight', [
-            'Online users'=>'USERS','Caller account lookup'=>'GUIDE USER','Edit packet flags'=>'GUIDE FLAGS',
+        $page('ops','Sysop',$ops,'sysop');
+        $page('callers','User management', [
+            'Online users'=>'USERS','User account lookup'=>'GUIDE USER','Edit packet flags'=>'GUIDE FLAGS',
             'Review inbox'=>'GUIDE REVIEW','Review sent mail'=>'GUIDE OUTREVIEW',
         ],'sysop');
         $page('forward','Forwarding and mail', [

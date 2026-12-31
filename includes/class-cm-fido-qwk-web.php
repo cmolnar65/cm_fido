@@ -244,18 +244,22 @@ final class CM_FIDO_QWK_Web
         if (!in_array($network, ['echo', 'packet'], true)) {
             wp_die(esc_html__('Invalid area list.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
-        check_admin_referer('cm_fido_area_preferences_' . $network);
+        $zone = self::value($_POST,'echo_zone');
+        if ($zone !== '' && ($network !== 'echo' || !preg_match('/^[0-9]{1,5}$/D',$zone))) wp_die('Invalid network.');
+        check_admin_referer('cm_fido_area_preferences_' . $network . ($zone === '' ? '' : '_'.$zone));
+        $scope = $zone === '' ? null : CM_FIDO_EchoMail::zoneAreaIds(get_current_user_id(), (int)$zone);
         $downloads = self::checked_conferences($_POST['downloads'] ?? []); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The parser unslashes and strictly validates conference numbers.
         $subscriptions = self::checked_conferences($_POST['subscriptions'] ?? []); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.MissingUnslash, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The parser unslashes and strictly validates conference numbers.
         $saved = self::value($_POST, 'complete') === '1' && $downloads !== null && $subscriptions !== null
-            && CM_FIDO_QWK_State::save_scan(get_current_user_id(), 0, 'selected', $downloads, $subscriptions, $network);
+            && CM_FIDO_QWK_State::save_scan(get_current_user_id(), 0, 'selected', $downloads, $subscriptions, $network, $scope);
         $url = CM_FIDO_BBS_URL::url($network === 'echo' ? 'echomail/' : 'packet/bulletins/');
+        if ($zone !== '') $url = add_query_arg('network',$zone,$url);
         wp_safe_redirect(add_query_arg('area_preferences', $saved ? 'saved' : 'error', $url), 303);
         exit;
     }
 
     /** Start the form around one of the existing area lists. */
-    public static function open_area_preferences(string $network): ?array
+    public static function open_area_preferences(string $network, ?int $zone = null): ?array
     {
         $user = get_current_user_id();
         $scan = CM_FIDO_QWK_State::scan($user);
@@ -268,7 +272,8 @@ final class CM_FIDO_QWK_Web
                 : __('Could not save area preferences. Reload the page and try again.', 'anything-goes-bbs')) . '</p>';
         }
         echo '<form class="cm-fido-area-preferences-form" method="post" action="' . esc_url(admin_url('admin-post.php')) . '">';
-        wp_nonce_field('cm_fido_area_preferences_' . $network);
+        wp_nonce_field('cm_fido_area_preferences_' . $network . ($zone === null ? '' : '_'.$zone));
+        if ($zone !== null) echo '<input type="hidden" name="echo_zone" value="'.(int)$zone.'">';
         echo '<input type="hidden" name="action" value="cm_fido_area_preferences">'
             . '<input type="hidden" name="network" value="' . esc_attr($network) . '">';
         $areas = [];

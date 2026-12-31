@@ -46,7 +46,7 @@ spl_autoload_register(static function (string $class): void {
     static $optional = [
         'cm-fido-help-registry','cm-fido-page-layout','cm-fido-nntp-settings','cm-fido-binkp-client',
         'cm-fido-radio-archive','cm-fido-radio-archive-admin','cm-fido-rf-history','cm-fido-door-settings',
-        'cm-fido-web-games','cm-fido-web-terminal','cm-fido-qwk-codec','cm-fido-qwk-mail','cm-fido-tic','cm-fido-mailbox',
+        'cm-fido-menu-standard','cm-fido-web-games','cm-fido-web-terminal','cm-fido-qwk-codec','cm-fido-qwk-mail','cm-fido-tic','cm-fido-mailbox',
         'cm-fido-mail-workspace','cm-fido-mail-editor','cm-fido-terminal-guide','cm-fido-caller-settings',
         'cm-fido-caller-notices','cm-fido-first-login','cm-fido-js8-reachability','cm-fido-aprs-views',
         'cm-fido-fbb-recovery-admin','cm-fido-fbb-bulk-recovery-admin','cm-fido-axip-maintenance-admin','cm-fido-axip-maintenance','cm-fido-queue-schedule',
@@ -207,6 +207,8 @@ add_action('plugins_loaded', static function (): void {
         });
         return;
     }
+    CM_FIDO_Menu_Standard::upgrade();
+    add_action('admin_post_cm_fido_echo_zones', [CM_FIDO_Menu_Standard::class, 'saveZones']);
     CM_FIDO_Report_History::init();
     CM_FIDO_Housekeeping::init();
     CM_FIDO_DB_Diagnostics::init();

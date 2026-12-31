@@ -159,6 +159,7 @@ while (true) {
                         if ($bridge && CM_FIDO_Packet_Chat::bridgeSeen($sender['name'], $sender['topic'], $body, $targetName)) {
                             continue;
                         }
+                        if ($sender['topic'] === 'bbs-local') continue;
                         if (CM_FIDO_Packet_Chat::send($sender['actor'], strtoupper($sender['name']), $sender['topic'], $body, $recipient) !== null) {
                             // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Send operational failure or recovery status to the worker journal without message content.
                             error_log('Convers message was not accepted by Packet Chat.');
@@ -174,6 +175,7 @@ while (true) {
                 $current = [];
                 $names = [];
                 foreach (CM_FIDO_Packet_Chat::presence(!$bridge) as $member) {
+                    if ($member['topic'] === 'bbs-local') continue;
                     if (str_starts_with($member['actor'], 'c:') || !isset($reverse[$member['topic']])) {
                         continue;
                     }

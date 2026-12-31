@@ -1,6 +1,6 @@
 # Personal Mail
 
-Use this guide with the 0.6.1 release. Compare the installed Git revision in the BBS footer or with `VERSION` at the terminal before using the menus below.
+These menu paths apply to development after the 0.6.1 checkpoint. Compare the installed Git revision in the BBS footer or with `VERSION` at the terminal before using the menus below.
 
 BBS home, Personal Mail, interactive terminal sign-in, direct `MAIL` commands, and guided mail use the same mailbox summary. **Unread Inbox** shows unread items out of the caller's visible Inbox total. **Pending delivery** counts queued, active, and deferred sent records. The counters refresh when the view opens or a message is read. Local SYSOP replies share read state between their authorized readers. Expert and automated BBS sign-in use their existing prompts.
 
@@ -8,7 +8,7 @@ BBS home, Personal Mail, interactive terminal sign-in, direct `MAIL` commands, a
 
 | Goal | Web | Interactive terminal |
 | --- | --- | --- |
-| Incoming or outgoing mail | BBS home → Personal Mail → Inbox or Sent Mail | Personal mail on the Main Menu, `GUIDE IN` or `GUIDE SENT` |
+| Incoming or outgoing mail | Messaging → Combined Inbox or Sent & Queued | Messaging on the Main Menu, `GUIDE IN` or `GUIDE SENT` |
 | Search | Use the folder, mode, order and text controls | `GUIDE SEARCH` or `GUIDE FINDOUT` |
 | Write a new message | Choose **Compose** for a text message. For attachments or local JS8 pickup use the service’s own composer. | `GUIDE WRITE` asks for port, mode, destination, subject and body. |
 | Reply or forward | Open the message and choose an available action | Open a numbered row and type `R` or `F`. Sent messages can be forwarded. |

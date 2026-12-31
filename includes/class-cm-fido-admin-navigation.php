@@ -21,20 +21,20 @@ final class CM_FIDO_Admin_Navigation
         ],
         'station'=>[
             ['Station identity','settings','Set the BBS name, sysop, location and primary AKA.','identity'],
-            ['Enabled features','settings','Enable Amateur Radio Packet Mail to unlock radio ports and caller settings.','packet-mail'],
+            ['Enabled features','settings','Enable Amateur Radio Packet Mail to unlock radio ports and user settings.','packet-mail'],
             ['Packet identity','packet-mail-settings','Configure callsigns, welcome messages and public map reporting.'],
             ['Terminal preferences','terminal-settings','Web Terminal, session limits, ANSI login and colors.'],
             ['Terminal screen editor','terminal-screens','Edit layouts and menu entries.'],
             ['System information','settings','Inspect generated protocol values and timezone.','protocol-values'],
         ],
         'users'=>[
-            ['Caller directory','packet-users','Packet profiles, callsigns, SSIDs, BBS users and SYSOP mail.'],
+            ['User directory','packet-users','Packet profiles, callsigns, SSIDs, BBS users and SYSOP mail.'],
             ['Pending approvals','packet-users','Review new packet profiles and callsign requests.','bbs-profiles'],
             ['Import BPQ users','packet-users','LinBPQ identities and forwarding records.','bbs-import'],
-            ['First-time callers','terminal-settings','Configure registration and welcome rules.','bbs-registration'],
+            ['First-time users','terminal-settings','Configure registration and welcome rules.','bbs-registration'],
             ['FidoNet user mappings','settings','Map FTN recipients to WordPress accounts.','recipient-mappings'],
             ['Authentication & permissions','mail-security','Terminal passwords, administrator access, RF pickup and mode changes.','bbs-permissions'],
-            ['Mailbox review','mail-security','Read-only oversight of personal mail by account, caller or guest.'],
+            ['Mailbox review','mail-security','Read-only oversight of personal mail by account, user or guest.'],
             ['Emergency operations','mail-security','Temporarily authorize Internet over RF for selected users and ports.','bbs-emergency'],
             ['Security audit','mail-security','Access logs, notifications and attachment scanning.','bbs-audit'],
         ],
@@ -105,7 +105,7 @@ final class CM_FIDO_Admin_Navigation
     private const STEPS = [
         'Identify the station'=>['Station identity','Packet identity'],
         'Choose services'=>['Enabled features','APRS','Internet email','Winlink','NNTP','Doors','Packet chat','File areas','Radio ports','QWKnet configuration','BinkP'],
-        'Set access rules'=>['First-time callers','Authentication & permissions','Caller directory'],
+        'Set access rules'=>['First-time users','Authentication & permissions','User directory'],
         'Configure ports'=>['AX/IP & NET/ROM','Telnet & SSH','Radio ports'],
         'Choose mail networks'=>['Packet delivery','Forwarding partners','BinkP','Remote nodes','Netmail routes','QWKnet configuration'],
         'Verify workers'=>['Worker status','Packet activity'],
@@ -301,7 +301,7 @@ final class CM_FIDO_Admin_Navigation
         echo '<div class="wrap bbs-admin"><h1>'.esc_html(self::SECTIONS[$key]).'</h1>';
         if ($key==='dashboard') self::dashboard();
         if ($key==='users') {
-            echo '<p>Review callers and callsigns in the directory. Open Permissions on a profile to edit that user’s scope. Emergency access expires automatically.</p>';
+            echo '<p>Review users and callsigns in the directory. Open Permissions on a profile to edit that user’s scope. Emergency access expires automatically.</p>';
         }
         if ($key==='station') {
             self::wizard();

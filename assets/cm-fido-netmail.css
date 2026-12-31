@@ -1792,3 +1792,17 @@
     border-color: #174e86;
 }
 .cm-fido-mailbox-body:not(.ansi-art) { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.agb-menu { max-width: 48rem; margin: 1.5rem auto; text-align: left; }
+.agb-menu .agb-menu-bar { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem 1rem; margin:1rem 0; }
+.agb-menu-bar strong { font-size:1.4rem; margin-right:auto; }
+.agb-menu-bar a { color:inherit; padding:.5rem; text-underline-offset:.25em; }
+.agb-menu a:focus-visible { outline:3px solid #93d5c2; outline-offset:3px; }
+.agb-menu .cm-fido-bbs-card { min-height:0; padding:1rem; gap:.25rem; }
+.agb-menu small { color:#93d5c2; font-variant-numeric:tabular-nums; }
+.cm-fido-bbs-home-custom .agb-menu { background:#142b40; color:#f5f8fc; padding:1rem; border-radius:1rem; }
+.agb-menu a { overflow-wrap:anywhere; }
+@media (max-width:38rem) {
+    .cm-fido-bbs-home-inner:has(.agb-menu) { padding:1.2rem; }
+    .agb-menu .cm-fido-bbs-card { padding:.8rem; }
+}

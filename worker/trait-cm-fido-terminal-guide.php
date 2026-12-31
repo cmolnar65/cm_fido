@@ -236,6 +236,16 @@ trait CM_FIDO_Terminal_Guide_Session
             }
             return '';
         }
+        if ($action === 'wp') {
+            if (!$step) {
+                $this->guideAsk('input','White Pages name or callsign');
+                return '';
+            }
+            if (!preg_match('/^[^\p{C}]{1,128}$/uD',$text)) throw new RuntimeException('Enter a name or callsign.');
+            $this->guideForm = [];
+            $this->dispatch('BBS');
+            return $this->mail && !$this->closing && $this->loginStage === '' ? 'WP '.$text : '';
+        }
         if (in_array($action,['file','js8','user','flags'],true)) {
             if (!$step) {
                 if ($action === 'js8') {
@@ -275,6 +285,10 @@ trait CM_FIDO_Terminal_Guide_Session
     private function guideMail(string $action, string $step, string $text): void
     {
         $form = &$this->guideForm;
+        if (str_starts_with($action,'in ')) {
+            $form['filter'] = CM_FIDO_Mail_Workspace::mode(substr($action,3));
+            $action = 'in';
+        }
         $review = in_array($action,['review','outreview'],true);
         $sent = in_array($action,['sent','outreview','findout','outtrash'],true);
         $trash = in_array($action,['trash','outtrash'],true);
@@ -355,7 +369,7 @@ trait CM_FIDO_Terminal_Guide_Session
             $this->guideWrite($box,$step,$text);
             return;
         }
-        $rows = $box->listing($sent,$form['page'],'',$form['search'],false,$trash);
+        $rows = $box->listing($sent,$form['page'],$form['filter'] ?? '',$form['search'],false,$trash);
         $form['more'] = count($rows)>CM_FIDO_Mailbox::PAGE;
         $rows = array_slice($rows,0,CM_FIDO_Mailbox::PAGE);
         $form['keys'] = array_column($rows,'key');

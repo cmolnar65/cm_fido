@@ -1182,12 +1182,31 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $user_id = get_current_user_id();
+        $network = isset($_GET['network']) && is_string($_GET['network']) ? sanitize_key(wp_unslash($_GET['network'])) : 'all';
+        $filter = '';
+        if ($network !== 'all') {
+            $base = CM_FIDO_BBS_URL::url('echomail/');
+            $zones = self::visibleZones($user_id);
+            if (!ctype_digit($network) || !in_array((int)$network,$zones,true)) {
+                echo '<h1>Echomail Areas</h1><nav class="cm-fido-mail-actions" aria-label="Echomail networks">';
+                foreach ($zones as $zone) {
+                    echo '<a class="cm-fido-mail-button" href="'.esc_url(add_query_arg('network',$zone,$base)).'"><span class="cm-fido-bbs-card-title">'
+                        .esc_html(CM_FIDO_Menu_Standard::label($zone)).'</span></a>';
+                }
+                echo '<a class="cm-fido-mail-button" href="'.esc_url($base).'">All areas</a></nav>';
+                echo '<a href="'.esc_url(add_query_arg('bbs_menu','messaging',CM_FIDO_BBS_URL::url())).'">Back to Messaging</a>';
+                return;
+            }
+            $filter = ' AND ('.self::CATEGORY_ZONE.')='.(int)$network;
+            echo '<a href="'.esc_url(add_query_arg('network','choose',$base)).'">Back to networks</a><h2>'
+                .esc_html(CM_FIDO_Menu_Standard::label((int)$network)).'</h2>';
+        }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $areas = $wpdb->get_results($wpdb->prepare(
             'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, (SELECT COUNT(*) FROM %i total_messages WHERE total_messages.area_id=a.id AND total_messages.status=\'published\') AS message_count,
              (SELECT COUNT(*) FROM %i m LEFT JOIN %i ts ON ts.user_id=%d AND ts.area_id=m.area_id AND ts.thread_root_number=m.thread_root_number LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number WHERE m.area_id=a.id AND m.status=\'published\' AND m.message_number>COALESCE(ts.last_read_message_number,0) AND seen.message_number IS NULL) AS unread_count
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
-             WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) ORDER BY a.area_tag ASC',
+             WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1)'.$filter.' ORDER BY a.area_tag ASC',
             self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::individual_reads_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id,
             (int) self::has_sysop_access($user_id)));
         echo '<header class="cm-fido-mail-heading"><a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url()) . '">← ' . esc_html__('BBS home', 'anything-goes-bbs') . '</a><h1>' . esc_html__('Echomail groups', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Browse public discussion areas. Subscribe to post, or select Download to include unread messages in QWK.', 'anything-goes-bbs') . '</p></header>';
@@ -1195,7 +1214,7 @@ final class CM_FIDO_EchoMail
             echo '<div class="cm-fido-mail-empty">' . esc_html__('No echomail groups are available yet.', 'anything-goes-bbs') . '</div>';
             return;
         }
-        $preferences = CM_FIDO_QWK_Web::open_area_preferences('echo');
+        $preferences = CM_FIDO_QWK_Web::open_area_preferences('echo', $network==='all' ? null : (int)$network);
         $columns = [
             'area' => __('Area', 'anything-goes-bbs'),
             'description' => __('Description', 'anything-goes-bbs'),
@@ -1271,7 +1290,11 @@ final class CM_FIDO_EchoMail
                 . ($unread_only ? ' AND m.message_number>COALESCE(ts.last_read_message_number,0) AND seen.message_number IS NULL' : '') . ' ORDER BY m.message_number DESC LIMIT %d OFFSET %d',
                 self::messages_table(), self::thread_state_table(), get_current_user_id(), self::individual_reads_table(), get_current_user_id(), (int) $area->id, self::PAGE_SIZE, ($page - 1) * self::PAGE_SIZE));
         }
-        echo '<a class="cm-fido-mail-back" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '">← ' . esc_html__('All echomail groups', 'anything-goes-bbs') . '</a>';
+        $zone = (int)$area->network_zone;
+        if (!$zone && preg_match('/^([0-9]{1,5}):/',(string)$area->uplink_address,$match)) $zone=(int)$match[1];
+        $base = CM_FIDO_BBS_URL::url('echomail/');
+        echo '<a class="cm-fido-mail-back" href="'.esc_url(add_query_arg('network',$zone,$base)).'">← '
+            .esc_html(CM_FIDO_Menu_Standard::label($zone)).'</a> · <a href="'.esc_url($base).'">All echomail groups</a>';
         echo '<header class="cm-fido-mail-heading"><div class="cm-fido-mail-title-row"><div><span class="cm-fido-field-label">' . esc_html((string) $area->area_tag) . '</span><h1>' . esc_html($area->display_name !== '' ? $area->display_name : $area->area_tag) . '</h1></div>';
         if (self::can_post($area)) {
             echo '<a class="cm-fido-mail-button cm-fido-mail-primary" href="' . esc_url(self::compose_url((string) $area->area_tag)) . '">' . esc_html__('New message', 'anything-goes-bbs') . '</a>';
@@ -1891,12 +1914,35 @@ final class CM_FIDO_EchoMail
         $wpdb->query('COMMIT');
     }
 
-    public static function terminal_areas(array $owner, string $after, int $limit = 20, bool $counts = false): array
+    // Non-isolated areas may have an unprefixed tag and a zone on their uplink.
+    private const CATEGORY_ZONE = "CASE WHEN a.network_zone>0 THEN a.network_zone
+        WHEN a.uplink_address REGEXP '^[0-9]{1,5}:' THEN CAST(SUBSTRING_INDEX(a.uplink_address, ':', 1) AS UNSIGNED)
+        ELSE 0 END";
+
+    public static function zoneAreaIds(int $user, int $zone): array
+    {
+        global $wpdb;
+        return array_fill_keys($wpdb->get_col($wpdb->prepare(
+            "SELECT a.id FROM %i a WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) AND (".self::CATEGORY_ZONE.")=%d",
+            self::areas_table(), (int)self::has_sysop_access($user), $zone)), true);
+    }
+
+    public static function visibleZones(int $user): array
+    {
+        global $wpdb;
+        return array_map('intval', $wpdb->get_col($wpdb->prepare(
+            "SELECT DISTINCT ".self::CATEGORY_ZONE." AS category FROM %i a
+             WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) ORDER BY category",
+            self::areas_table(), (int)self::has_sysop_access($user))));
+    }
+
+    public static function terminal_areas(array $owner, string $after, int $limit = 20, bool $counts = false, int $zone = -1): array
     {
         global $wpdb;
         $state = self::user_state_table();
         $areas = self::areas_table();
         $sysop = (int) self::has_sysop_access((int) ($owner['user_id'] ?? 0));
+        $filter = $zone < 0 ? "" : " AND (".self::CATEGORY_ZONE.")=".(int)$zone;
         if ($counts) {
             $messages = self::messages_table();
             $reads = self::thread_state_table();
@@ -1908,14 +1954,14 @@ final class CM_FIDO_EchoMail
                   AND r.thread_root_number=m.thread_root_number LEFT JOIN %i seen ON seen.user_id=%d AND seen.area_id=m.area_id AND seen.message_number=m.message_number WHERE m.area_id=a.id AND m.status='published'
                   AND m.message_number>COALESCE(r.last_read_message_number,0) AND seen.message_number IS NULL) AS unread
                  FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
-                 WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
+                 WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) {$filter} AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
                 $messages, $messages, $reads, self::reader_id($owner), self::individual_reads_table(), self::reader_id($owner), $areas, $state, self::reader_id($owner), $sysop, $after, max(1, min(21, $limit)))) ?: [];
         }
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT a.area_tag,a.display_name,COALESCE(s.subscribed,0) AS subscribed
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
-             WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
+             WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) {$filter} AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
             $areas, $state, self::reader_id($owner), $sysop, $after, max(1, min(21, $limit)))) ?: [];
     }
 
@@ -2626,6 +2672,7 @@ final class CM_FIDO_EchoMail
         $uplink_nodes = self::configured_uplink_nodes();
         $zones = CM_FIDO_FTN_Networks::configured((array) get_option(CM_FIDO_Settings::OPTION_NAME, []));
         echo '<div class="wrap"><h1>' . esc_html__('Fido Echomail Areas', 'anything-goes-bbs') . '</h1><p>' . esc_html__('Area management is local to this BBS. Inbound packet messages for configured areas are imported without changing their network content.', 'anything-goes-bbs') . '</p>';
+        CM_FIDO_Menu_Standard::zoneForm();
         $areafix_notice_key = 'cm_fido_echomail_areafix_notice_' . (int) get_current_user_id();
         $areafix_notice = get_transient($areafix_notice_key);
         if (is_array($areafix_notice) && !empty($areafix_notice['message'])) {

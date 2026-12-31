@@ -42,15 +42,28 @@ $_COOKIE[LOGGED_IN_COOKIE]=$cookie;
 try {
     $catalog=games_html([CM_FIDO_Web_Games::class,'render']);
     if (getenv('BBS_GAME_HTML')) { echo $catalog; return; }
+    if (getenv('BBS_MENU_HTML')) {
+        add_filter('pre_option_cm_fido_files_schema',static fn()=>'5');
+        add_filter('pre_option_cm_fido_files_settings',static fn()=>['enabled'=>true]);
+        add_filter('pre_option_cm_fido_settings',static fn()=>['enable_packet_mail'=>1]);
+        add_filter('pre_option_cm_fido_packet_mail_config',static fn()=>['chat_enabled'=>true]);
+        $pages=[];
+        foreach (['home','messaging','mailbox','files','utilities','help','ops','chat'] as $page) {
+            $_GET=['bbs_menu'=>$page];
+            $pages[$page]=games_html(static fn()=>(new ReflectionMethod(CM_FIDO_Messages::class,'render_bbs_home'))->invoke(null));
+        }
+        echo json_encode($pages, JSON_THROW_ON_ERROR);
+        return;
+    }
     $home=games_html(static fn()=>(new ReflectionMethod(CM_FIDO_Messages::class,'render_bbs_home'))->invoke(null));
-    games_check(str_contains($home,'>Games</span>') && !str_contains($home,'>Signal Fleet</span>'),'Home offers Games');
+    games_check(str_contains($home,'>Doors</span>') && !str_contains($home,'>Signal Fleet</span>'),'Home offers Doors');
     $gamesPageId=wp_insert_post(['post_type'=>'page','post_status'=>'publish','post_title'=>'Custom test home']);
     $customHome=static fn($value)=>['bbs_home_page'=>$gamesPageId]+(array)$value;
     add_filter('pre_option_'.CM_FIDO_Settings::OPTION_NAME, $customHome);
     try {
         $html=games_html(static fn()=>(new ReflectionMethod(CM_FIDO_Messages::class,'render_bbs_home'))->invoke(null));
-        games_check(str_contains($html,'cm-fido-bbs-home-custom') && str_contains($html,'>Games</span>')
-            && !str_contains($html,'>Signal Fleet</span>'),'Custom home offers Games');
+        games_check(str_contains($html,'cm-fido-bbs-home-custom') && str_contains($html,'>Doors</span>')
+            && !str_contains($html,'>Signal Fleet</span>'),'Custom home offers Doors');
     } finally {
         remove_filter('pre_option_'.CM_FIDO_Settings::OPTION_NAME,$customHome);
         wp_delete_post($gamesPageId,true);

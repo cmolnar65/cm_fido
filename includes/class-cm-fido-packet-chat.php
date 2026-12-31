@@ -291,6 +291,7 @@ final class CM_FIDO_Packet_Chat
     {
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
+        if ($remoteNode !== '' && $topic === 'bbs-local') return false;
         return $wpdb->replace(self::table('sessions'), [
             'session_id' => $session, 'actor' => $actor, 'label' => $label, 'topic' => $topic,
             'remote_node' => $remoteNode, 'remote_identity' => $remoteIdentity, 'seen' => $seen ?? time(),
@@ -325,6 +326,9 @@ final class CM_FIDO_Packet_Chat
         if ($body === '' || strlen($body) > 400 || !preg_match('//u', $body) || preg_match('/\p{Cc}/u', $body)) {
             return __('Enter a single line of chat text up to 400 bytes.', 'anything-goes-bbs');
         }
+        if ($topic === 'bbs-local' && $recipient !== '') {
+            return 'Local Chat is a room only. Switch to Packet Chat for private messages.';
+        }
         if ($recipient !== '' && ($recipient === $sender || !in_array($recipient, array_column(self::presence(), 'actor'), true))) {
             return __('Choose a different, online chat recipient.', 'anything-goes-bbs');
         }
@@ -353,8 +357,8 @@ final class CM_FIDO_Packet_Chat
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id, sender, sent, label, body, IF(recipient = '', 0, 1) AS direct FROM %i
             WHERE id > %d AND sent >= %d AND ((recipient = '' AND topic = %s)
-                OR (recipient <> '' AND (sender = %s OR recipient = %s))) ORDER BY id $order LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Direction is the ASC or DESC literal above.
-            $table, $after, $since, $topic, $actor, $actor, $limit
+                OR (%s <> 'bbs-local' AND recipient <> '' AND (sender = %s OR recipient = %s))) ORDER BY id $order LIMIT %d", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Direction is the ASC or DESC literal above.
+            $table, $after, $since, $topic, $topic, $actor, $actor, $limit
         ), ARRAY_A) ?: [];
         return $newestFirst ? array_reverse($rows) : $rows;
     }
@@ -388,7 +392,7 @@ final class CM_FIDO_Packet_Chat
         global $wpdb;
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read or change current plugin state without caching across requests or workers.
         return $wpdb->get_results($wpdb->prepare(
-            'SELECT id, sender, recipient, topic, body FROM %i WHERE id > %d ORDER BY id LIMIT 50',
+            "SELECT id, sender, recipient, topic, body FROM %i WHERE id > %d AND topic <> 'bbs-local' ORDER BY id LIMIT 50",
             self::table('messages'), $after
         ), ARRAY_A) ?: [];
     }
@@ -450,7 +454,9 @@ final class CM_FIDO_Packet_Chat
         wp_send_json_success([
             'actor' => $actor,
             'messages' => $messages,
-            'presence' => self::presence(),
+            'presence' => $topic === 'bbs-local'
+                ? array_values(array_filter(self::presence(true),static fn($row)=>$row['topic']==='bbs-local'))
+                : self::presence(),
             'links' => self::linkStatus(),
         ]);
     }
@@ -478,7 +484,7 @@ final class CM_FIDO_Packet_Chat
             <a href="<?php echo esc_url(CM_FIDO_BBS_URL::url('packet/')); ?>"><?php esc_html_e('Packet Station', 'anything-goes-bbs'); ?></a>
             <h1><?php esc_html_e('Packet Chat', 'anything-goes-bbs'); ?></h1>
             <?php if ($enabled): ?>
-            <section data-packet-chat data-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>"
+            <section data-packet-chat data-room="<?php echo ($_GET['room'] ?? '') === 'bbs-local' ? 'bbs-local' : 'general'; ?>" data-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>"
                 data-nonce="<?php echo esc_attr(wp_create_nonce('cm_fido_packet_chat')); ?>"
                 data-tab="<?php echo esc_attr(bin2hex(random_bytes(16))); ?>"
                 data-idle-seconds="<?php echo esc_attr((string) self::WEB_IDLE_SECONDS); ?>">

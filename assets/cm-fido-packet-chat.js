@@ -18,7 +18,11 @@
     let lastInput = Date.now();
     let disconnected = false;
     let leavePending = false;
-    let topic = 'general';
+    let topic = chat.dataset.room === 'bbs-local' ? 'bbs-local' : 'general';
+    if (topic === 'bbs-local') {
+        heading.textContent = 'Local Chat';
+        topicForm.elements.topic.value = topic;
+    }
     let after = '0';
     let recent = true;
     let busy = false;
@@ -33,7 +37,7 @@
     function setControls() {
         submitButtons.forEach(button => { button.disabled = busy || disconnected; });
         message.disabled = disconnected;
-        recipient.disabled = disconnected;
+        recipient.disabled = disconnected || topic === 'bbs-local';
         topicForm.elements.topic.disabled = disconnected;
         rejoin.hidden = !disconnected;
         rejoin.disabled = busy || leavePending;
@@ -119,7 +123,7 @@
                 messages.replaceChildren();
                 after = '0';
                 topic = requestedTopic;
-                heading.textContent = topic === 'general' ? 'General' : topic;
+                heading.textContent = topic === 'general' ? 'General' : topic === 'bbs-local' ? 'Local Chat' : topic;
             }
             if (body !== undefined && message.value === body) message.value = '';
             const atBottom = messages.scrollHeight - messages.scrollTop <= messages.clientHeight + 32;
@@ -144,7 +148,7 @@
             const availableRecipients = new Map();
             for (const member of result.data.presence) {
                 activeTopics.add(member.topic);
-                if (member.actor !== result.data.actor) availableRecipients.set(member.actor, member.label);
+                if (topic !== 'bbs-local' && member.actor !== result.data.actor) availableRecipients.set(member.actor, member.label);
                 if (member.topic === topic) {
                     const identity = member.remote_identity || [member.name, member.qth].filter(Boolean).join(' ');
                     addText(users, 'li', member.label + (identity ? ' (' + identity + ')' : ''));

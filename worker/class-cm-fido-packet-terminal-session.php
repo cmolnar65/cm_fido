@@ -100,6 +100,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private ?array $netmailAuditMailbox = null;
     private string $fidoArea = '';
     private int $echoBefore = PHP_INT_MAX;
+    private int $echoZone = -1;
     private string $echoAreaAfter = '';
     private int $queueAfter = 0;
     private string $callsign = '';
@@ -1779,6 +1780,13 @@ final class CM_FIDO_Packet_Terminal_Session
             case 'UNMARK':
                 $this->markFiles($argument, $command === 'MARK');
                 break;
+            case 'DOWNLOADS':
+                $rows = CM_FIDO_Files::recentDownloads($caller['key']);
+                if (!$rows) $this->printLine('No recent downloads available.');
+                foreach ($rows as $row) {
+                    $this->printLine('#'.$row['id'].' '.$this->screenText($row['filename']).' '.$row['received_at'].' UTC');
+                }
+                break;
             case 'BATCH':
                 $this->batchFiles($argument, $caller['key']);
                 if ($this->download !== null) {
@@ -2842,6 +2850,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->netmailAuditMailbox = null;
         $this->netmailBefore = PHP_INT_MAX;
         $this->fidoArea = $this->echoAreaAfter = '';
+        $this->echoZone = -1;
         $this->queueAfter = 0;
         $this->printLine('FidoNet netmail and echomail. Enter ? for commands.');
     }
@@ -2902,9 +2911,10 @@ final class CM_FIDO_Packet_Terminal_Session
                 $more = strcasecmp($argument, 'MORE') === 0;
                 if (!$more) {
                     $this->echoAreaAfter = '';
+                    $this->echoZone = preg_match('/^ZONE ([0-9]{1,5})$/iD',$argument,$match) ? (int)$match[1] : -1;
                 }
                 $graphical = $this->menuEnabled();
-                $rows = CM_FIDO_EchoMail::terminal_areas($owner, $this->echoAreaAfter, $graphical ? 21 : 20, $graphical);
+                $rows = CM_FIDO_EchoMail::terminal_areas($owner, $this->echoAreaAfter, $graphical ? 21 : 20, $graphical, $this->echoZone);
                 if ($graphical) {
                     $choices = [];
                     foreach (array_slice($rows, 0, 20) as $row) {
@@ -2912,7 +2922,7 @@ final class CM_FIDO_Packet_Terminal_Session
                         $choices[] = [$tag . (!empty($row->subscribed) ? ' [S]' : ''), 'AREA ' . $tag, (int) $row->unread, (int) $row->total];
                         $this->echoAreaAfter = $tag;
                     }
-                    $this->openAreaMenu('FidoNet > Echomail Areas', $choices, $more, count($rows) > 20, true, 'echo_areas');
+                    $this->openAreaMenu($this->echoZone < 0 ? 'FidoNet > Echomail Areas' : 'Echomail > '.CM_FIDO_Menu_Standard::label($this->echoZone), $choices, $more, count($rows) > 20, true, 'echo_areas');
                     return;
                 }
                 foreach ($rows as $row) {
@@ -5920,12 +5930,24 @@ final class CM_FIDO_Packet_Terminal_Session
         }
         $this->activeTreeTitle = $config['menus'][end($this->treePath)]['title'] ?? 'Custom menu';
         $entries = [];
+        if ($this->builtInGuide && end($this->treePath) === 'networks' && $caller['approved']) {
+            foreach (CM_FIDO_EchoMail::visibleZones($this->userId) as $zone) {
+                $entries[] = ['label'=>CM_FIDO_Menu_Standard::label($zone), 'type'=>'command',
+                    'target'=>'AREAS ZONE '.$zone, 'context'=>'fido', 'access'=>'approved', 'key'=>'', 'help'=>''];
+            }
+        }
         foreach ($config['menus'][end($this->treePath)]['entries'] ?? [] as $entry) {
             if (!CM_FIDO_Menu_Trees::allowed($entry['access'], $caller)) { continue; }
+            if ($this->builtInGuide && $entry['type']==='menu') {
+                if ($entry['target']==='files' && !$this->fileCaller()) continue;
+                if ($entry['target']==='chat' && !CM_FIDO_Packet_Chat::enabled()) continue;
+            }
             if ($entry['type'] === 'door' && !isset($this->availableDoors()[$entry['target']])) { continue; }
             if ($entry['type'] === 'command') {
                 $word = strtoupper(explode(' ', $entry['target'], 2)[0]);
                 $context = $entry['context'] ?? 'node';
+                if ($this->builtInGuide && $word === 'PASSWD' && (!$this->terminalCaller || $this->packet
+                    || empty(CM_FIDO_BPQ_Import::identity_by_id($this->packetId)->caller_login))) continue;
                 if (($context === 'doors' && !$this->canUseDoors()) || ($context === 'files' && !$this->fileCaller())) { continue; }
                 if (($word === 'DOORS' && !$this->canUseDoors()) || ($word === 'FILES' && !$this->fileCaller())
                     || ($word === 'SYSOP' && !$caller['sysop']) || (in_array($word, ['MAIL','NEWMAIL','SETTINGS'], true) && !$caller['approved'])
@@ -6223,7 +6245,7 @@ final class CM_FIDO_Packet_Terminal_Session
         $this->areaCounts = $counts;
         $this->menu = array_merge([['Back to previous menu', 'MENU']], $choices);
         if ($more) {
-            $this->menu[] = ['First page of areas', 'AREAS'];
+            $this->menu[] = ['First page of areas', $this->fido && $this->echoZone >= 0 ? 'AREAS ZONE '.$this->echoZone : 'AREAS'];
         }
         if ($hasNext) {
             $this->menu[] = ['Next page of areas', 'AREAS MORE'];

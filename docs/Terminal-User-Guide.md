@@ -48,18 +48,15 @@ Web Terminal, SSH and ANSI Telnet share one menu. Type a number and press Enter,
 
 | Choice | What you can do |
 | --- | --- |
-| Personal mail | Read Inbox and Sent, search either folder, compose, reply, forward or restore deleted messages. |
-| Public messages | Scan all or subscribed areas, choose packet bulletins or FidoNet echomail, and set the reader filter. |
-| Station news | Read the current sysop announcement with `GUIDE NEWS`. |
-| Files and offline mail | Browse, find new files, search the catalog or open QWK/REP. |
-| Radio and network | List ports, heard stations, links, nodes and routes. Choose an enabled JS8 console port. |
-| People and chat | See connected users, open Chat or read station information. |
-| Doors | Open the available games. Games depend on station and client support. |
-| My settings | Check account details and group preferences for display, reading, scans and transfers. |
-| Packet BBS and FidoNet | Enter the original `BBS` or `FIDO` command environment. |
-| Help and commands | Read the quick guide or native command references. |
-| Station operations | Open available staff tools. |
-| Log off | Close this session with `BYE`. |
+| File Areas | Browse, search, list new files, upload by area or review your downloads. |
+| Messaging | Use Combined Inbox, Compose, Sent & Queued, New Public Posts, Echomail Areas, Packet Bulletins, Offline Mail and Mail Tools. |
+| Doors | Choose an available game. Direct commands such as `GAME FLEET` still work. |
+| Chat | Local Chat stays on this BBS. Packet Chat and other topics can reach linked stations. |
+| Utilities | Find stations, routes, nodes, links, White Pages, radio tools and station news. The browser also offers Web Terminal when available. |
+
+Choose **Messaging → Echomail Areas** and select a network or **All areas**. Saving subscriptions and QWK choices in a filtered list applies to that network only. In the native FIDO prompt use `AREAS` for the full list, `AREAS ZONE 999` for HealthNet or `AREAS MORE` for the next page.
+
+Use **Combined Inbox** for quick access. Settings, Help, authorized Sysop tasks and Log Off remain available from the main menu. `SYSOP MENU` opens user management and station tools for administrators. For scripts keep the full `BBS` keyword. The short commands `B`, `I`, `M` and `S` keep their native meanings.
 
 In graphical submenus, press Left Arrow or Esc, or select the visible **Back to previous menu** entry. The Back choice appears first in long lists, including Caller Settings. `BACK` also returns from the selection menu. Use `MAIN` or `MENU ROOT` to return home, and `HELP MENU` to see current choices. Use `NODE` from a mail area. Finish or cancel a draft, exit a game or chat, or disconnect a remote link before navigating. In a native graphical message list, `FIND text` moves to the next matching sender or subject among loaded rows and wraps around. Page down to load more.
 
@@ -365,7 +362,7 @@ The draft body accepts UTF-8 and is limited to 16,000 bytes. If delivery status 
 
 ## Sysop commands
 
-Enter `SYSOP MENU` for Station operations on the shared menu. See [staff permissions, caller review and rollback](Web-Sysop-Guide.md#shared-terminal-navigation). Use `SYSOP HELP` in the relevant command environment for native maintenance syntax.
+Enter `SYSOP MENU` for the Sysop menu on the shared menu. See [staff permissions, caller review and rollback](Web-Sysop-Guide.md#shared-terminal-navigation). Use `SYSOP HELP` in the relevant command environment for native maintenance syntax.
 
 Use an approved linked WordPress packet profile with the `manage_options` capability for terminal sysop access. In ANSI mode, choose **Sysop** from the Node, Packet BBS, or FidoNet menu, or enter `SYSOP MENU`. Enter `SYSOP HELP` in those contexts for the corresponding command list.
 
@@ -502,7 +499,7 @@ Pending accounts can download public mail. To upload replies, sign in with a ver
 
 ## Caller file areas
 
-Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. From the Main Menu choose **Files and offline mail → Browse files**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. On an enabled AX.25 port, approved callers can browse the same catalog and download one published file at a time with YAPP. Verified callers can upload to an eligible area using YMODEM or ZMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it. FidoNet transit-only file areas are private worker areas managed in WordPress File Settings or by authorized FileFix requests.
+Enter `FILES` from the Node, Packet BBS, or FidoNet prompt when the sysop has enabled the catalog. From the Main Menu choose **File Areas → Browse areas**. Signed-in callers can use the catalog from Telnet, SSH, or the browser terminal. On an enabled AX.25 port, approved callers can browse the same catalog and download one published file at a time with YAPP. Verified callers can upload to an eligible area using YMODEM or ZMODEM over binary Telnet or the BBS home **Files** tile. Track submission status in the web catalog while the sysop reviews it. FidoNet transit-only file areas are private worker areas managed in WordPress File Settings or by authorized FileFix requests.
 
 On a connected AX.25 terminal, enter `FILES`, choose a file with `LIST` or `INFO <id>`, then enter `GET <id> YAPP`. Start YAPP receive in your terminal. The port's file-size and estimated airtime limits apply. YAPP-C checksums and client-requested offsets work with compatible receivers. Use the same catalog entry when resuming. The BBS records a receipt after the client acknowledges end of transfer. BPQTermTCP callers can use the web catalog.
 
@@ -560,7 +557,7 @@ Use `MON 7` to watch the transmit request, modem TX/PTT events and any decoded r
 
 A station asking `@ALLCALL QUERY CALL W1ABC?` wants a recent reception report for W1ABC. A directed answer such as `N6GRG YES -10 (27M)` reports a signal heard 27 minutes ago. A display ending at `QUERY CALL` may be incomplete. The worker waits for a qualifying request. `QUERY MSGS` can advertise available mail. It does not retrieve the message body.
 
-Use **Radio and network → JS8 console by port** to choose an enabled port. A sysop can enter `RIG STATUS` in that console. For JS8Modem, check the age of the sample, PTT, connection counts and failure streak. A zero queue depth can coexist with PTT on. See [JS8 settings](Web-Sysop-Guide.md#js8-port-settings-and-verification) for ownership and cooldown controls.
+Use **Utilities → Radio Tools → JS8 console by port** to choose an enabled port. A sysop can enter `RIG STATUS` in that console. For JS8Modem, check the age of the sample, PTT, connection counts and failure streak. A zero queue depth can coexist with PTT on. See [JS8 settings](Web-Sysop-Guide.md#js8-port-settings-and-verification) for ownership and cooldown controls.
 
 ## JS8 Personal Mail and RF pickup
 

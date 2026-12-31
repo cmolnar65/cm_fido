@@ -393,6 +393,12 @@ Open **Help** from BBS home. Search for a command or phrase such as `GUIDE SENT`
 
 The public manual contains general guidance. WordPress administrators see the sysop article and maintenance commands. Terminal sessions check the linked caller independently. An observer, editor or coordinator designation alone does not grant sysop access. Avoid serving cached administrator pages to anonymous visitors.
 
+## Menu upgrade after 0.6.1
+
+On first load the plugin clears custom terminal screens and trees, resets the guide and theme, removes per-user menu and theme overrides and unsets the custom BBS home page. The page itself, news, staff assignments, account permissions and Expert and BBS flags remain intact. New customizations survive later loads. Restart terminal workers after installing the matching code.
+
+Under **Fido Echomail Areas → Echomail network categories**, enter one zone and display name per line. Defaults are `1 = FidoNet`, `999 = HealthNet` and `0 = Local/Unassigned`. An explicit area zone takes priority over the uplink address. An area without either uses zone 0. Other zones display as Zone followed by their number until named. These labels affect browsing only. Routing, wire tags and forwarding credentials remain unchanged.
+
 ## Shared terminal navigation
 
 Go to **Anything Goes BBS → Station Setup → Terminal screen editor → Terminal main menu, station news and staff**. Web Terminal, SSH and ANSI Telnet use [the same action list](Terminal-User-Guide.md#main-menu). Each client still negotiates its own encoding and dimensions. Existing door restrictions and binary file transfer capabilities apply.

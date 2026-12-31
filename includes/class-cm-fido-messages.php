@@ -1965,18 +1965,13 @@ final class CM_FIDO_Messages
             return;
         }
 
-        $contactUrl = add_query_arg('contact_sysop', '1', CM_FIDO_BBS_URL::url());
-        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This query parameter selects a view. Sending requires a separate authenticated POST.
         if (isset($_GET['contact_sysop'])) {
             CM_FIDO_Terminal_Callers::renderWebContact();
             return;
         }
         $caller = CM_FIDO_Terminal_Callers::forWordPress(get_current_user_id());
-        if ((!$caller && !CM_FIDO_Terminal_Callers::verified(get_current_user_id()))
-            || CM_FIDO_Terminal_Callers::active($caller)) {
-            echo '<p><a href="' . esc_url($contactUrl) . '">' . esc_html__('Contact Sysop', 'anything-goes-bbs') . '</a></p>';
-        }
-
+        $contact = (!$caller && !CM_FIDO_Terminal_Callers::verified(get_current_user_id()))
+            || CM_FIDO_Terminal_Callers::active($caller);
         CM_FIDO_First_Login::renderInvitation(get_current_user_id());
 
         $home_page_id = absint($settings['bbs_home_page'] ?? 0);
@@ -1990,12 +1985,8 @@ final class CM_FIDO_Messages
             echo '<h1 class="cm-fido-custom-home-title">' . esc_html(get_the_title($page)) . '</h1>';
             // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped, WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedHooknameFound -- Render the saved WordPress page through the standard content pipeline. Use the WordPress core content filter for the configured BBS page.
             echo apply_filters('the_content', $page->post_content);
-            echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'anything-goes-bbs') . '">';
-            self::render_mail_scan_tiles();
-            self::render_caller_settings_tile();
-            CM_FIDO_Web_Games::tile();
-            self::render_help_tile();
-            echo '</nav></main>';
+            CM_FIDO_Menu_Standard::web($settings,$contact);
+            echo '</main>';
             wp_reset_postdata();
             if ($previous_post instanceof WP_Post) {
                 $post = $previous_post;
@@ -2012,62 +2003,8 @@ final class CM_FIDO_Messages
         echo '<div class="cm-fido-bbs-home-inner">';
         echo '<p class="cm-fido-bbs-eyebrow">' . esc_html__('FidoNet community BBS', 'anything-goes-bbs') . '</p>';
         echo '<h1 class="cm-fido-bbs-name">' . esc_html($bbs_name) . '</h1>';
-        echo '<p class="cm-fido-bbs-welcome">' . esc_html__('Welcome. Choose a message area to get started.', 'anything-goes-bbs') . '</p>';
-        echo '<nav class="cm-fido-bbs-links" aria-label="' . esc_attr__('BBS areas', 'anything-goes-bbs') . '">';
-        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_BBS_URL::url('netmail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">' . esc_html__('Netmail inbox', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Private messages addressed to you.', 'anything-goes-bbs') . '</span></a>';
-        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_BBS_URL::url('echomail/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌘</span><span class="cm-fido-bbs-card-title">' . esc_html__('Echomail groups', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Read and join public discussion areas.', 'anything-goes-bbs') . '</span></a>';
-        if (!empty($settings['enable_packet_mail'])) {
-            echo '<a class="cm-fido-bbs-card cm-fido-packet-link-card" href="' . esc_url(CM_FIDO_BBS_URL::url('packet/')) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌁</span><span class="cm-fido-bbs-card-title">' . esc_html__('Packet Station', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Amateur radio packet mail station.', 'anything-goes-bbs') . '</span></a>';
-        }
-        self::render_mail_scan_tiles();
-        if (CM_FIDO_APRS::enabled()) {
-            echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_APRS::url()) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">⌖</span><span class="cm-fido-bbs-card-title">' . esc_html__('APRS', 'anything-goes-bbs') . '</span></a>';
-        }
-        if (CM_FIDO_Web_Terminal::enabled() && CM_FIDO_Packet_Users::terminal_profile(get_current_user_id()) !== null) {
-            echo '<a class="cm-fido-bbs-card" target="_blank" rel="noopener" href="' . esc_url(CM_FIDO_Web_Terminal::url()) . '"><span class="cm-fido-bbs-card-title">' . esc_html__('Terminal', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Open a local packet session in a new tab.', 'anything-goes-bbs') . '</span></a>';
-        }
-        self::render_caller_settings_tile();
-        CM_FIDO_Web_Games::tile();
-        self::render_help_tile();
-        echo '</nav>';
-        echo '</div>';
-        echo '</main>';
-    }
-
-    private static function render_help_tile(): void
-    {
-        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_BBS_URL::url('help/')) . '"><span class="cm-fido-bbs-card-title">'
-            . esc_html__('Help', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">'
-            . esc_html__('Browser and terminal user manual.', 'anything-goes-bbs') . '</span></a>';
-    }
-
-    private static function render_caller_settings_tile(): void
-    {
-        echo '<a class="cm-fido-bbs-card cm-fido-bbs-caller-settings" href="' . esc_url(CM_FIDO_Caller_Settings::url()) . '">'
-            . '<span class="cm-fido-bbs-card-title">' . esc_html__('Caller Settings', 'anything-goes-bbs') . '</span>'
-            . '<span class="cm-fido-bbs-card-description">' . esc_html__('Manage your preferences and see your account access.', 'anything-goes-bbs') . '</span></a>';
-    }
-
-    private static function render_mail_scan_tiles(): void
-    {
-        $summary = 'Inbox and Sent Mail across all modes';
-        if (is_user_logged_in()) {
-            $notice=CM_FIDO_Caller_Notices::line(get_current_user_id(),0,'web',true);
-            if ($notice!=='') $summary=$notice;
-        }
-        echo '<a class="cm-fido-bbs-card" href="'.esc_url(CM_FIDO_Mailbox_UI::url())
-            .'"><span class="cm-fido-bbs-card-title">Personal Mail</span><span class="cm-fido-bbs-card-description">'
-            .esc_html($summary).'</span></a>';
-        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_New_Mail::url()) . '">'
-            . '<span class="cm-fido-bbs-card-icon" aria-hidden="true">✉</span><span class="cm-fido-bbs-card-title">'
-            . esc_html__('New Mail', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">'
-            . esc_html__('Read new messages across your bulletin and echomail areas.', 'anything-goes-bbs') . '</span></a>';
-        if (CM_FIDO_Files::enabled()) {
-            echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_Files::url()) . '"><span class="cm-fido-bbs-card-title">'
-                . esc_html__('Files', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">'
-                . esc_html__('Browse and download files from the BBS.', 'anything-goes-bbs') . '</span></a>';
-        }
-        echo '<a class="cm-fido-bbs-card" href="' . esc_url(CM_FIDO_QWK_Web::url()) . '"><span class="cm-fido-bbs-card-icon" aria-hidden="true">↓</span><span class="cm-fido-bbs-card-title">' . esc_html__('Offline mail (QWK/REP)', 'anything-goes-bbs') . '</span><span class="cm-fido-bbs-card-description">' . esc_html__('Download a QWK packet or upload REP replies.', 'anything-goes-bbs') . '</span></a>';
+        CM_FIDO_Menu_Standard::web($settings,$contact);
+        echo '</div></main>';
     }
 
     /** Render the read-only AX.25 / NET/ROM route table. */

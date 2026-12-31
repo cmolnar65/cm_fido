@@ -1649,6 +1649,18 @@ final class CM_FIDO_Files
         return $name;
     }
 
+    /** Only show receipts for files this user can still list and download. */
+    public static function recentDownloads(string $key): array
+    {
+        global $wpdb;
+        if (!self::terminal_enabled() || $key==='') return [];
+        return $wpdb->get_results($wpdb->prepare(
+            "SELECT f.id,f.filename,r.received_at,r.protocol FROM %i r JOIN %i f ON f.id=r.file_id
+             JOIN %i a ON a.id=f.area_id WHERE r.caller_key=%s AND f.status='published'
+             AND a.can_list=1 AND a.can_download=1 ORDER BY r.id DESC LIMIT 20",
+            self::table('receipts'),self::table('entries'),self::table('areas'),$key),ARRAY_A) ?: [];
+    }
+
     public static function record_terminal_download(int $id, string $caller_key, string $protocol): bool
     {
         global $wpdb;
@@ -1679,7 +1691,7 @@ final class CM_FIDO_Files
         return $stream;
     }
 
-    private static function send_file(?array $file): void
+    private static function send_file(?array $file, string $key = ''): void
     {
         $stream = self::open_file($file);
         if (!$stream) {
@@ -1689,7 +1701,10 @@ final class CM_FIDO_Files
         header('Content-Disposition: attachment; filename="' . addcslashes($file['filename'], "\"\\\r\n") . '"');
         header('Content-Length: ' . (int) $file['byte_count']);
         header('X-Content-Type-Options: nosniff');
-        fpassthru($stream);
+        $bytes = fpassthru($stream);
+        if ($key !== '' && $bytes === (int)$file['byte_count'] && !connection_aborted() && self::terminal_enabled()) {
+            self::record_terminal_download((int)$file['id'], $key, 'web');
+        }
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Release the local stream or lock handle.
         fclose($stream);
         exit;
@@ -1715,7 +1730,7 @@ final class CM_FIDO_Files
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read the requested file ID; the download handler checks its nonce and permissions.
         $get = absint(self::field($_GET, 'get_file'));
         if ($get) {
-            self::send_file(self::downloadable($get));
+            self::send_file(self::downloadable($get),$caller['key']);
         }
         $notice = self::field($_SERVER, 'REQUEST_METHOD') === 'POST' ? self::upload($area, $caller) : '';
         $visit = self::web_visit($caller);
@@ -1727,7 +1742,7 @@ final class CM_FIDO_Files
         if ($notice !== '' || self::field($_GET, 'submitted') === '1') {
             echo '<p role="status">' . esc_html($notice ?: __('Upload received for sysop review.', 'anything-goes-bbs')) . '</p>';
         }
-        echo '<ul><li><a href="' . esc_url(self::url()) . '">' . esc_html__('All readable areas', 'anything-goes-bbs') . '</a></li>';
+        echo '<ul id="file-areas"><li><a href="' . esc_url(self::url()) . '">' . esc_html__('All readable areas', 'anything-goes-bbs') . '</a></li>';
         foreach (self::areas() as $entry) {
             if ($entry['can_list'] || ($entry['can_upload'] && $caller['verified'])) {
                 echo '<li><a href="' . esc_url(self::url(['area' => (int) $entry['id']])) . '">' . esc_html($entry['name'])
@@ -1741,7 +1756,18 @@ final class CM_FIDO_Files
         if (!$area_id || ($area && $area['can_list'])) {
             self::catalog($area_id, $visit);
         }
+        if (self::field($_GET,'my_downloads')==='1') {
+            echo '<h2 id="my-downloads">My downloads</h2>';
+            $rows = self::recentDownloads($caller['key']);
+            if (!$rows) echo '<p>No recent downloads available.</p>';
+            foreach ($rows as $row) {
+                echo '<p><a href="'.esc_url(self::url(['get_file'=>$row['id']])).'">'.esc_html($row['filename']).'</a> · '
+                    .esc_html($row['received_at'].' UTC · '.$row['protocol']).'</p>';
+            }
+        }
+        echo '<div id="file-submissions">';
         self::submissions($caller);
+        echo '</div>';
         echo '</div></main>';
         CM_FIDO_Page_Layout::footer();
         exit;
@@ -1822,7 +1848,7 @@ final class CM_FIDO_Files
             return;
         }
         $rows = self::catalog_rows($area, $search, $since, $page, 25, $new ? $visit : null);
-        echo '<form method="get" action="' . esc_url(CM_FIDO_BBS_URL::url()) . '"><input type="hidden" name="caller_files" value="1">'
+        echo '<form id="file-search" method="get" action="' . esc_url(CM_FIDO_BBS_URL::url()) . '"><input type="hidden" name="caller_files" value="1">'
             . '<input type="hidden" name="area" value="' . esc_attr((string) $area) . '">' . ($new ? '<input type="hidden" name="file_new" value="1">' : '') . '<label>' . esc_html__('Filename or description', 'anything-goes-bbs')
             . ' <input name="file_search" value="' . esc_attr($search) . '"></label> <label>' . esc_html__('New since', 'anything-goes-bbs')
             . ' <input type="date" name="file_since" value="' . esc_attr($since) . '"></label> <button>'

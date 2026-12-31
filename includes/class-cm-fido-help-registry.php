@@ -17,7 +17,7 @@ final class CM_FIDO_Help_Registry
                     __('Use Log in from the BBS home page. If Create an account is available, register there first.', 'anything-goes-bbs'),
                     __('For terminal registration use NEW at the Telnet login if applications are enabled. Telnet sends credentials in clear text. Use /ABORT to cancel. Interactive AX/IP offers an HTTPS application link.', 'anything-goes-bbs'),
                     __('Open Packet Profile, enter your own callsign, and save the request. Wait for approval before sending Packet mail or using transmit functions. While pending, you can read enabled areas and use Contact Sysop. Access also depends on the feature being enabled.', 'anything-goes-bbs'),
-                    __('Open Terminal from the BBS home when it is available. The Node prompt is the entry point for Packet commands. Use Contact Sysop from the BBS home if you need help with access.', 'anything-goes-bbs'),
+                    __('Open Utilities > Web Terminal when it is available. The Node prompt is the entry point for Packet commands. Use Help > Contact Sysop if you need help with access.', 'anything-goes-bbs'),
                     __('XX9XXX is a placeholder for a remote callsign. Replace it with the station you intend to contact. KO4YAW identifies the reference station in radio examples.', 'anything-goes-bbs'),
                 ],
                 'links' => ['packet/profile/' => __('Packet Profile', 'anything-goes-bbs'),
@@ -37,6 +37,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Terminal navigation', 'anything-goes-bbs'),
                 'summary' => __('Web Terminal, SSH and ANSI Telnet share the same choices. Your permissions and station settings determine which entries appear.', 'anything-goes-bbs'),
                 'browser' => [
+                    __('Main Menu groups services under File Areas, Messaging, Doors, Chat and Utilities. Settings, Help, Sysop and Log Off are separate. Type BBS at the Node prompt to enter packet mail directly.', 'anything-goes-bbs'),
                     __('Sign in with an approved linked profile for Web Terminal. Use your assigned SSH key or Telnet login on the operator supplied port. Telnet credentials travel in clear text.', 'anything-goes-bbs'),
                     __('Use arrows and Enter or type a full menu number and press Enter. Left Arrow, Esc or the visible Back entry returns from a graphical submenu; Caller Settings shows Back first. Use commands for automation. In a guided form use /ABORT to cancel. In a remote connection use /DISCONNECT first.', 'anything-goes-bbs'),
                     __('In Caller Settings choose Station default, Classic, Amber or Green for your terminal menu. SETTINGS THEME GREEN is the equivalent command. The choice is saved for your account across Web Terminal, SSH and ANSI Telnet.', 'anything-goes-bbs'),
@@ -76,7 +77,7 @@ final class CM_FIDO_Help_Registry
             ],
             'mailbox' => [
                 'title' => __('Personal Mail: Inbox and Sent', 'anything-goes-bbs'),
-                'summary' => __('Open Personal Mail from home. Check the mode, port and status before replying. Queued or transmitted does not confirm receipt.', 'anything-goes-bbs'),
+                'summary' => __('Open Messaging > Combined Inbox or use the Inbox shortcut. Check the mode, port and status before replying. Queued or transmitted does not confirm receipt.', 'anything-goes-bbs'),
                 'browser' => [
                     __('BBS home, interactive terminal sign-in and Personal Mail show unread items out of the visible Inbox total and the number of pending deliveries. Counts use mailbox permissions and refresh on each view or read.', 'anything-goes-bbs'),
                     __('Filter Inbox or Sent by mode and search text. Open a row to reply, forward or save an address. Use Compose for a new text message and the original service for attachments. Trash does not cancel a queued send.', 'anything-goes-bbs'),
@@ -85,6 +86,8 @@ final class CM_FIDO_Help_Registry
                     __('In the guided writer finish with /EX, review the destination and type SEND or /ABORT. Direct MAIL REPLY and MAIL FORWARD submit immediately.', 'anything-goes-bbs'),
                 ],
                 'commands' => [
+                    'GUIDE IN JS8 / GUIDE IN APRS' => __('Show inbox messages for the selected radio mode.', 'anything-goes-bbs'),
+                    'GUIDE IN Internet / GUIDE IN QWKnet / GUIDE IN Local' => __('Filter personal mail by mode.', 'anything-goes-bbs'),
                     'GUIDE IN / GUIDE SENT' => __('Open Inbox or Sent. Select a numbered message.', 'anything-goes-bbs'),
                     'GUIDE SEARCH / GUIDE FINDOUT' => __('Search Inbox or Sent.', 'anything-goes-bbs'),
                     'GUIDE WRITE' => __('Compose with prompts and confirmation.', 'anything-goes-bbs'),
@@ -162,8 +165,8 @@ final class CM_FIDO_Help_Registry
                 'related' => ['js8', 'radio', 'security'],
             ],
             'staff' => [
-                'title' => __('Station operations and delegation', 'anything-goes-bbs'),
-                'summary' => __('Station operations shows the tasks granted to your account. Delegation does not include mailbox oversight or worker control.', 'anything-goes-bbs'),
+                'title' => __('Sysop menu and delegation', 'anything-goes-bbs'),
+                'summary' => __('The Sysop menu shows the tasks granted to your account. Delegation does not include mailbox oversight or worker control.', 'anything-goes-bbs'),
                 'browser' => [
                     __('Observers inspect AX/IP health. Editors publish station news. Coordinators have both tasks. Ask a sysop for access.', 'anything-goes-bbs'),
                 ],
@@ -175,7 +178,7 @@ final class CM_FIDO_Help_Registry
             ],
             'chat' => [
                 'title' => __('Chat and Convers', 'anything-goes-bbs'),
-                'summary' => __('Open People and chat or Packet Chat. Choose a topic before sending.', 'anything-goes-bbs'),
+                'summary' => __('Choose Chat > Local Chat to stay on this BBS. Packet Chat can reach linked stations. Switching topics can change where messages go.', 'anything-goes-bbs'),
                 'browser' => [
                     __('Mapped topics can exchange messages and presence with remote Convers channels. Check Chat links before posting. A directed message needs a unique online recipient. Use Personal Mail for an offline caller.', 'anything-goes-bbs'),
                 ],
@@ -222,7 +225,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Packet Personal Mail', 'anything-goes-bbs'),
                 'summary' => __('Read, compose, and reply to messages addressed to a callsign.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('For all modes open Personal Mail from BBS home. Use the Packet Station reader for packet attachments and pickup preferences.', 'anything-goes-bbs'),
+                    __('Choose Messaging > Combined Inbox > All private mail. Use the Packet Station reader for packet attachments and pickup preferences.', 'anything-goes-bbs'),
                     __('Open Packet Station, then Personal Mail. Select a message to read it and use Reply to answer. Check Sent or queued messages to see the status of outgoing mail.', 'anything-goes-bbs'),
                     __('For public RF mail, clear pickup and Home BBS. Choose Send Direct, Automatic Route or Send via Relay for MSG. For Deposit at Remote JS8 Mailbox, enter the mailbox station separately from the recipient. Only the body goes on air, up to 160 characters including attribution. Check JS8 Outbox for progress.', 'anything-goes-bbs'),
                     __('Open JS8 group mail in Personal Mail to subscribe or unsubscribe. Both port approval and your opt-in are required. Group copies stay local even with RF pickup set to All.', 'anything-goes-bbs'),
@@ -244,7 +247,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Packet Bulletins', 'anything-goes-bbs'),
                 'summary' => __('Browse public Packet discussions, post, and follow up.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('Choose Public messages for scans and subscriptions. GUIDE AREAS explains the graphical reader and FIND.', 'anything-goes-bbs'),
+                    __('Choose Messaging > New Public Posts for scans. Under Echomail Areas choose a network or All areas. Manage subscriptions in Mail Tools. GUIDE AREAS explains the graphical reader and FIND.', 'anything-goes-bbs'),
                     __('Open Packet Station, then Bulletins. Select an area and a message. Use Show Unread to narrow a list or Mark All Read to clear its unread count.', 'anything-goes-bbs'),
                     __('Use the area compose action to start a bulletin. Use Reply on an existing bulletin for a public follow-up, or Reply to Sender for a private reply. Area permissions and moderation apply.', 'anything-goes-bbs'),
                 ],
@@ -369,6 +372,7 @@ final class CM_FIDO_Help_Registry
                 'links' => ['packet/nodes/' => __('Browse Packet Nodes', 'anything-goes-bbs'),
                     'packet/routes/' => __('Browse Packet Routes', 'anything-goes-bbs'), 'packet/chat/' => __('Open Packet Chat', 'anything-goes-bbs')],
                 'commands' => ['NODES' => __('List nodes.', 'anything-goes-bbs'),
+                    'GUIDE WP' => __('Search White Pages by name or callsign.', 'anything-goes-bbs'),
                     'ROUTES' => __('List routes available to the node.', 'anything-goes-bbs'),
                     'MHEARD <port>' => __('List recently heard stations on the selected port. JS8Call, JS8Net and JS8Modem show decoded source observations; callsigns are not authenticated.', 'anything-goes-bbs'),
                     'CONNECT XX9XXX' => __('Connect to the selected station using an available route.', 'anything-goes-bbs'),
@@ -380,7 +384,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Files', 'anything-goes-bbs'),
                 'summary' => __('Browse areas, download files, and submit uploads.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('Choose Files and offline mail in the main menu. Use GUIDE FILE to search. Check your transfer protocol in My settings before a binary transfer.', 'anything-goes-bbs'),
+                    __('Choose File Areas on the main menu. Use GUIDE FILE to search. Check your transfer protocol in Settings before a binary transfer.', 'anything-goes-bbs'),
                     __('Open Files from the BBS home when available. Choose an area, then read file descriptions and download permitted files. New since previous visit scans newly published files; Browse ZIP lists archive entries without extracting them.', 'anything-goes-bbs'),
                     __('If your account and the area allow uploads, use the Upload action and supply a description. Files awaiting approval remain private until approved. Verified binary Telnet callers can also upload a single file with YMODEM or ZMODEM.', 'anything-goes-bbs'),
                     __('Transit-only FidoNet file echo areas are not available in the caller catalog. Sysops configure downstream delivery, FileFix and replacement approval in WordPress File Settings; ordinary callers cannot manage network subscriptions.', 'anything-goes-bbs'),
@@ -414,7 +418,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Games', 'anything-goes-bbs'),
                 'summary' => __('Choose a game for instructions. At the Node prompt, use the HELP GAME command shown for that title.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('On the BBS home page choose Games, then Play beside a title. Browser-enabled doors open in Web Terminal. At the Node prompt enter GAME for the current list or GAME followed by a short name.', 'anything-goes-bbs'),
+                    __('On the BBS home page choose Doors, then Play beside a title. Browser-enabled doors open in Web Terminal. At the Node prompt enter GAME for the current list or GAME followed by a short name.', 'anything-goes-bbs'),
                 ],
                 'related' => ['doors', 'terminal'],
             ],
@@ -444,7 +448,7 @@ final class CM_FIDO_Help_Registry
                 'title' => __('Offline Mail (QWK/REP)', 'anything-goes-bbs'),
                 'summary' => __('Read selected areas offline, optionally include private Personal Mail and FTN NetMail, and upload replies.', 'anything-goes-bbs'),
                 'browser' => [
-                    __('Choose Files and offline mail for QWK. Keep downloaded packets secure when including personal messages. Check the upload result before repeating a REP submission.', 'anything-goes-bbs'),
+                    __('Choose Messaging > Offline Mail for QWK. Keep downloaded packets secure when including personal messages. Check the upload result before repeating a REP submission.', 'anything-goes-bbs'),
                     __('Choose areas on the Packet Bulletin or EchoMail listing using Subscribe and Download. Then open Offline Mail from the BBS home to create a QWK packet.', 'anything-goes-bbs'),
                     __('Download the packet, confirm the saved download when prompted, and open it in a QWK reader. Save replies as a REP packet and upload it from Offline Mail. Normal area permissions and moderation still apply. Verified callers with approved callsigns can opt in to private Personal Mail and FTN NetMail (conference 0); replies use the existing owned message and original sender/address; new private messages use conference 0 without a reference and an explicit destination (callsign, CALL@route, CALL@JS8, SMTP with TO: email or FTN with ADDRESS: and TO: body lines). Normal permissions apply. Keep downloaded private packets confidential.', 'anything-goes-bbs'),
                 ],

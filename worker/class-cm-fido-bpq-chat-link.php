@@ -683,6 +683,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
             if ($type === 'D') {
                 $this->network->relay($this, $line);
             }
+            if ($user['topic'] === 'bbs-local') return;
             CM_FIDO_Packet_Chat::send($actor, $user['call'], $user['topic'], $data, $recipient);
         }
     }
@@ -724,6 +725,7 @@ final class CM_FIDO_BPQ_Chat_Circuit
         $bridgeConfig = function_exists('get_option') ? (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []) : [];
         $bridge = !empty($bridgeConfig['convers_enabled']) && !empty($bridgeConfig['convers_bridge_bpq']);
         foreach (CM_FIDO_Packet_Chat::presence(!$bridge) as $member) {
+            if ($member['topic'] === 'bbs-local') continue;
             if ((($member['remote_node'] ?? '') !== '' && !str_starts_with($member['actor'], 'c:'))
                 || !$this->validCall($member['label'])) {
                 continue;

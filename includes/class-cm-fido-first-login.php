@@ -50,7 +50,7 @@ final class CM_FIDO_First_Login
             : 'Open Caller Settings to choose your terminal encoding, theme and menu preferences.';
         $nav=$terminal
             ? 'Use MAIN for the menu, arrows or numbers to select, BACK to go up, and NODE to return from a mail area. Enter ? for native commands.'
-            : 'Use the BBS home cards to open mail and public areas. Help has a searchable command reference. In an interactive terminal, MAIN opens the menu and NODE returns from a mail area.';
+            : 'Choose Messaging on the main menu for private mail and public areas. Help has a searchable command reference. In an interactive terminal, MAIN opens the menu and NODE returns from a mail area.';
         $mail=$terminal
             ? 'Use GUIDE IN for Personal Mail, GUIDE WRITE to compose, GUIDE DRAFTS to resume a draft and GUIDE BOOK for saved addresses. NEWMAIL scans public areas.'
             : 'Open Personal Mail for Inbox, Sent Mail, Compose, Drafts and the Address book. New Mail scans public areas.';

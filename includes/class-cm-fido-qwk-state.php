@@ -327,16 +327,19 @@ final class CM_FIDO_QWK_State
     }
 
     /** Terminal callers change their downloads only. Web callers may save both columns. */
-    public static function save_scan(int $userId, int $packetId, string $mode, array $selected, ?array $subscriptions = null, ?string $network = null): bool
+    public static function save_scan(int $userId, int $packetId, string $mode, array $selected, ?array $subscriptions = null, ?string $network = null, ?array $scope = null): bool
     {
         $caller = self::caller($userId, $packetId);
         $scan = $caller ? self::scan($userId, $packetId) : null;
         if (!$scan || !in_array($mode, ['all', 'selected'], true)) {
             return false;
         }
+        // A filtered form owns only its displayed zone. Re-read the other selections at save time.
+        $outside = static fn(object $area): bool => $area->network !== 'personal' &&
+            ($area->network !== $network || ($scope !== null && !isset($scope[$area->area_id])));
         foreach (array_merge($selected, $subscriptions ?? []) as $number) {
             if (!is_int($number) || !isset($scan['available'][$number])
-                || ($network !== null && $scan['available'][$number]->network !== $network)) {
+                || ($network !== null && ($scan['available'][$number]->network !== $network || $outside($scan['available'][$number])))) {
                 return false;
             }
         }
@@ -344,7 +347,6 @@ final class CM_FIDO_QWK_State
             return false;
         }
         if ($network !== null) {
-            $outside = static fn(object $area): bool => $area->network !== $network && $area->network !== 'personal';
             $selected = array_merge($selected, array_keys(array_filter($scan['conferences'], $outside)));
             $subscriptions = array_merge($subscriptions ?? [], array_keys(array_filter($scan['subscriptions'], $outside)));
         }
@@ -359,6 +361,7 @@ final class CM_FIDO_QWK_State
                 }
             } else {
                 $id = (int) $area->area_id;
+                if ($scope !== null && !isset($scope[$id])) continue;
                 $echoAreas[] = $id;
                 if (isset($subscribed[$number])) {
                     $echoSubs[$id] = true;
