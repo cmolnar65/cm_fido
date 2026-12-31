@@ -47,8 +47,8 @@
             editor.append(make('h3','Simulate navigation before saving'),
                 field('Profile',sample.role,v=>sample.role=v,access.slice(1)),
                 field('Connection',sample.transport,v=>sample.transport=v,['web','ssh','telnet','rf']),
-                field('Caller ID',sample.caller,v=>sample.caller=v),
-                button('Preview caller', () => {
+                field('User ID',sample.caller,v=>sample.caller=v),
+                button('Preview user', () => {
                     const allows = a => a==='any' || a===sample.role ||
                         (a==='approved' && ['verified','sysop'].includes(sample.role)) ||
                         (a==='verified' && sample.role==='sysop');
@@ -137,10 +137,10 @@
                 const id = window.prompt('Unique menu ID (lowercase letters, numbers, hyphens)');
                 if (!id || !/^[a-z][a-z0-9-]{0,31}$/.test(id) || Object.hasOwn(config.menus,id)) return;
                 config.menus[id] = {title:id,entries:[]}; sync(); render();
-            }), make('h3','Caller profile assignments (first match wins)'));
+            }), make('h3','User profile assignments (first match wins)'));
             config.rules.forEach((rule, i) => {
                 const row = make('p');
-                row.append(field('Caller ID',rule.caller,v=>{rule.caller=v;sync();}),
+                row.append(field('User ID',rule.caller,v=>{rule.caller=v;sync();}),
                     field('Access',rule.access,v=>{rule.access=v;sync();},access),
                     field('Transport',rule.transport,v=>{rule.transport=v;sync();},['any','telnet','ssh','web','rf']),
                     field('Root menu',rule.root,v=>{rule.root=v;sync();},ids),
@@ -289,4 +289,24 @@
             const notice=make('p');workspace.append(notice);paint();
         });
     });
+
+    // Expand nested editors on direct links and after WordPress save redirects.
+    const screens = document.querySelector?.('.cm-terminal-screens');
+    if (screens) {
+        const reveal = () => {
+            const target = document.getElementById(window.location.hash.slice(1));
+            if (!target || !screens.contains(target) || target.tagName !== 'SUMMARY') return;
+            for (let panel = target.closest('details'); panel; panel = panel.parentElement.closest('details')) {
+                panel.open = true;
+            }
+            target.focus({preventScroll: true});
+            target.scrollIntoView();
+        };
+        window.addEventListener('hashchange', reveal);
+        screens.addEventListener('click', event => {
+            const link = event.target.closest('a[href^="#"]');
+            if (link && link.hash === window.location.hash) reveal();
+        });
+        reveal();
+    }
 })();

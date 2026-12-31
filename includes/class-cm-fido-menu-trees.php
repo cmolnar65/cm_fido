@@ -108,11 +108,17 @@ final class CM_FIDO_Menu_Trees
 
     public static function admin(): void
     {
-        echo '<details open><summary><strong>Custom menu trees and caller profiles</strong></summary>';
-        echo '<p>Enable a custom Node landing menu. Drag entries between menus or reorder them with the move buttons. Commands run in the selected native context; menu links and door IDs use existing screens and launchers. Rules are matched top to bottom; the first matching rule selects the root. Unmatched callers retain the built-in menus. Caller IDs: wp:123 or packet:123 (blank matches all). Menu access only controls presentation; native command permissions still apply.</p>';
+        echo '<details><summary id="trees"><strong>Custom menus and user profiles</strong></summary>';
+        echo '<p>Enable a custom Node landing menu. Drag entries between menus or reorder them with the move buttons. Commands run in the selected native context; menu links and door IDs use existing screens and launchers. Rules are matched top to bottom; the first matching rule selects the root. Unmatched users get native navigation. User IDs: wp:123 or packet:123 (blank matches all). Menu access only controls presentation; native command permissions still apply.</p>';
         echo '<form method="post" data-menu-tree><input type="hidden" name="screen" value="_trees">';
         wp_nonce_field('cm_fido_terminal_screens');
-        echo '<textarea hidden name="tree_json">' . esc_textarea(wp_json_encode(self::saved())) . '</textarea>';
+        $draft = self::saved();
+        if (!isset(CM_FIDO_Terminal_Screens::saved()[self::KEY]) && class_exists('CM_FIDO_Terminal_Guide')) {
+            $draft = CM_FIDO_Terminal_Guide::tree();
+            $draft['enabled'] = false;
+        }
+        echo '<p>A custom menu is a separate copy. The shared menu adds Echomail networks automatically. The copy starts with All areas only.</p>';
+        echo '<textarea hidden name="tree_json">' . esc_textarea(wp_json_encode($draft)) . '</textarea>';
         if (class_exists('CM_FIDO_Terminal_Guide')) {
             echo '<textarea hidden data-guide-template>'.esc_textarea(wp_json_encode(CM_FIDO_Terminal_Guide::tree())).'</textarea>';
         }

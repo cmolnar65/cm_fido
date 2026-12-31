@@ -172,7 +172,7 @@ final class CM_FIDO_Terminal_Guide
     public static function admin(): void
     {
         $s = self::settings();
-        echo '<details><summary><strong>Terminal main menu, station news and staff</strong></summary><form method="post">';
+        echo '<details><summary id="guide"><strong>Shared main menu, station news and staff</strong></summary><form method="post">';
         wp_nonce_field('cm_fido_terminal_screens');
         echo '<input type="hidden" name="screen" value="_guide"><label><input type="checkbox" name="enabled" value="1" '
             .checked($s['enabled'],true,false).'> Use shared main menu on Web, SSH and Telnet when no custom tree or Node screen is active</label>';

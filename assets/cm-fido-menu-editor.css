@@ -1,0 +1,27 @@
+.cm-terminal-screens details {
+    background: #fff;
+    border: 1px solid #c3c4c7;
+    margin: 8px 0;
+    padding: 0 14px;
+    min-width: 0;
+    overflow-x: auto;
+}
+.cm-terminal-screens summary {
+    cursor: pointer;
+    font-weight: 600;
+    padding: 12px 0;
+    scroll-margin-top: 54px;
+}
+.cm-terminal-screens summary:target { color: #135e96; }
+.cm-terminal-screens .cm-node-preview {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 6px 24px;
+    padding: 12px 24px;
+    background: #f0f6fc;
+    margin: 0;
+}
+.cm-terminal-screens textarea { max-width: 100%; }
+.cm-terminal-screens .widefat input[name$="[order]"],
+.cm-terminal-screens .widefat input[name$="[key]"] { width: 5em; }
+.cm-terminal-screens pre, .cm-terminal-screens [data-ansi-workspace] { overflow-x: auto; }

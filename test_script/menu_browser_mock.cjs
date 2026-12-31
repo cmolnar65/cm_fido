@@ -25,7 +25,7 @@ let doc={createElement:t=>new El(t),querySelectorAll:s=>s==='[data-menu-tree]'?[
 let ctx={document:doc,window:{alert(){},confirm:()=>true,prompt:()=>null},atob:s=>Buffer.from(s,'base64').toString('binary'),btoa:s=>Buffer.from(s,'binary').toString('base64')};
 vm.runInNewContext(fs.readFileSync('assets/cm-fido-menu-editor.js','utf8'),ctx);
 const checkbox=walk(ed,e=>e.attrs.type==='checkbox')[0];checkbox.checked=true;checkbox.fire('change');check(JSON.parse(json.value).enabled,'menu enable handler');
-walk(ed,e=>e.textContent==='Preview caller')[0].fire('click');
+walk(ed,e=>e.textContent==='Preview user')[0].fire('click');
 check(walk(ed,e=>e.tag==='pre')[0].textContent.includes('Mail -> BBS'),'caller simulation shows direct packet entry');
 const handle=walk(ed,e=>e.attrs.draggable==='true')[0],drop=walk(ed,e=>e.textContent==='Drop here to append')[1];
 handle.fire('dragstart',{dataTransfer:{setData(){}}});drop.fire('drop');

@@ -189,7 +189,9 @@ final class CM_FIDO_Terminal_Screens
         if ($hook) {
             add_action('load-' . $hook, [self::class, 'save']);
             add_action('admin_enqueue_scripts', static function (string $page) use ($hook): void {
-                if ($page === $hook) { wp_enqueue_script('cm-fido-menu-editor', CM_FIDO_URL . 'assets/cm-fido-menu-editor.js', [], (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-menu-editor.js'), true); }
+                if ($page !== $hook) { return; }
+                wp_enqueue_style('cm-fido-menu-editor', CM_FIDO_URL . 'assets/cm-fido-menu-editor.css', [], (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-menu-editor.css'));
+                wp_enqueue_script('cm-fido-menu-editor', CM_FIDO_URL . 'assets/cm-fido-menu-editor.js', [], (string) filemtime(CM_FIDO_DIR . 'assets/cm-fido-menu-editor.js'), true);
             });
         }
     }
@@ -214,7 +216,7 @@ final class CM_FIDO_Terminal_Screens
         $screen = self::field($post, 'screen');
         if ($screen === '_guide') {
             CM_FIDO_Terminal_Guide::save($post);
-            wp_safe_redirect(add_query_arg(['page'=>self::PAGE,'saved'=>'1'],admin_url('admin.php')),303);
+            wp_safe_redirect(add_query_arg(['page'=>self::PAGE,'saved'=>'1'],admin_url('admin.php')).'#guide',303);
             exit;
         }
         if ($screen === CM_FIDO_Menu_Trees::KEY) {
@@ -229,7 +231,7 @@ final class CM_FIDO_Terminal_Screens
                 $saved[CM_FIDO_Menu_Trees::KEY] = $tree;
             }
             update_option(self::OPTION, $saved, false);
-            wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'saved' => '1'], admin_url('admin.php')), 303);
+            wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'saved' => '1'], admin_url('admin.php')) . '#trees', 303);
             exit;
         }
         if ($screen === '_global') {
@@ -261,7 +263,7 @@ final class CM_FIDO_Terminal_Screens
             }
         }
         update_option(self::OPTION, $saved, false);
-        wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'saved' => '1'], admin_url('admin.php')) . '#' . $screen, 303);
+        wp_safe_redirect(add_query_arg(['page' => self::PAGE, 'saved' => '1'], admin_url('admin.php')) . '#' . ($screen === 'node' ? 'native-node' : $screen), 303);
         exit;
     }
 
@@ -506,24 +508,47 @@ final class CM_FIDO_Terminal_Screens
         return $html . '</pre>';
     }
 
+    private static function nodeEditor(): void
+    {
+        $override = !empty(self::saved()['node']['custom']);
+        echo '<details open><summary id="node">Node &mdash; Main Menu</summary>';
+        if (CM_FIDO_Menu_Trees::saved()['enabled']) {
+            echo '<p><strong>Custom menus enabled.</strong> Preview each connection and check the user profile rules under <a href="#trees">Custom menus</a>.</p>';
+        } elseif (!$override && CM_FIDO_Terminal_Guide::settings()['enabled']) {
+            echo '<p><strong>Shared main menu enabled.</strong> Approved user preview for Web Terminal, SSH and Telnet. Permissions and enabled services determine the available choices.</p>';
+            echo '<ol class="cm-node-preview">';
+            foreach (CM_FIDO_Terminal_Guide::tree()['menus']['home']['entries'] as $entry) {
+                if (CM_FIDO_Menu_Trees::allowed($entry['access'], ['approved'=>true])) {
+                    echo '<li>' . esc_html($entry['label']) . '</li>';
+                }
+            }
+            echo '</ol><p>Messaging &rarr; Echomail Areas lists networks by zone according to user access.</p>';
+        } else {
+            echo '<p><strong>Native Node menu selected.</strong> To use the shared main menu, enable it in shared settings and reset any native Node override.</p>';
+        }
+        echo '<p><a href="#guide">Shared settings and role previews</a> &middot; <a href="#trees">Custom menus</a> &middot; <a href="#native-node">Native Node editor</a></p>';
+        CM_FIDO_Terminal_Guide::admin();
+        CM_FIDO_Menu_Trees::admin();
+        echo '<details' . ($override ? ' open' : '') . '><summary id="native-node">Native Node commands and artwork' . ($override ? ' (override saved)' : '') . '</summary>';
+        echo '<p><strong>Saving a native Node override disables the shared main menu.</strong> Reset this screen to remove the override. The BBS command remains available for packet connections.</p>';
+    }
+
     public static function admin(): void
     {
         if (!current_user_can('manage_options')) {
             return;
         }
-        echo '<div class="wrap"><h1>' . esc_html__('Terminal Screens', 'anything-goes-bbs') . '</h1>';
+        echo '<div class="wrap cm-terminal-screens"><h1>' . esc_html__('Terminal Screens', 'anything-goes-bbs') . '</h1>';
         // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- This flag only displays a saved notice.
         if (isset($_GET['saved']) && is_string($_GET['saved']) && sanitize_text_field(wp_unslash($_GET['saved'])) === '1') {
             echo '<p role="status">' . esc_html__('Screen settings saved.', 'anything-goes-bbs') . '</p>';
         }
         echo '<p><a href="' . esc_url(admin_url('admin.php?page=cm-fido-terminal-settings')) . '">' . esc_html__('Login artwork: Terminal Settings', 'anything-goes-bbs') . '</a></p>';
-        if (class_exists("CM_FIDO_Terminal_Guide")) { CM_FIDO_Terminal_Guide::admin(); }
         echo '<form method="post"><input type="hidden" name="screen" value="_global">';
         wp_nonce_field('cm_fido_terminal_screens');
         echo '<label><input type="checkbox" name="enabled" value="1"' . checked(self::enabled(), true, false) . '> '
             . esc_html__('Allow bundled and uploaded ANSI artwork for compatible non-RF sessions', 'anything-goes-bbs') . '</label> '
             . '<button class="button">' . esc_html__('Save global settings', 'anything-goes-bbs') . '</button></form>';
-        CM_FIDO_Menu_Trees::admin();
         echo '<p>' . esc_html__('Artwork tokens: {SCREEN_TITLE:40}, {BBS_NAME:30}, {CALLER_NAME:20}, {FIRST_NAME}, {CALLSIGN}, {USERNAME}, {NODE_CALL}, {NODE_ALIAS}, {BBS_CALL}, {SYSOP_NAME}, {QTH}, {FIDONET_ADDRESS}, {VERSION}. Add :width to reserve cells.', 'anything-goes-bbs') . '</p>';
         $general = self::general();
         $packet = (array) get_option(CM_FIDO_Packet_Mail_Settings::OPTION_NAME, []);
@@ -533,7 +558,12 @@ final class CM_FIDO_Terminal_Screens
             'VERSION' => defined('CM_FIDO_VERSION') ? CM_FIDO_VERSION : '', 'NODE_CALL' => (string) ($packet['nodecall'] ?? ''), 'NODE_ALIAS' => (string) ($packet['nodealias'] ?? ''), 'BBS_CALL' => explode('-', (string) ($packet['nodecall'] ?? ''), 2)[0]];
         foreach (self::registry() as $screen => $name) {
             $settings = self::settings($screen);
-            echo '<details><summary id="' . esc_attr($screen) . '">' . esc_html($name) . '</summary><form method="post" enctype="multipart/form-data">'
+            if ($screen === 'node') {
+                self::nodeEditor();
+            } else {
+                echo '<details><summary id="' . esc_attr($screen) . '">' . esc_html($screen === 'settings' ? 'User Settings' : $name) . '</summary>';
+            }
+            echo '<form method="post" enctype="multipart/form-data">'
                 . '<input type="hidden" name="screen" value="' . esc_attr($screen) . '">';
             wp_nonce_field('cm_fido_terminal_screens');
             echo '<p><label><input type="checkbox" name="enabled" value="1"' . checked(!empty($settings['enabled']), true, false) . '> '
@@ -589,6 +619,7 @@ final class CM_FIDO_Terminal_Screens
                 . '<label>' . esc_html__('Paste a saved export to replace this screen on save', 'anything-goes-bbs') . '<br><textarea name="import" rows="4" cols="80"></textarea></label></details><p><button type="submit" class="button button-primary">' . esc_html__('Save screen', 'anything-goes-bbs')
                 . '</button> <button type="submit" class="button" name="reset" value="1">' . esc_html__('Reset to defaults', 'anything-goes-bbs')
                 . '</button></p></form></details>';
+            if ($screen === 'node') { echo '</details>'; }
         }
         echo '</div>';
     }
