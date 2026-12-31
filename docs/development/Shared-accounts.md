@@ -59,3 +59,7 @@ php test_script/terminal_account_lifecycle_regression.php
 ```
 
 This covers approval, automatic Subscriber reservation, emergency recovery, shared activation, password changes through the terminal and WordPress profile handler, and mailbox isolation. Discard the test site after the run. Use a fresh site for each repeat.
+
+### Account safeguards regression
+
+Run `php test_script/account_safeguards_regression.php` on another fresh disposable site using the same environment variables. This test seeds local mail, subscriptions, read positions and display preferences. It checks them during migration, reprocessing, activation and recovery. It exercises the sysop review handler, recovery quotas, privilege checks, SSH identity mappings, password consolidation and each service control. The SSH tests supply the identity normally passed by sshd. They do not install keys or start a listener. Radio checks use local permission checks and a synthetic receive snapshot. WordPress email is intercepted.
