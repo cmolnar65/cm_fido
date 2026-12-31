@@ -197,6 +197,45 @@ accountCheck(str_contains($res,'Your terminal password stays unchanged.')
 $newWP=(int)Accounts::account($newId)->wp_id;
 accountCheck(str_contains($res,'activated') && Accounts::webProof($newWP,$web) && !Auth::authenticate('newuser',$web,'fresh')
     && Auth::authenticate('newuser',$noEmail,'fresh'),'separate activation keeps original terminal password');
+// Simulate a company permission filter consulting the visitor during cookie resolution.
+$beforeUser = $GLOBALS['current_user'];
+$lookups = 0;
+$observed = [];
+$denyRead = false;
+$watch = static function ($id) use (&$lookups) {
+    if (++$lookups > 1) throw new RuntimeException('Recursive current-user lookup');
+    return $id;
+};
+$company = static function ($caps, $required, $args, $target) use (&$observed, &$denyRead, $newWP) {
+    if ((int)$target->ID === $newWP && doing_filter('determine_current_user')) {
+        $observed[] = get_current_user_id();
+        if ($denyRead) $caps['read'] = false;
+    }
+    return $caps;
+};
+$cookie = wp_generate_auth_cookie($newWP, time()+300, 'logged_in');
+$_COOKIE[LOGGED_IN_COOKIE] = $cookie;
+add_filter('determine_current_user', $watch, PHP_INT_MIN);
+add_filter('user_has_cap', $company, 10, 4);
+try {
+    unset($GLOBALS['current_user']);
+    accountCheck(get_current_user_id() === $newWP && $lookups === 1 && $observed && !array_filter($observed),
+        'Managed cookie resolves once and permission callbacks see no unverified identity');
+    $lookups = 0;
+    $denyRead = true;
+    unset($GLOBALS['current_user']);
+    accountCheck(get_current_user_id() === 0 && $lookups === 1, 'Capability denial still blocks a valid managed cookie');
+    $denyRead = false;
+    $lookups = 0;
+    unset($GLOBALS['current_user']);
+    accountCheck(Accounts::guardSession($newWP) === $newWP && !isset($GLOBALS['current_user']) && !$lookups,
+        'Direct session validation restores unresolved visitor state');
+} finally {
+    remove_filter('user_has_cap', $company, 10);
+    remove_filter('determine_current_user', $watch, PHP_INT_MIN);
+    unset($_COOKIE[LOGGED_IN_COOKIE]);
+    wp_set_current_user($beforeUser->ID);
+}
 $ssh=new CM_FIDO_Packet_Terminal_Session($stationData,false,displayTransport:'ssh');
 $ssh->receive("packet:$newId 80 25\nACCOUNT\r");
 accountCheck(str_contains($ssh->output,'1  Change terminal password') && $ssh->secretInput(),'SSH packet key reaches account menu');

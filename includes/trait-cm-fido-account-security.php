@@ -36,7 +36,28 @@ trait CM_FIDO_Account_Security
 
     public static function guardSession($uid)
     {
-        return $uid && get_user_meta((int)$uid,'_cm_fido_owner',true) && !self::native((int)$uid)?0:$uid;
+        if (!$uid || !get_user_meta((int)$uid, '_cm_fido_owner', true)) {
+            return $uid;
+        }
+        if (!empty($GLOBALS['current_user'])) {
+            return self::native((int)$uid) ? $uid : 0;
+        }
+
+        // Capability filters can ask for the current user while WordPress is still
+        // resolving the cookie. Keep that lookup anonymous until all checks pass.
+        // wp_set_current_user() would fire login-related hooks prematurely.
+        $hadUser = array_key_exists('current_user', $GLOBALS);
+        $previous = $GLOBALS['current_user'] ?? null;
+        try {
+            $GLOBALS['current_user'] = new WP_User(0);
+            return self::native((int)$uid) ? $uid : 0;
+        } finally {
+            if ($hadUser) {
+                $GLOBALS['current_user'] = $previous;
+            } else {
+                unset($GLOBALS['current_user']);
+            }
+        }
     }
 
     public static function guardReset($allow,$uid)
