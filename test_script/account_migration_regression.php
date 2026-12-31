@@ -117,10 +117,15 @@ accountCheck(str_contains(Accounts::security($dual,$both,'dual','share',$secrets
 wp_set_current_user(0);
 $stationData=['node'=>'TEST','callsign'=>'TEST','alias'=>'TEST','nodecall'=>'TEST','bbs'=>'TEST','welcome'=>''];
 $x=new CM_FIDO_Packet_Terminal_Session($stationData,true,'acct',displayTransport:'telnet');
-$x->receive("\xff\xfd\x01alice\r$term\rACCOUNT VERIFY\r$term\ralice@example.org\r");
-accountCheck(!str_contains($x->output,$term) && preg_match('/Enter ([A-F0-9]{20})/',$letter,$m)===1,'terminal verification prompt suppresses echo');
-$x->receive("ACCOUNT EMAIL\r$term\ralice@example.org\r$m[1]\rACCOUNT SHARE\r$term\r$next\r$next\r");
-accountCheck(str_contains($x->output,'Shared password saved') && !str_contains($x->output,$next)
+$x->receive("\xff\xfd\x01alice\r$term\rACCOUNT VERIFY\r$term\r");
+accountCheck(!$x->secretInput() && !str_contains($x->output,$term),'Telnet switches to visible address after masked password');
+$x->receive("alice@example.orx\x08g\r");
+accountCheck(str_contains($x->output,"alice@example.orx\x08 \x08g"),'Telnet echoes address and corrections');
+accountCheck(!str_contains($x->output,$term) && preg_match('/Enter ([A-F0-9]{20})/',$letter,$m)===1,'corrected address accepted without echoing password');
+$x->receive("ACCOUNT EMAIL\r$term\ralice@example.org\r");
+accountCheck(str_contains($x->output,'alice@example.org') && $x->secretInput(),'ACCOUNT EMAIL shows address then masks verification code');
+$x->receive("$m[1]\rACCOUNT SHARE\r$term\r$next\r$next\r");
+accountCheck(!str_contains($x->output,$m[1]) && str_contains($x->output,'Shared password saved') && !str_contains($x->output,$next)
     && Accounts::native($uid)===$alice && Accounts::webProof($uid,$next) && Auth::authenticate('alice',$next,'activated'),'verified terminal-only activation and shared sign-in');
 $browser=new CM_FIDO_Packet_Terminal_Session($stationData,false,webUserId:$uid,displayTransport:'web');
 accountCheck(str_contains($browser->output,'Messaging') && CM_FIDO_QWK_State::caller($uid)['key']==='packet:'.$alice,'Web Terminal retains packet reader identity');
@@ -182,11 +187,20 @@ accountCheck(str_contains($res,'activated') && Accounts::webProof($newWP,$web) &
 $ssh=new CM_FIDO_Packet_Terminal_Session($stationData,false,displayTransport:'ssh');
 $ssh->receive("packet:$newId 80 25\nACCOUNT\r");
 accountCheck(str_contains($ssh->output,'1  Change terminal password') && $ssh->secretInput(),'SSH packet key reaches account menu');
+$ssh->receive("2\r$noEmail\r$web\r");
+accountCheck(!$ssh->secretInput() && !str_contains($ssh->output,$noEmail) && !str_contains($ssh->output,$web),'SSH hides both passwords before email entry');
+$ssh->receive("fresh+test@example.org\x7f");
+accountCheck(str_contains($ssh->output,"fresh+test@example.org\x08 \x08"),'SSH echoes email address and backspace');
+$ssh->receive(str_repeat("\x7f",strlen('fresh+test@example.or'))."/ABORT\rACCOUNT\r");
 $ssh->receive("1\r$noEmail\r$next\r$next\r");
 accountCheck(!$ssh->secretInput() && !str_contains($ssh->output,$next) && Auth::authenticate('newuser',$next,'fresh')
     && Accounts::webProof($newWP,$web),'numbered SSH password change leaves web password intact');
 $browser=new CM_FIDO_Packet_Terminal_Session($stationData,false,webUserId:$newWP,displayTransport:'web');
-$browser->receive("PASSWD\r");
+$browser->receive("ACCOUNT EMAIL\r$next\r$web\r");
+accountCheck(!$browser->secretInput() && str_contains($browser->output,'Email address: '),'Web Terminal uses normal input for address');
+$browser->receive("fresh@example.org\r");
+accountCheck($browser->secretInput() && str_contains($browser->output,'One-time code: '),'Web Terminal restores masking for code');
+$browser->receive("/ABORT\rPASSWD\r");
 accountCheck($browser->secretInput(),'web client requests masked input for password flow');
 $browser->receive("/ABORT\r");
 accountCheck(!$browser->secretInput(),'cancel clears masked input');

@@ -8,7 +8,11 @@ trait CM_FIDO_Terminal_Security
 
     public function secretInput(): bool
     {
-        return str_starts_with($this->loginStage,'change-') || $this->loginStage==='security';
+        // Only the address prompt uses normal line editing. Mask credentials and codes by default.
+        if ($this->loginStage === 'security') {
+            return ($this->securityForm['fields'][0] ?? null) !== 'address';
+        }
+        return str_starts_with($this->loginStage, 'change-');
     }
 
     private function beginSecurity(string $op): void
