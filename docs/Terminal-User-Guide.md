@@ -71,6 +71,10 @@ Amateur radio transmissions are public and may be monitored. You are responsible
 
 ## Terminal display
 
+New callers start in Normal mode with menus and automatic display selection. If a custom menu is assigned only to other callers, the standard guide opens when enabled. Pending callers can check their application status from that guide. On a basic terminal, enter a menu number and press Enter. Type `MAIN` to return to the guide.
+
+The Web Terminal uses UTF-8. Interactive SSH assumes UTF-8 unless the terminal reports `dumb` or `unknown`. Telnet checks terminal type, window size and binary support. For VT100, VT102, screen, tmux, Linux and rxvt clients it also offers UTF-8 negotiation when the type leaves the encoding unclear. If detection is inconclusive the BBS uses plain text. Automatic detection runs on connection and does not save a preference.
+
 After signing in over Telnet, SSH, or the web terminal, use `DISPLAY` to see the active mode and the available choices.
 
 | Command | Use |

@@ -65,7 +65,8 @@ if ($watchSize) {
     }
 }
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
-$toWorker = sprintf("%s %d %d\n", $identity, $size[1], $size[0]);
+$plainTerminal = in_array(strtolower((string) getenv('TERM')), ['dumb', 'unknown'], true);
+$toWorker = sprintf("%s %d %d%s\n", $identity, $size[1], $size[0], $plainTerminal ? ' ASCII' : '');
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.
 $toTerminal = '';
 // phpcs:ignore WordPress.NamingConventions.PrefixAllGlobals.NonPrefixedVariableFound -- This variable belongs to the standalone CLI entry point.

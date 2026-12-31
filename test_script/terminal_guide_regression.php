@@ -64,6 +64,14 @@ require 'worker/class-cm-fido-packet-terminal-session.php';
 $station=['node'=>'TEST','callsign'=>'TEST','welcome'=>'','alias'=>'TEST','nodecall'=>'TEST','bbs'=>'TEST'];
 $class=CM_FIDO_Packet_Terminal_Session::class;
 $prop = static fn($name)=>new ReflectionProperty($class,$name);
+$plain=new $class($station,false,'',false,false,'',0,'ssh');
+$plain->receive("$id 80 25 ASCII\n");
+guide_check(str_contains($plain->output,'Messaging') && !str_contains($plain->output,"\x1b"),'Basic SSH terminal gets numbered menu');
+$textOnly=static fn()=>['menus'=>'text'];
+add_filter('pre_option_cm_fido_caller_settings_wp_'.$id,$textOnly,20);
+$plain=new $class($station,false,'',false,false,'',$id,'web');
+guide_check(!str_contains($plain->output,'Messaging') && str_contains(typed($plain,'MAIN'),'Messaging'),'Saved text preference keeps menus on request');
+remove_filter('pre_option_cm_fido_caller_settings_wp_'.$id,$textOnly,20);
 foreach (['web','ssh','telnet'] as $transport) {
     $x=new $class($station,$transport==='telnet','',false,false,'',$transport==='web'?$id:0,$transport);
     if ($transport==='ssh') { $x->receive("$id 80 25\n"); }
@@ -217,6 +225,56 @@ $x=new $class($station,true,'',false,false,'',0,'telnet');
 $prop('packetId')->setValue($x,(int)$wpdb->insert_id);
 (new ReflectionMethod($class,'loadDisplayPreference'))->invoke($x);
 guide_check($prop('expert')->getValue($x) && !$prop('menuMode')->getValue($x),'Unlinked imported BPQ BBS bit selects prompts');
+// A first-time Telnet caller has no WP identity, callsign or saved settings.
+$wpdb->insert($identities,['caller_login'=>'freshcaller','caller_state'=>'pending','approved'=>0,
+    'caller_password_hash'=>password_hash('fixture-login',PASSWORD_DEFAULT),'callsign'=>'','callsign_key'=>'CALLER:FRESHCALLER',
+    'source_flags'=>0x40000,'imported_at'=>$now,'updated_at'=>$now]);
+$freshId=(int)$wpdb->insert_id;
+guide_check($freshId>0,'Created temporary pending caller');
+add_filter('pre_option_cm_fido_terminal_last_packet_'.$freshId,static fn()=>0);
+add_filter('pre_update_option_cm_fido_terminal_last_packet_'.$freshId,static fn($value,$old)=>$old,10,2);
+$x=new $class($station,true,'fixture-first',false,false,'',0,'telnet');
+$x->receive("freshcaller\rfixture-login\r");
+guide_check(str_contains($x->output,'Application status') && !str_contains($x->output,"\x1b"),'First login with default screens and no terminal reply gets a text menu');
+CM_FIDO_Terminal_Screens::reload(['node'=>['custom'=>true,'enabled'=>true,'native'=>false]]);
+$x=new $class($station,true,'fixture-graphic',false,false,'',0,'telnet');
+$x->receive("freshcaller\rfixture-login\r");
+guide_check(str_contains($x->output,'Application status'),'Graphical-only node screen cannot suppress the text guide');
+$custom=CM_FIDO_Menu_Trees::defaults();
+$custom['enabled']=true;
+$custom['rules'][0]['access']='approved';
+$custom['menus']['main']['title']='Members only';
+$custom['menus']['main']['entries'][0]['label']='Members link';
+guide_check(CM_FIDO_Menu_Trees::validate($custom)!==null,'Approved-only custom menu fixture');
+CM_FIDO_Terminal_Screens::reload(['_trees'=>$custom]);
+foreach ([''=>'ASCII','DUMB'=>'ASCII','ANSI-BBS'=>'CP437','XTERM-256COLOR'=>'UTF8','VT100'=>'UTF8','ANSI-UTF8'=>'UTF8'] as $type=>$mode) {
+    $x=new $class($station,true,'fixture-'.$type,false,false,'',0,'telnet');
+    if ($type!=='') {
+        $x->receive("\xff\xfb\x18\xff\xfa\x18\x00".$type."\xff\xf0\xff\xfb\x00\xff\xfd\x00");
+    }
+    if ($type==='VT100') {
+        guide_check(str_contains($x->output,"\xff\xfb\x2a"),'Offers Telnet CHARSET for an ambiguous ANSI client');
+        $x->receive("\xff\xfd\x2a");
+        guide_check(str_contains($x->output,"\xff\xfa\x2a\x01;UTF-8\xff\xf0"),'Requests UTF-8');
+        $x->receive("\xff\xfa\x2a\x02UTF-8\xff\xf0");
+    }
+    $x->output='';
+    $x->receive("freshcaller\rfixture-login\r");
+    guide_check(str_contains($x->output,'Application status') && !str_contains($x->output,'Members link')
+        && !str_contains($x->output,'Messaging'),"Pending $type caller sees permitted menu at login");
+    guide_check((new ReflectionMethod($class,'effectiveDisplay'))->invoke($x)===$mode
+        && str_contains($x->output,"\x1b")===($mode!=='ASCII'),"$type selects $mode");
+    guide_check(str_contains(typed($x,'1'),'application pending'),"Pending $type menu works by number");
+}
+$x=new $class($station,true,'fixture-reject',false,false,'',0,'telnet');
+$x->receive("\xff\xfb\x18\xff\xfa\x18\x00VT100\xff\xf0\xff\xfd\x2a\xff\xfa\x2a\x03\xff\xf0");
+$x->receive("freshcaller\rfixture-login\r");
+guide_check(str_contains($x->output,'Application status') && !str_contains($x->output,"\x1b"),'Rejected UTF-8 keeps numbered ASCII menu');
+$wpdb->update($identities,['caller_state'=>'approved','approved'=>1],['id'=>$freshId]);
+$x=new $class($station,true,'fixture-approved',false,false,'',0,'telnet');
+$x->receive("freshcaller\rfixture-login\r");
+guide_check(str_contains($x->output,'Members link'),'Approved caller keeps matched custom root');
+CM_FIDO_Terminal_Screens::reload([]);
 foreach ([[true,false],[false,true]] as [$packet,$bpq]) {
     $x=new $class($station,false,'',$packet,$bpq,'',0,'telnet');
     $prop('loginStage')->setValue($x,'');

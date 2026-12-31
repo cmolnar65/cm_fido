@@ -126,6 +126,7 @@ final class CM_FIDO_Packet_Terminal_Session
     private int $negotiation = 0;
     private bool $telnetEcho = false;
     private bool $terminalTypeRequested = false;
+    private string $charsetState = '';
     private ?string $terminalType = null;
     private string $telnetSubnegotiation = '';
     private string $displayTransport;
@@ -431,10 +432,13 @@ final class CM_FIDO_Packet_Terminal_Session
             $this->printLine($this->station['welcome']);
         }
         if ($this->displayTransport !== '') {
-            $this->printLine('DISPLAY ANSI / UTF8 / TEXT. MENU displays the ANSI screen; MENU OFF restores text.');
+            $this->printLine('DISPLAY ANSI / UTF8 / TEXT. MENU opens the menu. MENU OFF uses commands.');
         }
         $this->printLine($this->userId > 0 || $this->telnet || $this->packet || $this->bpqTerm ? 'Enter ? for node commands.' : 'Guest terminal. Enter ? for node commands.');
-        if (!$this->expert && !$this->fido && !$this->mail && (($this->menuMode && $this->treeRoot() !== '') || $this->hasCustomScreen('node') || $this->bundledScreenFits('node'))) {
+        $showMenu = $this->interactiveGuide() && ($this->userId || $this->packetId)
+            ? $this->menuMode
+            : (($this->menuMode && $this->treeRoot() !== '') || $this->hasCustomScreen('node') || $this->bundledScreenFits('node'));
+        if (!$this->expert && !$this->fido && !$this->mail && $showMenu) {
             $this->showNodeScreen();
         }
         if ($this->interactiveGuide() && ($this->userId || $this->packetId)) {
@@ -456,15 +460,18 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($this->awaitingIdentity) {
             $this->identity .= $bytes;
             $end = strpos($this->identity, "\n");
-            if ($end === false && strlen($this->identity) <= ($this->displayTransport === 'ssh' ? 37 : 24)) {
+            if ($end === false && strlen($this->identity) <= ($this->displayTransport === 'ssh' ? 43 : 24)) {
                 return;
             }
             $id = $end === false ? '' : substr($this->identity, 0, $end);
             if ($this->displayTransport === 'ssh'
-                && preg_match('/^((?:packet:)?[0-9]{1,18}) ([0-9]{1,5}) ([0-9]{1,5})$/D', $id, $dimensions)) {
+                && preg_match('/^((?:packet:)?[0-9]{1,18}) ([0-9]{1,5}) ([0-9]{1,5})( ASCII)?$/D', $id, $dimensions)) {
                 $id = $dimensions[1];
                 $this->telnetEcho = (int) $dimensions[2] > 0 || (int) $dimensions[3] > 0;
-                if (!$this->telnetEcho) {
+                if (isset($dimensions[4])) {
+                    $this->terminalType = 'DUMB';
+                }
+                if (!$this->telnetEcho || isset($dimensions[4])) {
                     $this->display = 'ASCII';
                 }
                 $this->resizeDisplay((int) $dimensions[2], (int) $dimensions[3]);
@@ -650,6 +657,13 @@ final class CM_FIDO_Packet_Terminal_Session
                     && in_array($this->negotiation, [251, 252], true)) {
                     $this->naws = $this->negotiation === 251;
                     $this->loginWindowKnown = !$this->naws;
+                } elseif ($byte === 42 && $this->charsetState !== '' && in_array($this->negotiation, [253, 254], true)) {
+                    if ($this->negotiation === 254) {
+                        $this->charsetState = '';
+                    } elseif ($this->charsetState === 'offered') {
+                        $this->charsetState = 'requested';
+                        $this->output .= "\xFF\xFA\x2A\x01;UTF-8\xFF\xF0";
+                    }
                 } elseif ($this->negotiation === 253 && $byte !== 3) {
                     $this->output .= "\xFF\xFC" . chr($byte);
                 } elseif ($this->negotiation === 251 && $byte === 24) {
@@ -680,7 +694,17 @@ final class CM_FIDO_Packet_Terminal_Session
                         $type = substr($this->telnetSubnegotiation, 2);
                         if (preg_match('/^[A-Za-z0-9][A-Za-z0-9._+-]{0,39}$/D', $type)) {
                             $this->terminalType = $type;
+                            // RFC 2066 only where ANSI is known but the encoding is unclear.
+                            if ($this->displayTransport === 'telnet' && $this->loginStage === 'username'
+                                && preg_match('/^(?:VT100|VT102|SCREEN|TMUX|LINUX|RXVT)(?:-|$)/iD', $type)
+                                && $this->detectedTelnetDisplay() === 'ASCII') {
+                                $this->charsetState = 'offered';
+                                $this->output .= "\xFF\xFB\x2A";
+                            }
                         }
+                    }
+                    if ($this->charsetState === 'requested' && str_starts_with($this->telnetSubnegotiation, "\x2A")) {
+                        $this->charsetState = strtoupper($this->telnetSubnegotiation) === "\x2A\x02UTF-8" ? 'utf8' : '';
                     }
                     if ($this->naws && strlen($this->telnetSubnegotiation) === 5 && $this->telnetSubnegotiation[0] === "\x1f") {
                         $size = unpack('ncolumns/nrows', substr($this->telnetSubnegotiation, 1));
@@ -5287,6 +5311,9 @@ final class CM_FIDO_Packet_Terminal_Session
         if (in_array($type, ['ANSI', 'ANSI-BBS', 'SYNCTERM', 'ICYTERM', 'ICY-TERM', 'NETRUNNER'], true)) {
             return 'CP437';
         }
+        if ($this->charsetState === 'utf8' || preg_match('/^(?:ANSI|VT100|VT102|SCREEN|TMUX|LINUX|RXVT)[-._+]UTF-?8$/D', $type)) {
+            return 'UTF8';
+        }
         return preg_match('/^(?:XTERM(?:-|$)|VT220(?:-|$))/D', $type) ? 'UTF8' : 'ASCII';
     }
 
@@ -5294,7 +5321,7 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         // Explicitly non-ANSI clients must not inherit a graphical preference
         // from an earlier Telnet connection.
-        if ($this->displayTransport === 'telnet' && strtoupper((string) $this->terminalType) === 'DUMB') {
+        if (in_array($this->displayTransport, ['ssh', 'telnet'], true) && strtoupper((string) $this->terminalType) === 'DUMB') {
             return 'ASCII';
         }
         // Browser and SSH terminals, and Telnet clients advertising a modern
@@ -5967,6 +5994,8 @@ final class CM_FIDO_Packet_Terminal_Session
     {
         $available = [];
         foreach (CM_FIDO_Terminal_Screens::entries($screen) as $command => $label) {
+            if ($screen === 'node' && $this->pendingCaller && $this->interactiveGuide()
+                && !in_array($command, ['BBS', 'FIDO', '?', 'MENU OFF', 'BYE'], true)) { continue; }
             $show = $screen === 'files' || match ($command) {
                 'MAIL', 'NEWMAIL', 'SETTINGS' => $this->userId > 0 || $this->packetId > 0,
                 'FILES' => $this->fileCaller() !== null,

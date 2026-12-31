@@ -87,7 +87,10 @@ trait CM_FIDO_Terminal_Guide_Session
     {
         $custom = CM_FIDO_Menu_Trees::saved();
         $this->builtInGuide = false;
-        if ($custom['enabled'] || !$this->interactiveGuide() || !empty(CM_FIDO_Terminal_Screens::saved()['node']['custom'])) { return $custom; }
+        if (!$this->interactiveGuide()) { return $custom; }
+        // A tree assigned to other callers must not suppress this caller's guide.
+        if ($custom['enabled'] && CM_FIDO_Menu_Trees::root($custom, $this->treeCaller()) !== '') { return $custom; }
+        if (!empty(CM_FIDO_Terminal_Screens::saved()['node']['custom']) && $this->hasCustomScreen('node')) { return $custom; }
         $settings = CM_FIDO_Terminal_Guide::settings();
         if (!$settings['enabled']) { return $custom; }
         $this->builtInGuide = true;
