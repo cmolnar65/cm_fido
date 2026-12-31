@@ -29,6 +29,8 @@ function ftn_exchange(string $root, array &$node, string $origin, callable $send
     mkdir($directory, 0700);
     $log = $directory . '/sessions.jsonl';
     $env = getenv();
+    $zip = ($node['packet_compression'] ?? '') === 'zip';
+    $env['CM_FIDO_TEST_EXPECT_ZIP'] = $zip ? '1' : '0';
     $env['CM_FIDO_ISOLATION_FIXTURE_PASSWORD'] = $node['binkp_password'];
     $env['CM_FIDO_ISOLATION_FIXTURE_PACKET_PASSWORD'] = $node['packet_password'];
     $process = proc_open([
@@ -52,6 +54,28 @@ function ftn_exchange(string $root, array &$node, string $origin, callable $send
         }
         if ($record === '') throw new RuntimeException('The loopback peer recorded no exchange.');
         $event = json_decode(trim($record), true, 32, JSON_THROW_ON_ERROR);
+        if ($zip) {
+            $file = $event['received_files'][0];
+            $name = $file['remote_filename'];
+            $suffix = $node['bundle_name'] === 'weekday'
+                ? strtolower(substr(gmdate('D', $file['remote_mtime']), 0, 2)) . '0' : 'zip';
+            ftn_check((bool) preg_match('/^[a-f0-9]{8}\.' . $suffix . '$/D', $name), 'receiver got expected DOS bundle name');
+            $path = $directory . '/incoming/' . $file['stored_filename'];
+            $archive = new ZipArchive();
+            ftn_check($archive->open($path, ZipArchive::CHECKCONS) === true && $archive->numFiles === 1
+                && $archive->statIndex(0)['comp_method'] === ZipArchive::CM_DEFLATE
+                && preg_match('/^[a-f0-9]{8}\.pkt$/D', $archive->getNameIndex(0)), 'one deflated DOS packet in valid ZIP');
+            $packet = $archive->getFromIndex(0);
+            $debug = $root . '/outbound-debug/';
+            ftn_check(file_get_contents($debug . $archive->getNameIndex(0)) === $packet
+                && hash_file('sha256', $debug . $name) === $file['sha256'], 'private copies match both received bundle and extracted packet');
+            $archive->close();
+            $events = array_column(array_map(static fn($line)=>json_decode($line,true), file($debug . $name . '.jsonl')),null,'command');
+            ftn_check(isset($events['M_EOB']) && $events['M_GOT']['filename'] === $name
+                && $events['M_GOT']['bytes'] === filesize($path) && $events['M_FILE']['sha256'] === $file['sha256'],
+                'acknowledgment and hash refer to the actual bundle');
+            return [$event, $packet];
+        }
         $files = glob($directory . '/incoming/*.pkt');
         if (count($files) !== 1) throw new RuntimeException('The receiver did not store exactly one packet.');
         return [$event, file_get_contents($files[0])];
@@ -214,6 +238,28 @@ try {
         && str_contains($pickup[0]['bytes'],"\x01INTL $zone:100/101 $zone:100/999\r"),
         'hub pickup emits only its network mail with the isolated FTN sender');
     cm_fido_binkp_finish_outbound_packet($pickup[0],'queued');
+    if (getenv('CM_FIDO_TEST_ZIP') === '1') {
+        // Simulate a changed node option in the listener's uncached read, without modifying real credentials.
+        $changed = $nodes[1] + ['packet_compression'=>'zip','packet_name'=>'short','bundle_name'=>'weekday'];
+        $refresh = static function (string $sql) use ($wpdb, $changed): string {
+            if (str_starts_with($sql, 'SELECT option_value FROM ') && str_contains($sql, "'cm_fido_nodes'")) {
+                return $wpdb->prepare('SELECT %s AS option_value', serialize([$changed]));
+            }
+            return $sql;
+        };
+        add_filter('query', $refresh);
+        try {
+            $bundles = cm_fido_binkp_claim_outbound_packets([$hub,$fidonet_hub],$system,$isolated_peer,true);
+        } finally {
+            remove_filter('query', $refresh);
+        }
+        ftn_check(count($bundles) === 1 && preg_match('/^[a-f0-9]{8}\.[a-z]{2}0$/D',$bundles[0]['filename'])
+            && str_starts_with($bundles[0]['bytes'], "PK\x03\x04")
+            && hash('sha256',$bundles[0]['bytes']) === $bundles[0]['sha256']
+            && str_contains($bundles[0]['packet'],"\x01INTL $zone:100/101 $zone:100/999\r"),
+            'listener pickup refreshes the transport uplink settings and hashes the ZIP');
+        cm_fido_binkp_finish_outbound_packet($bundles[0],'queued');
+    }
     $retry_message = ['recipient_address'=>$final,'msgid'=>$queued[0]['msgid']];
     $wrong_packet = CM_FIDO_BinkP_Client::build_packet($nodes[1],$settings,[$retry_message]);
     $rejected = false;
@@ -307,6 +353,10 @@ try {
     ftn_check($help && $help->origin_aka === $local && $help->next_hop_address === $hub
         && $help->route_id === 'areafix-direct' && $help->to_name === 'AreaFix' && $help->subject !== 'test-areafix',
         'Help queues directly to the selected peer without an area tag or stored plaintext password');
+    $test_zip = getenv('CM_FIDO_TEST_ZIP') === '1';
+    if ($test_zip) {
+        $nodes[1] += ['packet_compression'=>'zip','packet_name'=>'short','bundle_name'=>'zip','packet_debug_until'=>time()+300];
+    }
     [$event,$packet] = ftn_exchange($root,$nodes[1],$local,[CM_FIDO_Messages::class,'process_outbound_queue']);
     ftn_check(str_contains($packet,"test-areafix\0\x01INTL $zone:100/100 $zone:100/999\r")
         && str_ends_with($packet,"\r%HELP\r\0\0\0"), 'AreaFix sends the saved password and just %HELP on its own line');
@@ -315,6 +365,7 @@ try {
         'local echomail composer queues the isolated area');
     ftn_check((int) $wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i WHERE status=%s AND area_id<>%d',
         $deliveries_table,'queued',$isolation_area)) === 0, 'disposable echo queue contains only the controlled delivery');
+    if ($test_zip) $nodes[1]['bundle_name'] = 'weekday';
     [$event,$packet] = ftn_exchange($root,$nodes[1],$local,static function () use ($wpdb,$deliveries_table,$isolation_area): void {
         CM_FIDO_EchoMail::process_outbound_queue();
         $result = $wpdb->get_row($wpdb->prepare('SELECT status,last_error FROM %i WHERE area_id=%d',
@@ -328,7 +379,7 @@ try {
         && str_contains($packet,"\x01PATH: 100/999\r"), 'isolated echomail completes normal BinkP with its wire tag, Origin, MSGID and PATH');
     ftn_check($wpdb->get_var($wpdb->prepare('SELECT status FROM %i WHERE area_id=%d',$deliveries_table,$isolation_area)) === 'sent',
         'the normal M_GOT marks the isolated echomail delivery sent');
-    ftn_check(count(glob($debug.'/*.pkt'))===2, 'disabling debug leaves existing packets untouched');
+    ftn_check(count(glob($debug.'/*.pkt'))===($test_zip ? 4 : 2), 'disabling debug leaves existing packets untouched');
     $settings['binkp_debug_until'] = $enabled['binkp_debug_until'];
     mkdir($root.'/blocked',0700);
     file_put_contents($root.'/blocked/outbound-debug','fixture');
@@ -341,7 +392,7 @@ try {
         'local echomail composer queues the primary area');
     [$event,$packet] = ftn_exchange($root,$nodes[0],$primary,[CM_FIDO_EchoMail::class,'process_outbound_queue']);
     ftn_check(file_get_contents($root.'/blocked/outbound-debug') === 'fixture'
-        && count(glob($debug.'/*.pkt'))===2, 'debug write failure neither blocks delivery nor overwrites an existing file');
+        && count(glob($debug.'/*.pkt'))===($test_zip ? 4 : 2), 'debug write failure neither blocks delivery nor overwrites an existing file');
     ftn_check(str_contains($packet, $controls) && str_contains($packet, "AREA:$wire_tag\r\x01MSGID: $primary ")
         && str_contains($packet, "($primary)\rSEEN-BY: 104/125 154/10\r\x01PATH: 104/125\r")
         && !str_contains($packet, "$zone:100/999"), 'same wire tag on FidoNet uses primary identity, UTC and TID');

@@ -195,15 +195,67 @@ final class CM_FIDO_BinkP_Client
         }
     }
 
+    public static function delivery_options(array $node): array
+    {
+        return array_intersect_key($node, array_flip(['packet_compression', 'packet_name', 'bundle_name', 'packet_debug_until']));
+    }
+
+    /** Wrap one finished Type-2+ packet. Both the dialer and pickup worker use these exact wire bytes. */
+    public static function outbound_offer(array $node, string $packet): array
+    {
+        $mtime = time();
+        $id = bin2hex(random_bytes(4));
+        $base = ($node['packet_name'] ?? '') === 'short' ? $id : 'cm-fido-' . gmdate('Ymd-His', $mtime) . '-' . $id;
+        $member = $base . '.pkt';
+        $filename = $member;
+        $bytes = $packet;
+        if (($node['packet_compression'] ?? 'none') === 'zip') {
+            // Each new bundle gets its own basename and starts at sequence zero.
+            $day = ['su','mo','tu','we','th','fr','sa'][(int) gmdate('w', $mtime)];
+            $filename = ($node['bundle_name'] ?? '') === 'weekday' ? $id . '.' . $day . '0' : $base . '.zip';
+            $bytes = self::zip_packet($member, $packet, $mtime);
+        }
+        if (strlen($bytes) > self::MAX_PACKET_BYTES) {
+            throw new RuntimeException('The outbound FTN file exceeds the 10 MiB transfer limit.');
+        }
+        return compact('filename', 'bytes', 'mtime', 'member', 'packet');
+    }
+
+    /** Single-entry classic ZIP, raw DEFLATE, no temporary plaintext mail files. */
+    private static function zip_packet(string $name, string $packet, int $mtime): string
+    {
+        $compressed = function_exists('gzdeflate') ? gzdeflate($packet) : false;
+        if ($compressed === false) {
+            throw new RuntimeException('Cannot ZIP the FTN packet. Check PHP zlib support.');
+        }
+        $time = ((int) gmdate('G', $mtime) << 11) | ((int) gmdate('i', $mtime) << 5) | ((int) gmdate('s', $mtime) >> 1);
+        $date = (((int) gmdate('Y', $mtime) - 1980) << 9) | ((int) gmdate('n', $mtime) << 5) | (int) gmdate('j', $mtime);
+        // Shared local/central fields: version, flags, method, DOS time/date, CRC, sizes, name and extra lengths.
+        $fields = pack('vvvvvVVVvv', 20, 0, 8, $time, $date, crc32($packet), strlen($compressed), strlen($packet), strlen($name), 0);
+        $local = "PK\x03\x04" . $fields . $name . $compressed;
+        $directory = "PK\x01\x02" . pack('v', 20) . $fields . pack('vvvVV', 0, 0, 0, 0, 0) . $name;
+        return $local . $directory . "PK\x05\x06" . pack('vvvvVVv', 0, 0, 1, 1, strlen($directory), strlen($local), 0);
+    }
+
+    public static function debug_outbound(array $system, array $node, string $peer, array $offer)
+    {
+        $until = (int) ($node['packet_debug_until'] ?? 0);
+        if ($until < 0) return null;
+        $system['binkp_debug_until'] = max($until, (int) ($system['binkp_debug_until'] ?? 0));
+        return self::debug_offer($system, $peer, $offer['filename'], $offer['bytes'], $offer['mtime'],
+            $offer['member'], $offer['packet']);
+    }
+
     /** Keep the exact offer separate from the spool. Diagnostics must never change delivery. */
-    public static function debug_offer(array $system, string $peer, string $filename, string $bytes, int $mtime)
+    public static function debug_offer(array $system, string $peer, string $filename, string $bytes, int $mtime, string $member = '', string $original = '')
     {
         if ((int) ($system['binkp_debug_until'] ?? 0) <= time()) return null;
         try {
             $inbound = (string) ($system['receive_directory'] ?? '/var/lib/cm-fido/inbound');
             $parent = str_starts_with($inbound, '/') ? realpath(dirname($inbound)) : false;
             if (!$parent || $parent === '/' || (fileperms($parent) & 0002)
-                || !preg_match('/^cm-fido-[0-9]{8}-[0-9]{6}-[a-f0-9]{8}\.pkt$/D', $filename)) {
+                || !preg_match('/^(?:cm-fido-[0-9]{8}-[0-9]{6}-)?[a-f0-9]{8}\.(?:pkt|zip|(?:mo|tu|we|th|fr|sa|su)0)$/D', $filename)
+                || ($member !== '' && !preg_match('/^(?:cm-fido-[0-9]{8}-[0-9]{6}-)?[a-f0-9]{8}\.pkt$/D', $member))) {
                 throw new RuntimeException();
             }
             $dir = $parent . '/outbound-debug';
@@ -221,10 +273,14 @@ final class CM_FIDO_BinkP_Client
             $path = $dir . '/' . $filename;
             $mask = umask(0077);
             try {
-                $packet = @fopen($path, 'xb');
-                if (!$packet) throw new RuntimeException();
-                $written = @fwrite($packet, $bytes);
-                if (!@fclose($packet) || $written !== strlen($bytes)) throw new RuntimeException();
+                $copies = [$filename => $bytes];
+                if ($member !== '' && $member !== $filename) $copies[$member] = $original;
+                foreach ($copies as $name => $data) {
+                    $file = @fopen($dir . '/' . $name, 'xb');
+                    if (!$file) throw new RuntimeException();
+                    $written = @fwrite($file, $data);
+                    if (!@fclose($file) || $written !== strlen($data)) throw new RuntimeException();
+                }
                 $trace = @fopen($path . '.jsonl', 'xb');
                 if (!$trace) throw new RuntimeException();
             } finally {
@@ -233,6 +289,7 @@ final class CM_FIDO_BinkP_Client
             self::debug_event($trace, 'M_FILE', [
                 'peer'=>$peer, 'filename'=>$filename, 'bytes'=>strlen($bytes),
                 'mtime'=>$mtime, 'sha256'=>hash('sha256', $bytes),
+                'packet'=>$member ?: $filename, 'packet_sha256'=>hash('sha256', $original ?: $bytes),
             ]);
             return $trace;
         } catch (Throwable $ignored) {
@@ -305,6 +362,7 @@ final class CM_FIDO_BinkP_Client
             throw new RuntimeException('The generated FTN packet exceeds the 10 MiB transfer limit.');
         }
 
+        $offer = self::outbound_offer($node, $packet);
         $event_id = bin2hex(random_bytes(8));
         $transfer_summary = self::syslog_transfer_summary($address, $messages);
         $endpoint_label = $endpoint['host'] . ':' . $endpoint['port'];
@@ -436,10 +494,11 @@ final class CM_FIDO_BinkP_Client
             }
 
             $stage = 'packet offer';
-            $filename = 'cm-fido-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.pkt';
+            $filename = $offer['filename'];
+            $packet = $offer['bytes'];
             $size = strlen($packet);
-            $mtime = time();
-            $trace = self::debug_offer($system, $address, $filename, $packet, $mtime);
+            $mtime = $offer['mtime'];
+            $trace = self::debug_outbound($system, $node, $address, $offer);
             if ($remote_eob) self::debug_event($trace, 'M_EOB', ['before_offer'=>true]);
             self::send_command($stream, self::M_FILE, $filename . ' ' . $size . ' ' . $mtime . ' 0');
             $stage = 'packet data transfer';
@@ -511,6 +570,7 @@ final class CM_FIDO_BinkP_Client
                 'remote_akas' => $remote_akas,
                 'authentication' => $result['authentication'],
                 'result' => 'sent',
+                'packet_filename' => $filename,
                 'packet_bytes' => $size,
             ]));
             return $result;

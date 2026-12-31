@@ -1044,6 +1044,7 @@ final class CM_FIDO_Messages
                     continue;
                 }
                 $node['binkp_password'] = (string) ($configured_node['binkp_password'] ?? '');
+                $node += CM_FIDO_BinkP_Client::delivery_options($configured_node);
                 $node['packet_password'] = (string) ($configured_node['packet_password'] ?? '');
                 break;
             }

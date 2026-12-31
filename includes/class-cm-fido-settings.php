@@ -647,7 +647,7 @@ final class CM_FIDO_Settings
                 echo '<label><input type="checkbox" id="' . esc_attr($id) . '" name="' . esc_attr($name) . '" value="1"'
                     . checked($active, true, false) . '> ' . esc_html__('Save outbound FTN packets and BinkP acknowledgments for one hour', 'anything-goes-bbs') . '</label>';
                 if ($active) echo ' (' . esc_html(gmdate('Y-m-d H:i:s', (int) $value)) . ' UTC)';
-                echo '<p class="description">' . esc_html__('All links. Files contain private mail and passwords. Keep them private and remove them after diagnosis. Stopping capture leaves existing files in place. Folder beside the inbound directory:', 'anything-goes-bbs')
+                echo '<p class="description">' . esc_html__('All links except those set to Never. Files contain private mail and passwords. Keep them private and remove them after diagnosis. Stopping capture leaves existing files in place. Folder beside the inbound directory:', 'anything-goes-bbs')
                     . ' <code>' . esc_html(dirname((string) ($settings['receive_directory'] ?? $defaults['receive_directory'])) . '/outbound-debug') . '</code></p>';
                 return;
             }
@@ -727,6 +727,10 @@ final class CM_FIDO_Settings
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- The handler validates each field before use.
         $submitted = isset($_POST['nodes']) && is_array($_POST['nodes']) ? wp_unslash($_POST['nodes']) : [];
         $messages = [];
+        // Additional controls increase the risk of truncation at PHP max_input_vars.
+        if (isset($_POST['nodes_begin']) && !isset($_POST['nodes_end'])) {
+            $messages[] = __('Incomplete node form. Check PHP max_input_vars. No changes were saved.', 'anything-goes-bbs');
+        }
         if (count($submitted) > 250) {
             $messages[] = __('A maximum of 250 remote nodes can be saved at once.', 'anything-goes-bbs');
         }
@@ -857,7 +861,31 @@ final class CM_FIDO_Settings
                 continue;
             }
 
-            $clean[$address] = [
+            $delivery = [];
+            $debug_until = (int) ($previous['packet_debug_until'] ?? 0);
+            foreach (self::delivery_fields() as $key => [$label, $choices]) {
+                $choice = $row[$key] ?? ($previous[$key] ?? array_key_first($choices));
+                if (!is_string($choice) || !isset($choices[$choice])) {
+                    $messages[] = __('Invalid outbound FTN packaging option.', 'anything-goes-bbs');
+                    continue 2;
+                }
+                if ($key === 'packet_debug') {
+                    $delivery['packet_debug_until'] = match ($choice) {
+                        'hour' => time() + 3600,
+                        'never' => -1,
+                        'inherit' => 0,
+                        default => $debug_until,
+                    };
+                } else {
+                    $delivery[$key] = $choice;
+                }
+            }
+            if ($delivery['packet_compression'] === 'zip' && !function_exists('gzdeflate')) {
+                $messages[] = __('Outbound ZIP requires PHP zlib.', 'anything-goes-bbs');
+                continue;
+            }
+
+            $clean[$address] = $delivery + [
                 'poll_minutes' => $poll_minutes,
                 'zmh_only' => !empty($row['zmh_only']) || (CM_FIDO_BinkP_Client::nodelist_requires_zmh($address) && !empty($previous['zmh_only'])),
                 'address' => $address,
@@ -884,6 +912,27 @@ final class CM_FIDO_Settings
 
         wp_safe_redirect(self::card_url('node-credentials'));
         exit;
+    }
+
+    private static function delivery_fields(): array
+    {
+        return [
+            'packet_compression' => [__('Compression', 'anything-goes-bbs'), [
+                'none' => __('None', 'anything-goes-bbs'), 'zip' => 'ZIP',
+            ]],
+            'packet_name' => [__('Packet filename', 'anything-goes-bbs'), [
+                'extended' => __('Extended', 'anything-goes-bbs'), 'short' => __('DOS 8.3', 'anything-goes-bbs'),
+            ]],
+            'bundle_name' => [__('Bundle name (ZIP only)', 'anything-goes-bbs'), [
+                'zip' => '.zip', 'weekday' => __('ArcMail weekday (UTC)', 'anything-goes-bbs'),
+            ]],
+            'packet_debug' => [__('Debug capture', 'anything-goes-bbs'), [
+                'keep' => __('Keep current setting', 'anything-goes-bbs'),
+                'hour' => __('Enable for one hour', 'anything-goes-bbs'),
+                'inherit' => __('Follow global debug', 'anything-goes-bbs'),
+                'never' => __('Never', 'anything-goes-bbs'),
+            ]],
+        ];
     }
 
     /** Save explicit outbound route rules. Each rule points to an enabled BinkP peer. */
@@ -1141,13 +1190,14 @@ final class CM_FIDO_Settings
         <form action="<?php echo esc_url(admin_url('admin-post.php')); ?>" method="post">
             <input type="hidden" name="action" value="cm_fido_save_nodes" />
             <?php wp_nonce_field('cm_fido_save_nodes'); ?>
+            <input type="hidden" name="nodes_begin" value="1" />
             <table class="widefat striped" style="max-width: 1200px">
                 <thead>
                     <tr>
                         <th scope="col"><?php echo esc_html__('Enabled', 'anything-goes-bbs'); ?></th>
                         <th scope="col"><?php echo esc_html__('Remote FTN address and BinkP endpoint', 'anything-goes-bbs'); ?></th>
                         <th scope="col"><?php echo esc_html__('BinkP session password', 'anything-goes-bbs'); ?></th>
-                        <th scope="col"><?php echo esc_html__('FTN packet password', 'anything-goes-bbs'); ?></th>
+                        <th scope="col"><?php echo esc_html__('FTN packet password and delivery', 'anything-goes-bbs'); ?></th>
                         <th scope="col"><?php echo esc_html__('AreaFix recipient and password', 'anything-goes-bbs'); ?></th>
                         <th scope="col"><?php echo esc_html__('Remove', 'anything-goes-bbs'); ?></th>
                     </tr>
@@ -1197,6 +1247,25 @@ final class CM_FIDO_Settings
                             <td>
                                 <input type="password" class="small-text" maxlength="8" name="nodes[<?php echo (int) $index; ?>][packet_password]" value="" autocomplete="new-password" placeholder="<?php echo $has_packet_password ? esc_attr__('Saved; leave blank to keep', 'anything-goes-bbs') : esc_attr__('Not set', 'anything-goes-bbs'); ?>" />
                                 <label><input type="checkbox" name="nodes[<?php echo (int) $index; ?>][clear_packet_password]" value="1" /> <?php echo esc_html__('Clear', 'anything-goes-bbs'); ?></label>
+                                <details>
+                                    <summary><?php echo esc_html__('Outbound Netmail and Echomail', 'anything-goes-bbs'); ?></summary>
+                                    <?php foreach (self::delivery_fields() as $key => [$label, $choices]) : ?>
+                                        <p><label><?php echo esc_html($label); ?><br />
+                                            <select name="nodes[<?php echo (int) $index; ?>][<?php echo esc_attr($key); ?>]">
+                                                <?php foreach ($choices as $value => $text) : ?>
+                                                    <option value="<?php echo esc_attr($value); ?>" <?php selected($node[$key] ?? array_key_first($choices), $value); ?>><?php echo esc_html($text); ?></option>
+                                                <?php endforeach; ?>
+                                            </select>
+                                        </label></p>
+                                    <?php endforeach; ?>
+                                    <?php $until = (int) ($node['packet_debug_until'] ?? 0); ?>
+                                    <p class="description"><?php
+                                    echo esc_html($until < 0 ? __('Never', 'anything-goes-bbs') :
+                                        ($until > time() ? __('Capture until', 'anything-goes-bbs') . ' ' . gmdate('Y-m-d H:i:s', $until) . ' UTC'
+                                        : __('Following global debug', 'anything-goes-bbs')));
+                                    ?></p>
+                                    <p class="description"><?php echo esc_html__('Capture saves the packet, any ZIP bundle and the acknowledgment log. Files can contain private mail and passwords. Remove after testing.', 'anything-goes-bbs'); ?></p>
+                                </details>
                             </td>
                             <td>
                                 <label><?php echo esc_html__('Netmail recipient', 'anything-goes-bbs'); ?><br /><input type="text" class="regular-text" maxlength="36" name="nodes[<?php echo (int) $index; ?>][areafix_name]" value="<?php echo esc_attr((string) ($node['areafix_name'] ?? 'AreaFix')); ?>" /></label>
@@ -1211,6 +1280,7 @@ final class CM_FIDO_Settings
                 </tbody>
             </table>
         <p class="description" style="max-width: 1200px"><?php echo esc_html__('If you omit the address domain, the form uses the configured domain for an isolated zone and fidonet for other zones. Use the exact BinkP session secret configured by the peer. Packet passwords are limited to eight letters or digits and are stored in uppercase. An empty endpoint uses the current nodelist INA/IBN values; enter a host and port for private or unlisted nodes. Blank rows are ignored; three new rows are shown each time.', 'anything-goes-bbs'); ?></p>
+            <input type="hidden" name="nodes_end" value="1" />
             <?php submit_button(__('Save node credentials', 'anything-goes-bbs')); ?>
         </form>
         <?php

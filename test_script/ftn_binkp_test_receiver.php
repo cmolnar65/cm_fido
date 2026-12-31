@@ -345,7 +345,10 @@ function cm_fido_test_inspect_packet(string $path, array $options, array $remote
 
 function cm_fido_test_receive_offered_file($stream, array $offer, string $inbound, array $options, array $remote_akas, array &$event, int &$batch_bytes): array
 {
-    if (strtolower(pathinfo($offer['name'], PATHINFO_EXTENSION)) !== 'pkt' || $offer['offset'] !== 0 || $offer['size'] < 60 || $offer['size'] > CM_FIDO_TEST_MAX_FILE) {
+    // Explicit loopback fixture only. Leave the standalone probe packet-only by default.
+    $bundle = getenv('CM_FIDO_TEST_EXPECT_ZIP') === '1' && $options['listen'] === '127.0.0.1'
+        && preg_match('/^[a-f0-9]{8}\.(?:zip|(?:mo|tu|we|th|fr|sa|su)0)$/D', $offer['name']);
+    if ((!$bundle && strtolower(pathinfo($offer['name'], PATHINFO_EXTENSION)) !== 'pkt') || $offer['offset'] !== 0 || $offer['size'] < 60 || $offer['size'] > CM_FIDO_TEST_MAX_FILE) {
         cm_fido_test_send_command($stream, CM_FIDO_TEST_M_SKIP, $offer['name'] . ' ' . $offer['size'] . ' ' . $offer['mtime']);
         return ['remote_filename' => $offer['name'], 'size' => $offer['size'], 'status' => 'skipped', 'reason' => 'Only full, uncompressed .pkt files up to 10 MiB are accepted.'];
     }
@@ -356,7 +359,7 @@ function cm_fido_test_receive_offered_file($stream, array $offer, string $inboun
 
     $id = gmdate('YmdHis') . '-' . bin2hex(random_bytes(8));
     $temporary = $inbound . DIRECTORY_SEPARATOR . '.cm-fido-test-' . $id . '.part';
-    $stored_name = 'received-' . $id . '.pkt';
+    $stored_name = 'received-' . $id . ($bundle ? '.zip' : '.pkt');
     $stored_path = $inbound . DIRECTORY_SEPARATOR . $stored_name;
     $handle = @fopen($temporary, 'x+b');
     if ($handle === false) { cm_fido_test_fail('Could not create a temporary packet file.'); }
@@ -388,7 +391,7 @@ function cm_fido_test_receive_offered_file($stream, array $offer, string $inboun
         if (!@rename($temporary, $stored_path)) { cm_fido_test_fail('Could not finalize the received packet file.'); }
         @chmod($stored_path, 0640);
         $batch_bytes += $received;
-        $inspection = cm_fido_test_inspect_packet($stored_path, $options, $remote_akas);
+        $inspection = $bundle ? ['status'=>'stored_bundle'] : cm_fido_test_inspect_packet($stored_path, $options, $remote_akas);
         $record = array_merge([
             'remote_filename' => $offer['name'],
             'stored_filename' => $stored_name,

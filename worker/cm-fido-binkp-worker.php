@@ -1085,6 +1085,19 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         $groups[$transport][] = $row;
     }
 
+    if (!$groups) return [];
+    // Long-running listeners may predate a packaging or timed debug change.
+    // Read only the delivery choices here. Session credentials stay fixed.
+    $delivery = [];
+    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Bypass stale listener option cache.
+    $raw_nodes = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',
+        $wpdb->options, CM_FIDO_Settings::NODES_OPTION_NAME));
+    if ($wpdb->last_error !== '') return [];
+    foreach ((array) maybe_unserialize($raw_nodes) as $node) {
+        if (!is_array($node) || empty($node['enabled'])) continue;
+        $link = CM_FIDO_FTN_Networks::link_aka((string) ($node['address'] ?? ''), $zones);
+        if ($link !== null) $delivery[$link] = CM_FIDO_BinkP_Client::delivery_options($node);
+    }
     $packets = [];
     $local_aka = (string) ($system['akas'][0] ?? '');
     if ($local_aka === '') {
@@ -1148,6 +1161,8 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
                 'address' => $transport,
                 'packet_password' => (string) ($peer['packet_password'] ?? ''),
             ], $packet_system, $messages);
+            $options = $delivery[$transport] ?? [];
+            $offer = CM_FIDO_BinkP_Client::outbound_offer($options, $packet);
         } catch (Throwable $error) {
             continue;
         }
@@ -1174,7 +1189,6 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
             }
             continue;
         }
-        $filename = 'cm-fido-' . gmdate('Ymd-His') . '-' . bin2hex(random_bytes(4)) . '.pkt';
         $recipient_addresses = [];
         foreach ($group_rows as $row) {
             $recipient_address = cm_fido_binkp_canonical_address((string) ($row->recipient_address ?? ''));
@@ -1184,15 +1198,13 @@ function cm_fido_binkp_claim_outbound_packets(array $remote_akas, array $system,
         }
         $recipient_addresses = array_keys($recipient_addresses);
         sort($recipient_addresses);
-        $packets[] = [
+        $packets[] = $offer + [
+            'delivery' => $options,
             'address' => $transport,
             'message_count' => count($claimed),
             'recipient_addresses' => $recipient_addresses,
-            'filename' => $filename,
-            'mtime' => time(),
-            'bytes' => $packet,
             'row_ids' => $claimed,
-            'sha256' => hash('sha256', $packet),
+            'sha256' => hash('sha256', $offer['bytes']),
             'acknowledged' => false,
             'status' => 'sending',
             'resume_requests' => 0,
@@ -1266,8 +1278,8 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
                     $debug_system['binkp_debug_until'] = 0;
                 }
             }
-            $traces[$index] = CM_FIDO_BinkP_Client::debug_offer($debug_system, $packet['address'],
-                $packet['filename'], $packet['bytes'], $packet['mtime']);
+            $traces[$index] = CM_FIDO_BinkP_Client::debug_outbound($debug_system, $packet['delivery'],
+                $packet['address'], $packet);
         }
         $size = strlen((string) $packet['bytes']);
         cm_fido_binkp_send_command($stream, CM_FIDO_BINKP_FILE, $packet['filename'] . ' ' . $size . ' ' . $packet['mtime'] . ' 0');

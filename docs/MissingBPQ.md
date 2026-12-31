@@ -63,6 +63,6 @@ Anything Goes BBS's FTN/BinkP stack has authentication, scheduled per-node polli
 
 - **Multi-downlink echomail.** An area has one configured uplink, and the outbound queue selects locally authored posts. Hub operation needs per-area peer links, onward distribution of eligible inbound echoes, and per-link SEEN-BY/PATH and duplicate handling.
 - **AreaFix server and rescan.** Anything Goes BBS sends remote AreaFix requests. Inbound authenticated AreaFix commands and controlled backlog rescans remain open.
-- **FTN outbound bundles.** The worker receives ZIP bundles. Outbound BinkP builds Type-2+ packets directly. Outbound packing policies and other inbound archive formats remain open.
+- **FTN outbound bundles.** Per-uplink ZIP packaging, DOS 8.3 names, ArcMail weekday extensions and private debug copies are implemented for outbound Netmail and Echomail. Installed peer acceptance is pending. Other inbound archive formats remain open.
 
 [Echomail importer and queue](../includes/class-cm-fido-echomail.php) · [BinkP worker](../worker/cm-fido-binkp-worker.php) · [BinkP client](../includes/class-cm-fido-binkp-client.php)

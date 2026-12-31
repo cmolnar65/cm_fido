@@ -70,6 +70,36 @@ try {
     node_credentials_check(($saved['1:154/10@fidonet']['binkp_password'] ?? '') === 'ordinary-session',
         'an ordinary bare peer defaults to fidonet');
 
+    $submitted[0] += ['packet_compression'=>'zip', 'packet_name'=>'short', 'bundle_name'=>'weekday', 'packet_debug'=>'hour'];
+    node_credentials_submit($submitted);
+    $saved = get_option($nodes_key, []);
+    $delivery = $saved[$health['address']];
+    node_credentials_check($delivery['packet_compression'] === 'zip' && $delivery['packet_name'] === 'short'
+        && $delivery['bundle_name'] === 'weekday' && $delivery['packet_debug_until'] > time()
+        && $delivery['packet_debug_until'] <= time()+3600 && $delivery['areafix_password'] === $health['areafix_password']
+        && $saved[$same_number['address']]['packet_compression'] === 'none'
+        && $saved[$same_number['address']]['packet_name'] === 'extended'
+        && $saved[$same_number['address']]['packet_debug_until'] === 0, 'ZIP and timed debug apply only to the chosen domain');
+    require_once ABSPATH . 'wp-admin/includes/template.php';
+    ob_start();
+    (new ReflectionMethod(CM_FIDO_Settings::class, 'render_nodes_editor'))->invoke(null);
+    $html = preg_replace("/ +/", " ", ob_get_clean());
+    node_credentials_check(str_contains($html, 'Outbound Netmail and Echomail') && str_contains($html, 'Capture until')
+        && str_contains($html, 'value="zip" selected') && str_contains($html, 'value="short" selected')
+        && str_contains($html, 'value="weekday" selected') && !str_contains($html, 'health-areafix'),
+        'editor shows saved delivery choices and debug expiry without revealing credentials');
+    $_POST['nodes_begin'] = '1';
+    node_credentials_submit([$submitted[0]]);
+    node_credentials_check(get_option($nodes_key, []) === $saved, 'truncated form keeps all uplinks');
+    unset($_POST['nodes_begin']);
+    $submitted[0]['packet_debug'] = 'keep';
+    node_credentials_submit($submitted);
+    node_credentials_check(get_option($nodes_key, []) === $saved, 'unrelated edits preserve the timer');
+    $invalid = $submitted;
+    $invalid[0]['packet_name'] = 'invalid';
+    node_credentials_submit($invalid);
+    node_credentials_check(get_option($nodes_key, []) === $saved, 'invalid packaging leaves nodes intact');
+
     $submitted[0]['binkp_password'] = 'uncommitted-change';
     $submitted[] = ['address'=>'999:300/2@HEALTH', 'enabled'=>'1'];
     node_credentials_submit($submitted);
