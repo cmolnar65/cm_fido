@@ -103,6 +103,8 @@ final class CM_FIDO_Caller_Notices
         $extra = $aprs ? $wpdb->prepare(" AND (p.source_flags & 1048576)<>0 AND m.received_at >= %s
             AND NOT EXISTS (SELECT 1 FROM %i q WHERE q.packet_key=SHA2(CONCAT('mail:',m.id),256))",
             gmdate('Y-m-d H:i:s',$now-300),CM_FIDO_APRS_Gateway::table('gateway_queue')) : '';
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The optional APRS clause binds its timestamp and queue table separately.
+        // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check live mail ownership and unread state immediately before notification. SQL fragments are prepared or selected from fixed clauses.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT m.id,p.id AS caller,p.callsign,((p.source_flags >> 28) & 15) AS aprs_mail_for_ssid,
              SHA2(CONCAT('mail:',m.id),256) AS notice_key
@@ -113,10 +115,12 @@ final class CM_FIDO_Caller_Notices
                 CASE WHEN m.js8_port>0 THEN 'js8' WHEN m.source_bbs='ISP' AND LEFT(m.bid_key,4)='ISP-' THEN 'internet' ELSE 'packet' END,
                 '_packet_',p.id) AND o.option_value='1') $extra ORDER BY m.received_at,m.id LIMIT 500",
              CM_FIDO_Packet_Bulletins::deferred_table(),CM_FIDO_BPQ_Import::users_table(),$wpdb->options,'_cm_fido_notice_mute_'.$type.'_'));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $result = [];
         foreach ((array)$rows as $row) {
             if (isset($result[$row->caller])) continue;
             $where = CM_FIDO_Packet_Users::nativeOwner((int)$row->caller);
+            // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Check live mail ownership and unread state immediately before notification. SQL fragments are prepared or selected from fixed clauses.
             if (!$wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE id=%d AND $where AND packet_read=0 AND packet_deleted=0",
                 CM_FIDO_Packet_Bulletins::deferred_table(),$row->id))) continue;
             $result[$row->caller]=$row;

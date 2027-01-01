@@ -272,10 +272,12 @@ final class CM_FIDO_Packet_Bulletins
                 ? 'approved'
                 : 'pending';
         if ($packet_id) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check the locked mailbox owner within this transaction.
             $owner = $wpdb->get_var($wpdb->prepare(
                 'SELECT id FROM %i WHERE id=%d AND callsign_key=%s FOR UPDATE',
                 CM_FIDO_BPQ_Import::users_table(), $packet_id, $recipient_call));
             if (!$owner || $claim || !CM_FIDO_Terminal_Callers::packetSender($packet_id)) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check the locked mailbox owner within this transaction.
                 $wpdb->query('ROLLBACK');
                 return;
             }

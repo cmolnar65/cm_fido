@@ -26,11 +26,14 @@ final class CM_FIDO_Caller_Settings
         $profiles=$wpdb->prefix.'cm_fido_packet_users';
         $accounts=$wpdb->prefix.'cm_fido_accounts';
         $lock='cm_fido_menus_'.md5(DB_NAME.$wpdb->prefix);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate the one-time Expert reset across processes under a database lock.
         if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, 5)',$lock))!==1) return;
         try {
             // A concurrent request may have finished while this request waited.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate the one-time Expert reset across processes under a database lock.
             if ($wpdb->get_var($wpdb->prepare('SELECT option_id FROM %i WHERE option_name=%s',$wpdb->options,$marker)) || $wpdb->last_error) return;
             // Either station flag protects both sides of an identity, including managed links.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate the one-time Expert reset across processes under a database lock.
             if ($wpdb->query($wpdb->prepare(
                 'UPDATE %i p LEFT JOIN %i a ON a.packet_id=p.id
                  LEFT JOIN %i u ON u.user_id=COALESCE(NULLIF(p.wordpress_user_id,0),a.wp_id)
@@ -38,6 +41,7 @@ final class CM_FIDO_Caller_Settings
                  WHERE (p.source_flags & 20)=4 AND COALESCE(u.bbs_user,0)=0',
                 $cards,$accounts,$profiles
             ))===false) return;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate the one-time Expert reset across processes under a database lock.
             if ($wpdb->query($wpdb->prepare(
                 'UPDATE %i u LEFT JOIN %i a ON a.wp_id=u.user_id
                  LEFT JOIN %i p ON p.wordpress_user_id=u.user_id
@@ -48,6 +52,7 @@ final class CM_FIDO_Caller_Settings
             ))===false) return;
             update_option($marker,1,false);
         } finally {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Coordinate the one-time Expert reset across processes under a database lock.
             $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$lock));
         }
     }

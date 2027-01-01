@@ -206,9 +206,9 @@ final class CM_FIDO_Mailbox_UI
         $filter = '';
         if ($search !== '') {
             $like = '%' . $wpdb->esc_like($search) . '%';
-            $filter = $wpdb->prepare($packet
-                ? ' AND (from_field LIKE %s OR to_field LIKE %s OR subject LIKE %s)'
-                : ' AND (from_name LIKE %s OR to_name LIKE %s OR subject LIKE %s)', $like, $like, $like);
+            $filter = $packet
+                ? $wpdb->prepare(' AND (from_field LIKE %s OR to_field LIKE %s OR subject LIKE %s)', $like, $like, $like)
+                : $wpdb->prepare(' AND (from_name LIKE %s OR to_name LIKE %s OR subject LIKE %s)', $like, $like, $like);
         }
         if ($packet && $mode !== '') {
             $filter .= ' AND (' . CM_FIDO_Mailbox::PACKET_INBOX_MODE . ')' . $wpdb->prepare(' = %s', $mode);
@@ -259,18 +259,20 @@ final class CM_FIDO_Mailbox_UI
             );
         }
         // Administrators may have opened another owner's message directly.
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Prepared inbox predicate and current ID.
+        // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Prepared inbox predicate and current ID.
         if (!$wpdb->get_var($wpdb->prepare("SELECT id FROM %i WHERE id=%d AND $where", $table, $message->id))) return [$back, null];
         $links = [];
         foreach (['ASC','DESC'] as $order) {
             $op = $order === 'ASC' ? '>' : '<';
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Fixed order/operator and prepared mailbox predicates.
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Prepared filters with fixed comparison and sort direction.
+            // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Fixed order/operator and prepared mailbox predicates.
             $id = $wpdb->get_var($wpdb->prepare(
                 "SELECT id FROM %i WHERE $where $filter AND $unread
                  AND (received_at $op %s OR (received_at=%s AND id $op %d))
                  ORDER BY received_at $order, id $order LIMIT 1",
                 $table, $message->received_at, $message->received_at, $message->id
             ));
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
             $links[] = $id ? self::inboxItemUrl($packet, (int)$id, $params) : null;
         }
         return [$back, $direction === 'DESC' ? $links : array_reverse($links)];

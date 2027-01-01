@@ -85,6 +85,7 @@ final class CM_FIDO_BPQ_Import
                 return;
             }
             // Schema::complete checks column names and keys, not widths.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check the live schema or update the matching caller atomically.
             $loginColumn=$wpdb->get_row($wpdb->prepare('SHOW COLUMNS FROM %i LIKE %s',$users,$wpdb->esc_like('caller_login')));
             if (strtolower($loginColumn->Type??'')!=='varchar(254)') return;
             CM_FIDO_Schema::mark(self::DB_VERSION_OPTION, self::DB_VERSION);
@@ -249,6 +250,7 @@ final class CM_FIDO_BPQ_Import
             $data=['bpq_password_cipher'=>self::encrypt_password($new,$key)];
         }
         $data['updated_at']=gmdate('Y-m-d H:i:s');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Check the live schema or update the matching caller atomically.
         return 1===$wpdb->update(self::users_table(),$data,['id'=>$row->id,'approved'=>(int)$row->approved,'caller_state'=>$row->caller_state,'wordpress_user_id'=>$row->wordpress_user_id,
             'caller_password_hash'=>$row->caller_password_hash,'bpq_password_cipher'=>$row->bpq_password_cipher]);
     }

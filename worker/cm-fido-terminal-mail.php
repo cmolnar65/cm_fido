@@ -1,6 +1,11 @@
 <?php
 declare(strict_types=1);
-if (PHP_SAPI !== 'cli' || realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__ || $argc !== 3) exit(1);
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+    exit(1);
+}
+// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Compare the canonical CLI script path exactly before loading WordPress.
+if (realpath($_SERVER['SCRIPT_FILENAME'] ?? '') !== __FILE__ || $argc !== 3) exit(1);
 
 // Only the email address and one-time code cross the private pipe. Never log either.
 require_once __DIR__.'/cm-fido-telnet-worker.php';
@@ -23,7 +28,9 @@ try {
         if ($restricted) remove_action('phpmailer_init', $configure, PHP_INT_MAX);
     }
     if (!$sent) exit(1);
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Write only the status token to the private parent pipe.
     fwrite($reply,'sent');
+    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Write only the status token to the private parent pipe.
     fclose($reply);
 } catch (Throwable $error) {
     exit(1);

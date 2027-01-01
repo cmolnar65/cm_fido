@@ -290,8 +290,8 @@ final class CM_FIDO_Packet_Chat
     public static function touch(string $session, string $actor, string $label, string $topic, string $remoteNode = '', string $remoteIdentity = '', ?int $seen = null): bool
     {
         global $wpdb;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Write the plugin record directly through wpdb so other processes see the change.
         if ($remoteNode !== '' && $topic === 'bbs-local') return false;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Publish session presence to other processes immediately.
         return $wpdb->replace(self::table('sessions'), [
             'session_id' => $session, 'actor' => $actor, 'label' => $label, 'topic' => $topic,
             'remote_node' => $remoteNode, 'remote_identity' => $remoteIdentity, 'seen' => $seen ?? time(),
@@ -473,6 +473,8 @@ final class CM_FIDO_Packet_Chat
         status_header($enabled ? 200 : 404);
         nocache_headers();
         if ($enabled) {
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended, WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Read-only initial room, accept only the exact local room name.
+            $local = wp_unslash($_GET['room'] ?? '') === 'bbs-local';
             $asset = 'assets/cm-fido-packet-chat.js';
             wp_enqueue_script('cm-fido-packet-chat', CM_FIDO_URL . $asset, [], (string) filemtime(CM_FIDO_DIR . $asset), true);
             $style = 'assets/cm-fido-packet-chat.css';
@@ -484,7 +486,7 @@ final class CM_FIDO_Packet_Chat
             <a href="<?php echo esc_url(CM_FIDO_Menu_Standard::url('chat')); ?>"><?php esc_html_e('Chat', 'anything-goes-bbs'); ?></a>
             <h1><?php esc_html_e('Packet Chat', 'anything-goes-bbs'); ?></h1>
             <?php if ($enabled): ?>
-            <section data-packet-chat data-room="<?php echo ($_GET['room'] ?? '') === 'bbs-local' ? 'bbs-local' : 'general'; ?>" data-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>"
+            <section data-packet-chat data-room="<?php echo $local ? 'bbs-local' : 'general'; ?>" data-url="<?php echo esc_url(admin_url('admin-ajax.php')); ?>"
                 data-nonce="<?php echo esc_attr(wp_create_nonce('cm_fido_packet_chat')); ?>"
                 data-tab="<?php echo esc_attr(bin2hex(random_bytes(16))); ?>"
                 data-idle-seconds="<?php echo esc_attr((string) self::WEB_IDLE_SECONDS); ?>">

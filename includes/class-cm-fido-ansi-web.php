@@ -11,25 +11,25 @@ final class CM_FIDO_ANSI_Web
         '#555', '#f55', '#5f5', '#ff5', '#55f', '#f5f', '#5ff', '#fff',
     ];
 
-    private static function text(string $value): string
+    private static function printText(string $value): void
     {
         // Preserve layout whitespace, but make terminal controls inert even on fallback.
         $value = preg_replace_callback('/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]|\xc2[\x80-\x9f]/',
             static fn(array $m): string => $m[0] === "\x1b" ? '␛' : sprintf('\\x%02X', ord(substr($m[0], -1))),
             $value);
         // Escape entity-looking message text literally, including numeric ESC references.
-        return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- Double-encode entities so numeric terminal controls remain literal.
+        echo htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
     }
 
     public static function body(string $body, ?string $source = null, bool $combined = false): void
     {
         $message = CM_FIDO_ANSI::render($body, $source);
-        $tag = $combined ? 'pre' : 'div';
-        $class = $combined ? 'cm-fido-mailbox-body' : 'cm-fido-message-body';
         // HTML discards the first newline immediately after a pre start tag.
-        $prefix = $combined ? "\n" : '';
         if ($message === null) {
-            echo "<$tag class=\"$class\">", $prefix, self::text($body), "</$tag>";
+            echo $combined ? '<pre class="cm-fido-mailbox-body">' . "\n" : '<div class="cm-fido-message-body">';
+            self::printText($body);
+            echo $combined ? '</pre>' : '</div>';
             return;
         }
 
@@ -47,20 +47,26 @@ final class CM_FIDO_ANSI_Web
         }
         echo '</div>';
         if ($message['lines']) {
-            echo "<$tag class=\"$class ansi-art\" data-panel=\"ansi\">", $prefix;
+            echo $combined ? '<pre class="cm-fido-mailbox-body ansi-art" data-panel="ansi">' . "\n"
+                : '<div class="cm-fido-message-body ansi-art" data-panel="ansi">';
             foreach ($message['lines'] as $index => $line) {
                 if ($index) echo "\n";
                 foreach ($line as [$text, $fg, $bg, $underline]) {
                     echo '<span style="color:', self::COLORS[$fg], ';background-color:', self::COLORS[$bg],
-                        $underline ? ';text-decoration:underline' : '', '">', self::text($text), '</span>';
+                        $underline ? ';text-decoration:underline' : '', '">';
+                    self::printText($text);
+                    echo '</span>';
                 }
             }
-            echo "</$tag>";
+            echo $combined ? '</pre>' : '</div>';
         }
         foreach (['plain', 'original'] as $view) {
-            $hidden = $view === $active ? '' : ' hidden';
-            echo "<$tag class=\"$class\" data-panel=\"$view\"$hidden>", $prefix,
-                self::text($message[$view]), "</$tag>";
+            echo $combined ? '<pre class="cm-fido-mailbox-body"' : '<div class="cm-fido-message-body"';
+            echo ' data-panel="', esc_attr($view), '"';
+            if ($view !== $active) echo ' hidden';
+            echo $combined ? ">\n" : '>';
+            self::printText($message[$view]);
+            echo $combined ? '</pre>' : '</div>';
         }
         echo '</div>';
     }

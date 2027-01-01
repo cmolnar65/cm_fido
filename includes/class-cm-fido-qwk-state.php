@@ -201,6 +201,7 @@ final class CM_FIDO_QWK_State
         }
         global $wpdb;
         if (!$caller['user_id']) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current offline mail preferences shared with the terminal worker.
             return $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',
                 $wpdb->options, 'cm_fido_qwk_private_packet_'.$caller['packet_id'])) === '1';
         }
@@ -251,7 +252,7 @@ final class CM_FIDO_QWK_State
                 return null;
             }
             $flags = $network === 'echo' ? 'a.downloadable,a.sysop_only' : '1 AS downloadable,0 AS sysop_only';
-            $rows = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
+            $rows = $wpdb->get_results($wpdb->prepare( // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
                 // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The selected columns are fixed SQL for the area type.
                 "SELECT c.conference_no,c.network,a.id AS area_id,a.area_tag,a.display_name,{$flags}
                  FROM %i c JOIN %i a ON a.id=c.area_id

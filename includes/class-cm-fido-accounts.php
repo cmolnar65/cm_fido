@@ -35,6 +35,7 @@ final class CM_FIDO_Accounts
         global $wpdb;
         // Freeze the existing-user boundary once, independently of account migration and analysis.
         if (get_option(self::EXISTING_WEB,false)===false) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
             $last=$wpdb->get_var($wpdb->prepare('SELECT COALESCE(MAX(ID),0) FROM %i',$wpdb->users));
             if ($last!==null && !$wpdb->last_error) add_option(self::EXISTING_WEB,(int)$last,'',false);
         }
@@ -81,6 +82,7 @@ final class CM_FIDO_Accounts
     private static function audit(string $subject,string $event): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Account ownership and migration must reflect committed rows across workers.
         if (!$wpdb->insert(self::table('_events'),['actor'=>get_current_user_id(),'subject'=>$subject,
             'event'=>$event,'created'=>gmdate('Y-m-d H:i:s')])) throw new RuntimeException('Audit unavailable');
     }
@@ -90,8 +92,10 @@ final class CM_FIDO_Accounts
     {
         global $wpdb;
         $key='bbs_accounts_'.md5(DB_NAME.self::table().$scope);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
         if ((int)$wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s,3)',$key))!==1) throw new RuntimeException('Busy');
         try { return $operation(); }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
         finally { $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)',$key)); }
     }
 
@@ -100,12 +104,14 @@ final class CM_FIDO_Accounts
         global $wpdb;
         if ((!$packet && !$user) || get_option(self::SCHEMA)!==self::VERSION) return null;
         $field=$packet?'packet_id':'wp_id';
-        return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE $field=%d",self::table(),$packet?:$user));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
+        return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE %i=%d",self::table(),$field,$packet?:$user));
     }
 
     private static function profile(int $user): ?object
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
         return $user?$wpdb->get_row($wpdb->prepare('SELECT * FROM %i WHERE user_id=%d',$wpdb->prefix.'cm_fido_packet_users',$user)):null;
     }
 
@@ -158,10 +164,12 @@ final class CM_FIDO_Accounts
     {
         global $wpdb;
         $table=self::table('_archive');
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
         if ($wpdb->get_var($wpdb->prepare('SELECT packet_id FROM %i WHERE packet_id=%d',$table,$row->id))) return;
         $nonce=random_bytes(SODIUM_CRYPTO_SECRETBOX_NONCEBYTES);
         $key=hash_hmac('sha256','bbs archive v1',wp_salt('auth'),true);
         $snapshot=base64_encode($nonce.sodium_crypto_secretbox(serialize((array)$row),$nonce,$key));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Account ownership and migration must reflect committed rows across workers.
         if (!$wpdb->insert($table,['packet_id'=>$row->id,'snapshot'=>$snapshot,'created'=>gmdate('Y-m-d H:i:s')])) {
             throw new RuntimeException('Archive unavailable');
         }
@@ -195,6 +203,7 @@ final class CM_FIDO_Accounts
             && (int)get_user_meta($previous->ID,'_cm_fido_owner',true)===(int)$row->id) return 'resume';
         if (is_multisite() || !$login || strlen($login)>60 || sanitize_user($login,true)!==$login || username_exists($login)
             || ($row->caller_email && email_exists($row->caller_email))
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
             || $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE id<>%d AND (caller_login=%s OR callsign_key=%s OR (caller_email<>\'\' AND caller_email=%s))',
                 CM_FIDO_BPQ_Import::users_table(),$row->id,$login,$login,$row->caller_email))
             || ($row->callsign && $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE callsign_key=%s',
@@ -227,6 +236,7 @@ final class CM_FIDO_Accounts
             if ($user && ($other=self::account(0,$user)) && (!$a || $a->id!==$other->id)) {
                 if ($other->packet_id || $other->managed || $other->shared) return 'conflict';
                 if (!$a) $a=$other;
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
                 elseif (!$wpdb->delete(self::table(),['id'=>$other->id,'packet_id'=>null])) throw new RuntimeException();
             }
             if ($a && $a->managed && $a->status==='rolled_back' && $status==='active') return 'conflict';
@@ -234,12 +244,15 @@ final class CM_FIDO_Accounts
             if (!$a || $status==='create') $data['run_token']=$run;
             if ($status==='conflict' && $a) unset($data['wp_id']);
             if (!$a) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Account ownership and migration must reflect committed rows across workers.
                 if (!$wpdb->insert(self::table(),$data)) throw new RuntimeException();
                 $a=self::account($packet,$user);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
             } elseif ($wpdb->update(self::table(),$data,['id'=>$a->id])===false) throw new RuntimeException();
             if ($status==='resume') {
                 $uid=(int)username_exists(self::login($row));
                 if (!$uid || (int)get_user_meta($uid,'_cm_fido_owner',true)!==$packet
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
                     || !$wpdb->update(self::table(),['wp_id'=>$uid,'managed'=>1,'status'=>'reserved'],['id'=>$a->id])) throw new RuntimeException();
                 $status='reserved';
             }
@@ -255,6 +268,7 @@ final class CM_FIDO_Accounts
                     $status='reserved';
                 }
                 $data['status']=$status;
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
                 if ($wpdb->update(self::table(),$data,['id'=>$a->id])===false) throw new RuntimeException();
             }
             self::audit($subject,$status);
@@ -272,6 +286,7 @@ final class CM_FIDO_Accounts
             self::audit('account:'.$a->id,'rollback');
             self::invalidate((int)$a->id);
             // A reservation may already own third-party data. Quarantine it, never delete a WP user.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
             $ok=$a->managed ? $wpdb->update(self::table(),['status'=>'rolled_back'],['id'=>$a->id])
                 : $wpdb->delete(self::table(),['id'=>$a->id]);
             if ($ok===false) throw new RuntimeException();
@@ -289,6 +304,7 @@ final class CM_FIDO_Accounts
         if (!$packet || is_multisite() || get_option(self::SCHEMA)!==self::VERSION) return;
         // Pending cards can generate recovery codes, but cannot reserve a WordPress login.
         try { self::migrate($packet); }
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Operational failure only. Keep diagnostics off the protocol stream and omit secrets.
         catch (Throwable $e) { error_log('BBS registration needs reprocessing for packet ID '.$packet); }
     }
 
@@ -299,11 +315,13 @@ final class CM_FIDO_Accounts
             global $wpdb;
             $a=self::account($packet);
             if ($a && !$a->wp_id && $a->status==='restricted') {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Account ownership and migration must reflect committed rows across workers.
                 $wpdb->update(self::table(),['status'=>'indexed'],['id'=>$a->id]);
             }
             return;
         }
         try { self::migrate($packet); }
+        // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Operational failure only. Keep diagnostics off the protocol stream and omit secrets.
         catch (Throwable $e) { error_log('BBS account needs reprocessing for packet ID '.$packet); }
     }
 }

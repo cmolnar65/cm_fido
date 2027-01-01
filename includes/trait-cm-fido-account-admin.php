@@ -20,6 +20,7 @@ trait CM_FIDO_Account_Admin
             if ($action==='undo' && (($job['op']??'')!=='run' || empty($job['token']))) throw new RuntimeException();
             $token=$action==='undo'?$job['token']:bin2hex(random_bytes(16));
             $job=['token'=>$token,'op'=>$action,'source'=>'packet','cursor'=>0,'counts'=>[],'conflicts'=>[],'done'=>false,
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live migration progress and directory data for this operator.
                 'packet'=>(int)$wpdb->get_var($wpdb->prepare('SELECT MAX(id) FROM %i',$cards)),
                 'web'=>(int)$wpdb->get_var($wpdb->prepare('SELECT MAX(ID) FROM %i',$wpdb->users))];
             if ($action==='analyze') $job['preview']=[];
@@ -29,6 +30,7 @@ trait CM_FIDO_Account_Admin
         }
         if (!$job || $job['done']) return $job;
         $packet=$job['source']==='packet';
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live migration progress and directory data for this operator.
         $ids=$wpdb->get_col($wpdb->prepare('SELECT id FROM %i WHERE id>%d AND id<=%d ORDER BY id LIMIT 20',
             $packet?$cards:$wpdb->users,$job['cursor'],$job[$job['source']]));
         if ($wpdb->last_error) throw new RuntimeException();
@@ -106,6 +108,7 @@ trait CM_FIDO_Account_Admin
                 wp_die(esc_html(self::temporary($p,$u)),'Recovery',['response'=>200,'back_link'=>true]);
             }
             if ($op==='services') {
+                // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Services validates each value against its fixed permission choices.
                 CM_FIDO_Services::save($u,$p,(array)wp_unslash($_POST['services']??[]));
                 self::audit($p?'packet:'.$p:'wp:'.$u,'service permissions saved');
             } elseif ($op==='provision') {
@@ -188,6 +191,7 @@ trait CM_FIDO_Account_Admin
     {
         global $wpdb;
         $job=get_option(self::JOB,[]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live migration progress and directory data for this operator.
         $archived=(int)$wpdb->get_var($wpdb->prepare('SELECT COUNT(*) FROM %i',self::table('_archive')));
         echo '<h2 id="bbs-accounts">Account migration</h2><p>Back up the database and WordPress salts first. Analyze makes no account changes. Each submission processes up to 20 source IDs. Run archives original cards and reserves eligible Subscriber logins. Web access stays locked until activation. Rollback quarantines unused reservations and preserves activated accounts for review.</p>';
         echo '<p>Archived cards · '.(int)$archived.'</p>';
@@ -206,7 +210,9 @@ trait CM_FIDO_Account_Admin
         }
         self::buttons($buttons);
         echo '<h3>History</h3>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $page=max(1,absint($_GET['history']??1));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live migration progress and directory data for this operator.
         $events=$wpdb->get_results($wpdb->prepare('SELECT * FROM %i ORDER BY id DESC LIMIT 51 OFFSET %d',self::table('_events'),50*($page-1)));
         foreach (array_slice($events,0,50) as $e) echo '<div>'.esc_html("$e->created UTC · operator $e->actor · $e->subject · $e->event").'</div>';
         if (count($events)>50) self::link('Older history',['view'=>'migration','history'=>$page+1]);
@@ -215,7 +221,9 @@ trait CM_FIDO_Account_Admin
     private static function directory(bool $pending): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $search=sanitize_text_field(wp_unslash($_GET['find']??''));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $page=max(1,absint($_GET['directory']??1));
         $view=$pending?'pending':'users';
         $like='%'. $wpdb->esc_like($search).'%';
@@ -225,6 +233,7 @@ trait CM_FIDO_Account_Admin
         $profiles=$wpdb->prefix.'cm_fido_packet_users';
         // Core and BBS tables can have different character sets and collations.
         // Normalize before COALESCE and UNION so search and sorting use the same rules.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read live migration progress and directory data for this operator.
         $rows=$wpdb->get_results($wpdb->prepare("SELECT * FROM (
             SELECT p.id pid,COALESCE(p.wordpress_user_id,a.wp_id,0) uid,
                 COALESCE(CONVERT(p.caller_login USING utf8mb4) COLLATE utf8mb4_unicode_ci,
@@ -273,8 +282,11 @@ trait CM_FIDO_Account_Admin
         echo '<h1>BBS users</h1><p>';
         foreach (['users'=>'User directory','pending'=>'Pending approvals','migration'=>'Account migration','tools'=>'Add user and import tools'] as $key=>$title) self::link($title,['view'=>$key]);
         echo '</p>';
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $view=sanitize_key(wp_unslash($_GET['view']??'users'));
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $p=absint($_GET['packet']??$_GET['saved_caller']??$_GET['edit_bpq']??0);
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $u=absint($_GET['user']??0);
         if (get_option(self::SCHEMA)!==self::VERSION) {
             echo '<p>Account storage unavailable. Check database installation before migration.</p>';

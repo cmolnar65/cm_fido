@@ -259,12 +259,14 @@ final class CM_FIDO_BinkP_Client
                 throw new RuntimeException();
             }
             $dir = $parent . '/outbound-debug';
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Compare the canonical server path without altering filesystem characters.
             foreach ([ABSPATH, $_SERVER['DOCUMENT_ROOT'] ?? ''] as $web) {
                 if ($web !== '' && ($root = realpath($web)) && str_starts_with($dir . '/', rtrim($root, '/') . '/')) {
                     throw new RuntimeException();
                 }
             }
             if (basename($inbound) === 'outbound-debug' || realpath($inbound) === $dir
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_mkdir -- Private debug capture needs exclusive creation, restrictive permissions and exact byte counts.
                 || is_link($dir) || (!is_dir($dir) && !@mkdir($dir, 0700) && !is_dir($dir))
                 || realpath($dir) !== $dir || (fileperms($dir) & 0077)
                 || (function_exists('posix_geteuid') && fileowner($dir) !== posix_geteuid())) {
@@ -276,11 +278,15 @@ final class CM_FIDO_BinkP_Client
                 $copies = [$filename => $bytes];
                 if ($member !== '' && $member !== $filename) $copies[$member] = $original;
                 foreach ($copies as $name => $data) {
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Private debug capture needs exclusive creation, restrictive permissions and exact byte counts.
                     $file = @fopen($dir . '/' . $name, 'xb');
                     if (!$file) throw new RuntimeException();
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Private debug capture needs exclusive creation, restrictive permissions and exact byte counts.
                     $written = @fwrite($file, $data);
+                    // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- Private debug capture needs exclusive creation, restrictive permissions and exact byte counts.
                     if (!@fclose($file) || $written !== strlen($data)) throw new RuntimeException();
                 }
+                // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- Private debug capture needs exclusive creation, restrictive permissions and exact byte counts.
                 $trace = @fopen($path . '.jsonl', 'xb');
                 if (!$trace) throw new RuntimeException();
             } finally {
@@ -293,6 +299,7 @@ final class CM_FIDO_BinkP_Client
             ]);
             return $trace;
         } catch (Throwable $ignored) {
+            // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Operational failure only. Keep diagnostics off the protocol stream and omit secrets.
             error_log('cm-fido-binkp: outbound debug save failed. Check private directory permissions and space.');
             return null;
         }
@@ -304,8 +311,10 @@ final class CM_FIDO_BinkP_Client
         if (!is_resource($trace)) return;
         try {
             $line = json_encode(['utc'=>gmdate('c'), 'command'=>$command] + $details, JSON_THROW_ON_ERROR) . "\n";
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- Private debug capture needs exclusive creation, restrictive permissions and exact byte counts.
             if (@fwrite($trace, $line) !== strlen($line) || !@fflush($trace)) throw new RuntimeException();
         } catch (Throwable $ignored) {
+            // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Operational failure only. Keep diagnostics off the protocol stream and omit secrets.
             error_log('cm-fido-binkp: outbound debug event write failed.');
         }
     }

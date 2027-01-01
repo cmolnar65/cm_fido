@@ -485,6 +485,7 @@ final class CM_FIDO_Terminal_Callers
         $row = CM_FIDO_BPQ_Import::identity_by_id($id);
         if (!self::active($row) || empty($row->caller_login) || !self::applicationField('password', $new)
             || strlen($current) > self::PASSWORD_MAX || !password_verify($current, $row->caller_password_hash)) return false;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use committed caller records for edits and directory placement.
         return 1 === $wpdb->update(CM_FIDO_BPQ_Import::users_table(), [
             'caller_password_hash'=>password_hash($new, PASSWORD_DEFAULT), 'updated_at'=>current_time('mysql', true),
         ], ['id'=>$id, 'caller_password_hash'=>$row->caller_password_hash, 'caller_state'=>$row->caller_state]);
@@ -545,6 +546,7 @@ final class CM_FIDO_Terminal_Callers
     private static function returnToCard(int $id): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use committed caller records for edits and directory placement.
         $before = (int)$wpdb->get_var($wpdb->prepare(
             "SELECT COUNT(*) FROM %i WHERE caller_state<>'' AND (caller_state='pending' OR id>%d)",
             CM_FIDO_BPQ_Import::users_table(), $id
@@ -556,22 +558,24 @@ final class CM_FIDO_Terminal_Callers
 
     public static function editCaller(): void
     {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Exact HTTP method comparison only.
         if (!current_user_can('manage_options') || ($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
             wp_die('Sysop access required.', '', ['response'=>403]);
         }
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- posted unslashes scalar input before absint.
         $id = absint(self::posted($_POST['caller'] ?? null));
         $row = CM_FIDO_BPQ_Import::identity_by_id($id);
         if (!$row || !$row->caller_login || $row->caller_state !== 'approved' || !$row->approved) {
             wp_die('Approved terminal caller required.', '', ['response'=>404]);
         }
         check_admin_referer(self::editorNonce($row), 'caller_nonce_' . $id);
-        $error = ['response'=>400,'back_link'=>true];
         $changes = [];
         foreach (self::PROFILE as $field => [$column,$label,$max]) {
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- posted unslashes before field-specific validation below.
             $input = self::posted($_POST[$field] ?? null);
             $value = $field === 'qra' ? strtoupper(sanitize_text_field($input)) : self::applicationField($field, $input);
             if (!isset($_POST[$field]) || $value === null || strlen($value) > $max) {
-                wp_die(esc_html('Check ' . $label . '.'), '', $error);
+                wp_die(esc_html('Check ' . $label . '.'), '', ['response'=>400,'back_link'=>true]);
             }
             $changes[$column] = $value;
         }
@@ -580,34 +584,39 @@ final class CM_FIDO_Terminal_Callers
             $other = $call !== '' ? self::byLogin($call) : null;
             if (($other && (int)$other->id !== $id) || !self::availableCall($call, $id)
                 || ($row->wordpress_user_id && CM_FIDO_Packet_Users::approved_sender_for_user((int)$row->wordpress_user_id))) {
-                wp_die('Check callsign ownership and linked packet profiles.', '', $error);
+                wp_die('Check callsign ownership and linked packet profiles.', '', ['response'=>400,'back_link'=>true]);
             }
         }
         $changes['callsign_key'] = $call ?: self::callerKey($row->caller_login);
         $changes['caller_requested_call'] = $call;
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- posted unslashes the SSID before strict decimal validation.
         $ssid = self::posted($_POST['bpq_aprs_ssid'] ?? null);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- editedFlags reads only the known flag keys.
         $flags = wp_unslash($_POST['bpq_flags'] ?? []);
         if (empty($_POST['save_caller']) || empty($_POST['edit_bpq_flags']) || !is_array($flags)
             || !preg_match('/^(?:[0-9]|1[0-5])$/D', $ssid)) {
-            wp_die('Check packet flags and APRS SSID.', '', $error);
+            wp_die('Check packet flags and APRS SSID.', '', ['response'=>400,'back_link'=>true]);
         }
         $changes['source_flags'] = CM_FIDO_BPQ_Import::editedFlags($row->source_flags, $flags, (int)$ssid);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- posted unslashes the password before passwordError validation. Preserve exact bytes.
         $password = self::posted($_POST['replacement'] ?? null);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Compare the exact unslashed confirmation before validating the password.
         if ($password !== self::posted($_POST['confirmation'] ?? null) || ($password !== '' && !self::applicationField('password', $password))) {
-            wp_die(esc_html(self::passwordLabel() . '. Enter the same password twice.'), '', $error);
+            wp_die(esc_html(self::passwordLabel() . '. Enter the same password twice.'), '', ['response'=>400,'back_link'=>true]);
         }
         if ($password!=='' && class_exists(CM_FIDO_Accounts::class) && CM_FIDO_Accounts::shared($row)) {
-            wp_die('Use a recovery code for shared credentials.','',$error);
+            wp_die('Use a recovery code for shared credentials.','',['response'=>400,'back_link'=>true]);
         }
         if ($password !== '') $changes['caller_password_hash'] = password_hash($password, PASSWORD_DEFAULT);
         $changes['updated_at'] = current_time('mysql', true);
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use committed caller records for edits and directory placement.
         $saved = $wpdb->update(CM_FIDO_BPQ_Import::users_table(), $changes, [
             'id'=>$id,'caller_state'=>'approved','approved'=>1,'caller_login'=>$row->caller_login,
             'caller_password_hash'=>$row->caller_password_hash,'updated_at'=>$row->updated_at,
         ]);
         if ($saved === false || (!$saved && (!($fresh = CM_FIDO_BPQ_Import::identity_by_id($id)) || self::editorNonce($row) !== self::editorNonce($fresh)))) {
-            wp_die('Could not save this caller. Reload the directory and check for changes.', '', $error);
+            wp_die('Could not save this caller. Reload the directory and check for changes.', '', ['response'=>400,'back_link'=>true]);
         }
         self::returnToCard($id);
     }
@@ -634,6 +643,7 @@ final class CM_FIDO_Terminal_Callers
         foreach (array_slice((array) $rows, 0, 25) as $row) {
             $id = (int) $row->id;
             $account = $row->caller_login ?: (get_userdata((int) $row->wordpress_user_id)->user_login ?? 'WordPress #' . $row->wordpress_user_id);
+            // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
             $saved = absint($_GET['saved_caller'] ?? 0) === $id;
             echo '<details id="caller-' . esc_attr((string)$id) . '"' . ($selected || $saved ? ' open' : '') . '><summary>' . esc_html("$account — $row->caller_state") . '</summary>';
             if ($row->caller_login && $row->caller_state === 'approved' && $row->approved) {

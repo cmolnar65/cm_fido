@@ -64,11 +64,13 @@ final class CM_FIDO_Fleet
         if ($userId <= 0) {
             $packet = (int)(CM_FIDO_Packet_Users::packetRecipient($call)['packet_id'] ?? 0);
             if (!$packet) return null;
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read and update live game revisions and preferences across sessions.
             $opt = $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',
                 $wpdb->options, self::RF_PREFERENCE.'_packet_'.$packet));
             return $opt === $call ? self::player(0,$packet) : null;
         }
         // The RF worker is long-running, so check live revocation rather than its metadata cache.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read and update live game revisions and preferences across sessions.
         $preference = $wpdb->get_var($wpdb->prepare('SELECT meta_value FROM %i WHERE user_id=%d AND meta_key=%s ORDER BY umeta_id LIMIT 1',
             $wpdb->usermeta, $userId, self::RF_PREFERENCE));
         return $preference === '1' ? self::player($userId) : null;
@@ -77,6 +79,7 @@ final class CM_FIDO_Fleet
     public static function radioEnabled(): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read and update live game revisions and preferences across sessions.
         return $wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s', $wpdb->options, self::RF_OPTION)) === '1';
     }
 
@@ -150,6 +153,7 @@ final class CM_FIDO_Fleet
         global $wpdb;
         $key = hash('sha256', $player . ':' . $request);
         $table = self::table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read and update live game revisions and preferences across sessions.
         $row = $wpdb->get_row($wpdb->prepare('SELECT id, state FROM %i WHERE request_key=%s', $table, $key), ARRAY_A);
         if (!$row) {
             $players = [self::member($player)];
@@ -159,8 +163,10 @@ final class CM_FIDO_Fleet
             $state = ['seats' => $seats, 'phase' => $seats === 1 ? 'active' : 'lobby', 'round' => gmdate('Ymd', $now),
                 'resolved' => false, 'winner' => null, 'players' => $players, 'shots' => []];
             // The same request key is safe to submit from a different connection or after losing an RF reply.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read and update live game revisions and preferences across sessions.
             $wpdb->query($wpdb->prepare('INSERT INTO %i (request_key, phase, members, state) VALUES (%s,%s,%s,%s)
                 ON DUPLICATE KEY UPDATE id=id', $table, $key, $state['phase'], self::members($state), wp_json_encode($state)));
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read and update live game revisions and preferences across sessions.
             $row = $wpdb->get_row($wpdb->prepare('SELECT id, state FROM %i WHERE request_key=%s', $table, $key), ARRAY_A);
         }
         if (!$row) {
@@ -183,6 +189,7 @@ final class CM_FIDO_Fleet
         $table = self::table();
         $before = $before > 0 ? $before : PHP_INT_MAX;
         $rows = $lobbies
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read and update live game revisions and preferences across sessions.
             ? $wpdb->get_results($wpdb->prepare("SELECT id, state FROM %i WHERE phase='lobby' AND id<%d ORDER BY id DESC LIMIT %d", $table, $before, $limit), ARRAY_A)
             : $wpdb->get_results($wpdb->prepare('SELECT id, state FROM %i WHERE members LIKE %s AND id<%d ORDER BY id DESC LIMIT %d',
                 $table, '%'. $wpdb->esc_like('|' . $player . '|') . '%', $before, $limit), ARRAY_A);
@@ -197,6 +204,7 @@ final class CM_FIDO_Fleet
         global $wpdb;
         $table = self::table();
         for ($attempt = 0; $attempt < 8; ++$attempt) {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read and update live game revisions and preferences across sessions.
             $row = $wpdb->get_row($wpdb->prepare('SELECT revision, state FROM %i WHERE id=%d', $table, $id), ARRAY_A);
             if (!$row) {
                 throw new DomainException('Game unavailable.');
@@ -221,6 +229,7 @@ final class CM_FIDO_Fleet
                 $ack = self::fire($state, $seat, $shot);
             }
             if ($state !== $original) {
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read and update live game revisions and preferences across sessions.
                 $saved = $wpdb->query($wpdb->prepare('UPDATE %i SET phase=%s, members=%s, state=%s, revision=revision+1
                     WHERE id=%d AND revision=%d', $table, $state['phase'], self::members($state), wp_json_encode($state), $id, $row['revision']));
                 if ($saved === false) {

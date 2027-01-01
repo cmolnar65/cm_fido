@@ -62,6 +62,7 @@ final class CM_FIDO_Menu_Standard
             update_option(CM_FIDO_Settings::OPTION_NAME, $settings);
         }
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Enumerate installed caller options for the menu upgrade.
         $keys = $wpdb->get_col($wpdb->prepare("SELECT option_name FROM %i WHERE option_name LIKE %s",
             $wpdb->options, $wpdb->esc_like('cm_fido_caller_settings_').'%'));
         if ($wpdb->last_error) return;
@@ -101,6 +102,7 @@ final class CM_FIDO_Menu_Standard
         if (!current_user_can('manage_options')) wp_die('Access denied.', '', ['response'=>403]);
         check_admin_referer('cm_fido_echo_zones');
         $names = [];
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Each zone is validated separately and its label sanitized before saving.
         $raw = wp_unslash($_POST['zones'] ?? null);
         if (!is_string($raw)) wp_die('Missing zone list.');
         foreach (explode("\n", $raw) as $line) {
@@ -209,6 +211,7 @@ final class CM_FIDO_Menu_Standard
                 'Maintenance'=>admin_url('admin.php?page=cm-fido-admin-maintenance'),
             ]];
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $id = isset($_GET['bbs_menu']) && is_string($_GET['bbs_menu']) ? sanitize_key(wp_unslash($_GET['bbs_menu'])) : 'home';
         if (($id==='radio' && !$pages['utilities'][2]['Radio Tools']) || !isset($pages[$id]) || ($id==='files' && !$pages['home'][2]['File Areas'])
             || ($id==='chat' && !$pages['home'][2]['Chat'])) $id = 'home';

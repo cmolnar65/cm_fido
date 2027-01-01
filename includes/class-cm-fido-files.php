@@ -1654,6 +1654,7 @@ final class CM_FIDO_Files
     {
         global $wpdb;
         if (!self::terminal_enabled() || $key==='') return [];
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the latest download history for this caller.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT f.id,f.filename,r.received_at,r.protocol FROM %i r JOIN %i f ON f.id=r.file_id
              JOIN %i a ON a.id=f.area_id WHERE r.caller_key=%s AND f.status='published'

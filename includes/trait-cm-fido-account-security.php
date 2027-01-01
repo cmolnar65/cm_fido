@@ -134,6 +134,7 @@ trait CM_FIDO_Account_Security
     private static function invalidate(int $id): void
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Credential transactions and single-use recovery tokens require the live database.
         if ($wpdb->delete(self::table('_codes'),['account_id'=>$id])===false) throw new RuntimeException();
     }
 
@@ -153,6 +154,7 @@ trait CM_FIDO_Account_Security
     {
         global $wpdb;
         $code=strtoupper(bin2hex(random_bytes(10)));
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Credential transactions and single-use recovery tokens require the live database.
         if (!$wpdb->insert(self::table('_codes'),['account_id'=>$a->id,'purpose'=>$purpose,
             'digest'=>self::digest($a,$purpose,$code),'expires'=>time()+$seconds])) throw new RuntimeException();
         return $code;
@@ -161,6 +163,7 @@ trait CM_FIDO_Account_Security
     private static function consume(object $a,string $purpose,string $code): bool
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Credential transactions and single-use recovery tokens require the live database.
         return 1===$wpdb->query($wpdb->prepare('DELETE FROM %i WHERE account_id=%d AND purpose=%s AND digest=%s AND expires>=%d',
             self::table('_codes'),$a->id,$purpose,self::digest($a,$purpose,strtoupper(trim($code))),time()));
     }
@@ -196,6 +199,7 @@ trait CM_FIDO_Account_Security
             if (!current_user_can('manage_options') || !$a || !self::live($a)
                 || self::protectedUser((int)$a->wp_id,CM_FIDO_BPQ_Import::identity_by_id($packet))) return 'Unavailable';
             self::audit('account:'.$a->id,'temporary code');
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Credential transactions and single-use recovery tokens require the live database.
             $wpdb->delete(self::table('_codes'),['account_id'=>$a->id,'purpose'=>'sysop']);
             return 'One-time code valid for 15 minutes — '.self::issue($a,'sysop',900);
         });
@@ -205,6 +209,7 @@ trait CM_FIDO_Account_Security
     {
         global $wpdb;
         if (!is_email($email) || self::limited('mail:'.$a->id,3) || self::limited('address:'.strtolower($email),3)) return false;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Credential transactions and single-use recovery tokens require the live database.
         $wpdb->delete(self::table('_codes'),['account_id'=>$a->id,'purpose'=>$purpose]);
         $code=self::issue($a,$purpose,600);
         return $deliver ? $deliver($email,$code) : self::deliverCode($email,$code);
@@ -279,7 +284,9 @@ trait CM_FIDO_Account_Security
                     if (!self::consume($a,$purpose,$v['code'])) return $failure;
                     if ($a->managed && $a->status==='active' && is_wp_error(wp_update_user(['ID'=>$uid,'user_email'=>$email]))) return $failure;
                     self::invalidate($id);
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Credential transactions and single-use recovery tokens require the live database.
                     if ($wpdb->update(self::table(),['verified_email'=>$email],['id'=>$id])===false) return $failure;
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Credential transactions and single-use recovery tokens require the live database.
                     if ($r && $r->caller_login) $wpdb->update(CM_FIDO_BPQ_Import::users_table(),['caller_email'=>$email],['id'=>$r->id]);
                     self::audit($subject,'recovery email verified');
                     return 'Recovery email verified.';
@@ -297,6 +304,7 @@ trait CM_FIDO_Account_Security
                 if ($activate && (!$a->verified_email || email_exists($a->verified_email))) return 'Verify an unused address with ACCOUNT VERIFY first.';
                 if ($op==='share' && !$activate && !self::webProof($uid,$v['web'])) return $failure;
                 // A failed compare-and-swap must not retire just one of the two credentials.
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Credential transactions and single-use recovery tokens require the live database.
                 if ($wpdb->query('START TRANSACTION')===false) return $failure;
                 $committed=false;
                 try {
@@ -312,12 +320,14 @@ trait CM_FIDO_Account_Security
                             if (get_user_meta($uid,'_cm_fido_terminal_secret',true)!==''
                                 && !delete_user_meta($uid,'_cm_fido_terminal_secret')) return $failure;
                             // Retire independent secrets only after a successful, explicit transition.
+                            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Credential transactions and single-use recovery tokens require the live database.
                             if ($r && !$a->shared && $wpdb->update(CM_FIDO_BPQ_Import::users_table(),
                                 ['caller_password_hash'=>'!shared','bpq_password_cipher'=>null],
                                 ['id'=>$r->id,'wordpress_user_id'=>$r->wordpress_user_id,'caller_password_hash'=>$r->caller_password_hash,
                                     'bpq_password_cipher'=>$r->bpq_password_cipher])!==1) return $failure;
                         }
                         if ($activate && !update_user_meta($uid,'_cm_fido_activated',1)) return $failure;
+                        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Credential transactions and single-use recovery tokens require the live database.
                         if ($wpdb->update(self::table(),['shared'=>(int)$share,'status'=>$activate?'active':$a->status],['id'=>$id])===false) return $failure;
                     } else {
                         if ($uid && wp_check_password($new,get_userdata($uid)->user_pass,$uid)) return 'Choose a password different from WordPress.';
@@ -329,9 +339,11 @@ trait CM_FIDO_Account_Security
                         } elseif (!$uid || !update_user_meta($uid,'_cm_fido_terminal_secret',password_hash($new,PASSWORD_DEFAULT))) return $failure;
                     }
                     self::audit($subject,$op.' complete');
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Credential transactions and single-use recovery tokens require the live database.
                     $committed=$wpdb->query('COMMIT')!==false;
                     if (!$committed) return $failure;
                 } finally {
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Credential transactions and single-use recovery tokens require the live database.
                     if (!$committed) $wpdb->query('ROLLBACK');
                     if ($uid) clean_user_cache($uid);
                 }

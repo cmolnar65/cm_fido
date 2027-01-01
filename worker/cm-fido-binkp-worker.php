@@ -1270,6 +1270,7 @@ function cm_fido_binkp_receive_files($stream, array &$event, array $system, arra
                 $debug_system = $system;
                 try {
                     global $wpdb;
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Refresh the option from the database in the long-running worker.
                     $option = $wpdb->get_var($wpdb->prepare("SELECT option_value FROM %i WHERE option_name=%s",
                         $wpdb->options, CM_FIDO_Settings::OPTION_NAME));
                     $current = maybe_unserialize($option);

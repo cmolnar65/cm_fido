@@ -223,11 +223,13 @@ final class CM_FIDO_Packet_Report
 
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         self::table([__('Terminal ID', 'anything-goes-bbs'), __('Callsign', 'anything-goes-bbs'), __('Stored', 'anything-goes-bbs'), __('New today', 'anything-goes-bbs')],
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Report current counts from the packet queue.
             $wpdb->get_results($wpdb->prepare(
                 "SELECT recipient_packet_id,recipient_callsign,COUNT(*),SUM(received_at >= %s AND received_at < %s)
                  FROM %i WHERE message_type='P' AND recipient_packet_id>0
                  GROUP BY recipient_packet_id,recipient_callsign ORDER BY recipient_callsign",
                 $start,$end,$private), ARRAY_N), [2,3]);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Report current counts from the packet queue.
         $unassigned = $wpdb->get_var($wpdb->prepare("SELECT COUNT(*) FROM %i WHERE message_type='P' AND COALESCE(recipient_user_id,0)=0 AND recipient_packet_id IS NULL", $private));
         /* translators: Number of stored private messages without an assigned account. */
         echo '<p>' . esc_html(sprintf(__('Stored private messages awaiting an account assignment: %s', 'anything-goes-bbs'), $unassigned ?? '—')) . '</p>';

@@ -344,7 +344,7 @@ final class CM_FIDO_Nodelist
         if (strlen($query) < 2) {
             wp_send_json_success(['results' => []]);
         }
-        $directory = filter_var($_POST['directory_zone'] ?? 0, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0,'max_range'=>65535]]);
+        $directory = filter_var(wp_unslash($_POST['directory_zone'] ?? 0), FILTER_VALIDATE_INT, ['options'=>['min_range'=>0,'max_range'=>65535]]);
         $zones = self::isolated_zones();
         if ($directory === false || ($directory !== 0 && !isset($zones[$directory]))) {
             wp_send_json_error(['message'=>__('Select a configured nodelist.', 'anything-goes-bbs')], 400);
@@ -581,7 +581,7 @@ final class CM_FIDO_Nodelist
     {
         self::require_admin();
         check_admin_referer('cm_fido_nodelist_upload');
-        $zone = filter_var($_POST['directory_zone'] ?? null, FILTER_VALIDATE_INT, ['options'=>['min_range'=>0,'max_range'=>65535]]);
+        $zone = filter_var(wp_unslash($_POST['directory_zone'] ?? null), FILTER_VALIDATE_INT, ['options'=>['min_range'=>0,'max_range'=>65535]]);
         $zones = self::isolated_zones();
         // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validate the PHP upload before reading its private temporary path.
         $file = $_FILES['nodelist_file'] ?? [];
@@ -928,6 +928,7 @@ final class CM_FIDO_Nodelist
         $options_status = $wpdb->get_row($wpdb->prepare('SHOW TABLE STATUS WHERE Name=%s', $wpdb->options), ARRAY_A);
         if (strcasecmp((string) ($table_status['Engine'] ?? ''), 'InnoDB') !== 0
             || strcasecmp((string) ($options_status['Engine'] ?? ''), 'InnoDB') !== 0
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Start the atomic directory import on this connection.
             || $wpdb->query('START TRANSACTION') === false) {
             return new WP_Error('nodelist_transaction_failed', __('Updating a nodelist requires transactional database storage.', 'anything-goes-bbs'));
         }

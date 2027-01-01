@@ -265,6 +265,7 @@ final class CM_FIDO_ISP_Settings
              WHERE p.approval_status='approved' AND p.callsign<>'' AND p.excluded=0
              ORDER BY p.callsign", $table, $wpdb->users)
         );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Resolve current native mail senders for the settings screen.
         $native = $wpdb->get_col($wpdb->prepare("SELECT callsign FROM %i WHERE wordpress_user_id IS NULL
             AND approved=1 AND caller_state IN ('','approved') AND (source_flags & 1)=0 AND callsign<>''",
             CM_FIDO_BPQ_Import::users_table()));

@@ -1966,6 +1966,7 @@ final class CM_FIDO_Messages
             return;
         }
 
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         if (isset($_GET['contact_sysop'])) {
             echo wp_kses_post(CM_FIDO_Menu_Standard::back('help'));
             CM_FIDO_Terminal_Callers::renderWebContact();
@@ -2482,6 +2483,7 @@ final class CM_FIDO_Messages
         $callsign = trim((string) ($packet['nodecall'] ?? ''));
         $callsign_display = $callsign !== '' ? $callsign : __('Callsign not configured', 'anything-goes-bbs');
         $return_url = CM_FIDO_BBS_URL::url('packet/');
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $bbs_back_link = CM_FIDO_Menu_Standard::back(isset($_GET['from_radio']) ? 'radio' : 'utilities');
 
         echo '<main class="cm-fido-packet-home">';
@@ -2599,6 +2601,7 @@ final class CM_FIDO_Messages
                 $url = CM_FIDO_Mailbox_UI::inboxItemUrl(false, $id, $params + $hidden + ['cm_fido_page'=>$page]);
                 $detail = '';
                 if ($admin && ($view_all || in_array($row->recipient_status, ['unmatched','ambiguous'], true))) {
+                    /* translators: 1: recipient name, 2: recipient status. */
                     $detail = sprintf(__('To: %1$s · %2$s', 'anything-goes-bbs'), $row->to_name, $row->recipient_status);
                 }
                 $items[] = [

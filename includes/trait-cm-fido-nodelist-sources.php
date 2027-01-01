@@ -131,6 +131,7 @@ trait CM_FIDO_Nodelist_Sources
         $zip = new ZipArchive();
         $opened = false;
         try {
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fwrite -- ZipArchive needs the local temporary stream until validation finishes.
             if (fwrite($stream, $bytes) !== strlen($bytes) || !fflush($stream)
                 || $zip->open(stream_get_meta_data($stream)['uri'], ZipArchive::CHECKCONS) !== true) { return $invalid; }
             $opened = true;
@@ -152,6 +153,7 @@ trait CM_FIDO_Nodelist_Sources
             return $list ?? $invalid;
         } finally {
             if ($opened) { $zip->close(); }
+            // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fclose -- ZipArchive needs the local temporary stream until validation finishes.
             fclose($stream);
         }
     }

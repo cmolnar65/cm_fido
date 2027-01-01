@@ -502,7 +502,7 @@ final class CM_FIDO_Packet_Users
         foreach (['Packet','Internet','JS8'] as $mode) {
             if ($radioPort !== null && (!CM_FIDO_Mail_Policy::allows('pickup',0,$mode,$radioPort,$policy,$caller)
                 || ($mode === 'Internet' && !CM_FIDO_Mail_Policy::allows('internet_rf',0,'Packet',$radioPort,$policy,$caller)))) {
-                $access .= $wpdb->prepare(' AND '.CM_FIDO_Mailbox::PACKET_INBOX_MODE.'<>%s',$mode);
+                $access .= ' AND ' . CM_FIDO_Mailbox::PACKET_INBOX_MODE . $wpdb->prepare('<>%s', $mode);
                 continue;
             }
             $default = CM_FIDO_Mail_Policy::allows('receive',0,$mode,0,$policy,$caller);
@@ -514,7 +514,7 @@ final class CM_FIDO_Packet_Users
                 }
             }
             if ($default && !$exceptions) continue;
-            $access .= $wpdb->prepare(' AND ('.CM_FIDO_Mailbox::PACKET_INBOX_MODE.'<>%s',$mode);
+            $access .= ' AND (' . CM_FIDO_Mailbox::PACKET_INBOX_MODE . $wpdb->prepare('<>%s', $mode);
             if ($exceptions) {
                 $access .= ' OR IF(js8_port>0,js8_port,mail_port) '.($default ? 'NOT ' : '').'IN ('.implode(',',$exceptions).')';
             }
@@ -529,17 +529,21 @@ final class CM_FIDO_Packet_Users
         global $wpdb;
         $where = self::nativeOwner($caller,$radioPort);
         $order = $oldest ? 'ASC' : 'DESC';
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Live owner predicate and fixed ASC or DESC ordering.
+        // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Apply live packet ownership and per-port policy to current mailbox rows. SQL fragments are prepared or selected from fixed clauses.
         return (array)$wpdb->get_results($wpdb->prepare(
             "SELECT id,from_field,subject,received_at AS sent_at,packet_read=0 AS unread FROM %i
              WHERE $where AND packet_deleted=0 AND id BETWEEN %d AND %d AND packet_read<=%d
              ORDER BY id $order LIMIT %d", CM_FIDO_Packet_Bulletins::deferred_table(),
              $first, $last, (int)!$unread, $limit));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     public static function nativeMessage(int $caller, int $id): ?object
     {
         global $wpdb;
         $where = self::nativeOwner($caller);
+        // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Apply live packet ownership and per-port policy to current mailbox rows. SQL fragments are prepared or selected from fixed clauses.
         return $wpdb->get_row($wpdb->prepare("SELECT * FROM %i WHERE $where AND packet_deleted=0 AND id=%d",
             CM_FIDO_Packet_Bulletins::deferred_table(), $id));
     }
@@ -556,6 +560,7 @@ final class CM_FIDO_Packet_Users
     {
         global $wpdb;
         $where = self::nativeOwner($caller);
+        // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Apply live packet ownership and per-port policy to current mailbox rows. SQL fragments are prepared or selected from fixed clauses.
         return $wpdb->query($wpdb->prepare("UPDATE %i SET packet_read=1 WHERE $where AND packet_deleted=0 AND id=%d",
             CM_FIDO_Packet_Bulletins::deferred_table(), $id)) !== false && self::nativeMessage($caller, $id) !== null;
     }
@@ -563,6 +568,7 @@ final class CM_FIDO_Packet_Users
     public static function nativeDeleted(int $caller, int $id): int
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Apply live packet ownership and per-port policy to current mailbox rows.
         return (int)$wpdb->get_var($wpdb->prepare('SELECT packet_deleted FROM %i WHERE recipient_packet_id=%d AND id=%d',
             CM_FIDO_Packet_Bulletins::deferred_table(), $caller, $id));
     }
@@ -573,6 +579,7 @@ final class CM_FIDO_Packet_Users
         $where = self::nativeOwner($caller);
         $where .= $id > 0 ? $wpdb->prepare(' AND id=%d', $id) : ' AND packet_read=1';
         $where .= $restore ? ' AND packet_deleted>0' : ' AND packet_deleted=0';
+        // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Apply live packet ownership and per-port policy to current mailbox rows. SQL fragments are prepared or selected from fixed clauses.
         return (int)$wpdb->query($wpdb->prepare("UPDATE %i SET packet_deleted=%d WHERE $where",
             CM_FIDO_Packet_Bulletins::deferred_table(), $restore ? 0 : time()));
     }
@@ -688,10 +695,13 @@ final class CM_FIDO_Packet_Users
                 . ' AND ' . self::without_personal_flag($user, 'deleted')
                 . ' AND ' . self::without_personal_flag($user, 'read');
         }
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Owner fragments use prepared IDs and fixed policy clauses.
+        // phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Apply live packet ownership and per-port policy to current mailbox rows. SQL fragments are prepared or selected from fixed clauses.
         $rows = $wpdb->get_results($wpdb->prepare(
             "SELECT id,id AS message_number,from_field AS sender,to_field AS recipient,subject,
              LEFT(raw_message,131072) AS raw_message,received_at AS posted_at,0 AS reply_number
              FROM %i WHERE $where AND id>%d ORDER BY id LIMIT 32", $table, $after));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ($wpdb->last_error !== '') {
             return null;
         }

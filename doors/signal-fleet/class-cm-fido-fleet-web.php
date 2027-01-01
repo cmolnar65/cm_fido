@@ -47,7 +47,8 @@ final class CM_FIDO_Fleet_Web
             wp_die('Door Settings require administrator access.', '', ['response' => 403]);
         }
         check_admin_referer('cm_fido_fleet_rf');
-        update_option(CM_FIDO_Fleet::RF_OPTION, ($_POST['enabled'] ?? '') === '1' ? '1' : '0', false);
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the exact checkbox value, without coercion.
+        update_option(CM_FIDO_Fleet::RF_OPTION, wp_unslash($_POST['enabled'] ?? '') === '1' ? '1' : '0', false);
         wp_safe_redirect(admin_url('admin.php?page=cm-fido-doors'), 303);
         exit;
     }

@@ -1137,6 +1137,7 @@ final class CM_FIDO_EchoMail
                 if ($message_unread && (int) $message->message_number !== (int) $message->thread_root_number) {
                     global $wpdb;
                     // A newer reply can be opened before its parent from a newest-first list.
+                    // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current area visibility or update unread state in the shared reader tables.
                     $message_unread = $wpdb->query($wpdb->prepare(
                         'INSERT IGNORE INTO %i (user_id,area_id,message_number) VALUES (%d,%d,%d)',
                         self::individual_reads_table(), get_current_user_id(), $area->id, $number)) === 1;
@@ -1182,6 +1183,7 @@ final class CM_FIDO_EchoMail
     {
         global $wpdb;
         $user_id = get_current_user_id();
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $network = isset($_GET['network']) && is_string($_GET['network']) ? sanitize_key(wp_unslash($_GET['network'])) : 'all';
         $filter = '';
         if ($network !== 'all') {
@@ -1199,6 +1201,7 @@ final class CM_FIDO_EchoMail
             }
             $filter = ' AND ('.self::CATEGORY_ZONE.')='.(int)$network;
         }
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared -- The optional predicate is fixed zone SQL plus a validated integer.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $areas = $wpdb->get_results($wpdb->prepare(
             'SELECT a.*, COALESCE(s.subscribed,0) AS subscribed, (SELECT COUNT(*) FROM %i total_messages WHERE total_messages.area_id=a.id AND total_messages.status=\'published\') AS message_count,
@@ -1207,6 +1210,8 @@ final class CM_FIDO_EchoMail
              WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1)'.$filter.' ORDER BY a.area_tag ASC',
             self::messages_table(), self::messages_table(), self::thread_state_table(), $user_id, self::individual_reads_table(), $user_id, self::areas_table(), self::user_state_table(), $user_id,
             (int) self::has_sysop_access($user_id)));
+        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared
+        // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Read-only display selection. No settings are saved.
         $back = $network === 'all' && isset($_GET['network']) ? CM_FIDO_Menu_Standard::back('tools')
             : '<a class="cm-fido-mail-back" href="'.esc_url(add_query_arg('network','choose',CM_FIDO_BBS_URL::url('echomail/'))).'">← Echomail Areas</a>';
         $title = $network === 'all' ? __('Echomail groups', 'anything-goes-bbs') : CM_FIDO_Menu_Standard::label((int)$network);
@@ -1407,6 +1412,7 @@ final class CM_FIDO_EchoMail
         } else {
             return null;
         }
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only the two navigation directions select the comparison and sort order.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         $candidate = $wpdb->get_var($wpdb->prepare(
             // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- The query appends only fixed SQL selected within this method.
@@ -1417,6 +1423,7 @@ final class CM_FIDO_EchoMail
                AND seen.message_number IS NULL AND m.message_number {$operator} %d ORDER BY m.message_number {$order} LIMIT 1",
             self::messages_table(), self::thread_state_table(), get_current_user_id(),
             self::individual_reads_table(), get_current_user_id(), $area_id, $message_number));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         $candidate = (int) $candidate;
         return $candidate > 0 ? $candidate : null;
     }
@@ -1924,7 +1931,9 @@ final class CM_FIDO_EchoMail
     public static function zoneAreaIds(int $user, int $zone): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current area visibility or update unread state in the shared reader tables.
         return array_fill_keys($wpdb->get_col($wpdb->prepare(
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- CATEGORY_ZONE is a fixed CASE expression. All variable values are bound.
             "SELECT a.id FROM %i a WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) AND (".self::CATEGORY_ZONE.")=%d",
             self::areas_table(), (int)self::has_sysop_access($user), $zone)), true);
     }
@@ -1932,7 +1941,9 @@ final class CM_FIDO_EchoMail
     public static function visibleZones(int $user): array
     {
         global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current area visibility or update unread state in the shared reader tables.
         return array_map('intval', $wpdb->get_col($wpdb->prepare(
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- CATEGORY_ZONE is a fixed CASE expression. All variable values are bound.
             "SELECT DISTINCT ".self::CATEGORY_ZONE." AS category FROM %i a
              WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) ORDER BY category",
             self::areas_table(), (int)self::has_sysop_access($user))));
@@ -1948,6 +1959,7 @@ final class CM_FIDO_EchoMail
         if ($counts) {
             $messages = self::messages_table();
             $reads = self::thread_state_table();
+            // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Filter uses a constant zone expression and an integer.
             // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
             return $wpdb->get_results($wpdb->prepare(
                 "SELECT a.area_tag, COALESCE(s.subscribed,0) AS subscribed,
@@ -1958,13 +1970,16 @@ final class CM_FIDO_EchoMail
                  FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
                  WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) {$filter} AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
                 $messages, $messages, $reads, self::reader_id($owner), self::individual_reads_table(), self::reader_id($owner), $areas, $state, self::reader_id($owner), $sysop, $after, max(1, min(21, $limit)))) ?: [];
+            // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         }
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Filter uses a constant zone expression and an integer.
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
         return $wpdb->get_results($wpdb->prepare(
             "SELECT a.area_tag,a.display_name,COALESCE(s.subscribed,0) AS subscribed
              FROM %i a LEFT JOIN %i s ON s.area_id=a.id AND s.user_id=%d
              WHERE a.enabled=1 AND (a.sysop_only=0 OR %d=1) {$filter} AND a.area_tag>%s ORDER BY a.area_tag LIMIT %d",
             $areas, $state, self::reader_id($owner), $sysop, $after, max(1, min(21, $limit)))) ?: [];
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
     }
 
     public static function terminal_area(string $tag, array $owner = []): ?object
@@ -2814,7 +2829,7 @@ final class CM_FIDO_EchoMail
             <p><label><?php esc_html_e('Request', 'anything-goes-bbs'); ?> <select name="command" required>
                 <option value="list"><?php esc_html_e('List available areas (%LIST)', 'anything-goes-bbs'); ?></option>
                 <option value="query"><?php esc_html_e('List my current links (%QUERY)', 'anything-goes-bbs'); ?></option>
-                <option value="help"><?php esc_html_e('Request help (%HELP)', 'anything-goes-bbs'); ?></option>
+                <option value="help"><?php /* translators: %HELP is a literal AreaFix command. */ esc_html_e('Request help (%HELP)', 'anything-goes-bbs'); ?></option>
                 <option value="subscribe"><?php esc_html_e('Request an area link (+TAG)', 'anything-goes-bbs'); ?></option>
                 <option value="unsubscribe"><?php esc_html_e('Request an area unlink (-TAG)', 'anything-goes-bbs'); ?></option>
             </select></label>
@@ -2896,7 +2911,7 @@ final class CM_FIDO_EchoMail
             <div class="cm-fido-echo-admin-bulk-save">
                 <button class="button" type="submit"><?php esc_html_e('Save bulk changes', 'anything-goes-bbs'); ?></button>
                 <?php // phpcs:ignore WordPress.Security.NonceVerification.Recommended -- The query flag displays a fixed notice. ?>
-                <?php if (($_GET['echo_bulk'] ?? '') === 'saved') : ?>
+                <?php if ((sanitize_text_field(wp_unslash($_GET['echo_bulk'] ?? ''))) === 'saved') : ?>
                     <span role="status"><?php esc_html_e('Bulk area settings saved.', 'anything-goes-bbs'); ?></span>
                 <?php endif; ?>
             </div>
@@ -3039,7 +3054,8 @@ final class CM_FIDO_EchoMail
             'enabled' => !empty($_POST['enabled']) ? 1 : 0,
             'updated_at' => current_time('mysql', true),
         ];
-        if (($_POST['area_access_settings'] ?? '') === '1') {
+        // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Accept only the exact checkbox value, without coercion.
+        if (wp_unslash($_POST['area_access_settings'] ?? '') === '1') {
             $data['downloadable'] = !empty($_POST['downloadable']) ? 1 : 0;
             $data['sysop_only'] = !empty($_POST['sysop_only']) ? 1 : 0;
         }
@@ -3129,7 +3145,8 @@ final class CM_FIDO_EchoMail
         global $wpdb;
         $assignments = $differences = $values = [];
         foreach (self::BULK_AREA_FIELDS as $field) {
-            $value = $_POST[$field] ?? '';
+            // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Only literal 0 and 1 are accepted below.
+            $value = wp_unslash($_POST[$field] ?? '');
             if (!in_array($value, ['0', '1'], true)) {
                 continue;
             }
@@ -3141,7 +3158,7 @@ final class CM_FIDO_EchoMail
             $assignments = implode(', ', $assignments);
             $differences = implode(' OR ', $differences);
             // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only fixed, allowlisted identifier and numeric placeholders are composed.
-            $result = $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Update the chosen settings in one statement.
+            $result = $wpdb->query($wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber, WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Each allowlisted field contributes an identifier and value to both SET and WHERE.
                 "UPDATE %i SET {$assignments}, updated_at=%s WHERE {$differences}",
                 array_merge([self::areas_table()], $values, [current_time('mysql', true)], $values)
             ));

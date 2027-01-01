@@ -244,6 +244,7 @@ final class CM_FIDO_QWK_Web
         if (!in_array($network, ['echo', 'packet'], true)) {
             wp_die(esc_html__('Invalid area list.', 'anything-goes-bbs'), '', ['response' => 400]);
         }
+        // phpcs:ignore WordPress.Security.NonceVerification.Missing -- The validated zone selects the nonce action checked before saving.
         $zone = self::value($_POST,'echo_zone');
         if ($zone !== '' && ($network !== 'echo' || !preg_match('/^[0-9]{1,5}$/D',$zone))) wp_die('Invalid network.');
         check_admin_referer('cm_fido_area_preferences_' . $network . ($zone === '' ? '' : '_'.$zone));

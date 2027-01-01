@@ -22,6 +22,7 @@ final class CM_FIDO_Services
         if (((int)($row->source_flags??0)&16)!==0) return true;
         $user=(int)($row->wordpress_user_id??$user);
         if (!$user && $packet) $user=(int)(CM_FIDO_Accounts::account($packet)->wp_id??0);
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use current station flags and service policy for authorization across workers.
         return $user && (bool)$wpdb->get_var($wpdb->prepare('SELECT bbs_user FROM %i WHERE user_id=%d',$wpdb->prefix.'cm_fido_packet_users',$user));
     }
 
@@ -46,6 +47,7 @@ final class CM_FIDO_Services
         global $wpdb;
         foreach ($keys as $key) {
             // A running worker must see revocations without waiting for its option cache to expire.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use current station flags and service policy for authorization across workers.
             $raw=$wpdb->get_var($wpdb->prepare('SELECT option_value FROM %i WHERE option_name=%s',$wpdb->options,'cm_fido_services_'.$key));
             if ($wpdb->last_error) return ['blocked'=>true];
             if ($raw!==null) {
@@ -80,6 +82,7 @@ final class CM_FIDO_Services
         [$kind,$id]=explode('_',$keys[0]);
         if ($kind==='wp') {
             $changes['updated_at']=current_time('mysql',true);
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use current station flags and service policy for authorization across workers.
             $result=$wpdb->update($wpdb->prefix.'cm_fido_packet_users',$changes,['user_id'=>(int)$id,'approval_status'=>'approved']);
         } else {
             $set=0;
@@ -90,6 +93,7 @@ final class CM_FIDO_Services
                 if ((bool)$value===$personal) $set|=$mask;
                 else $clear|=$mask;
             }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Use current station flags and service policy for authorization across workers.
             $result=$wpdb->query($wpdb->prepare('UPDATE %i SET source_flags=(COALESCE(source_flags,0) & ~%d) | %d, updated_at=%s
                 WHERE id=%d AND wordpress_user_id IS NULL AND approved=1',CM_FIDO_BPQ_Import::users_table(),$clear,$set,current_time('mysql',true),(int)$id));
         }
@@ -136,7 +140,7 @@ final class CM_FIDO_Services
         echo '<h2>Service permissions</h2><p>Account approval, exclusions, area restrictions, station policy and callsign requirements still apply. Listening to JS8 and APRS is independent of sending.</p>';
         echo '<form method="post" action="'.esc_url($url).'"><input type="hidden" name="action" value="cm_fido_accounts"><input type="hidden" name="operation" value="services">';
         wp_nonce_field('cm_fido_accounts');
-        echo '<input type="hidden" name="packet" value="'.$packet.'"><input type="hidden" name="user" value="'.$user.'">';
+        echo '<input type="hidden" name="packet" value="'.esc_attr((string)$packet).'"><input type="hidden" name="user" value="'.esc_attr((string)$user).'">';
         echo '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:1em">';
         foreach (self::GROUPS as $group=>$fields) {
             echo '<fieldset class="card" style="margin:0"><legend><strong>'.esc_html($group).'</strong></legend>';

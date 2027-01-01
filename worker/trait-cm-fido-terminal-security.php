@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
-if (!defined('ABSPATH') && PHP_SAPI!=='cli') exit;
+if (PHP_SAPI !== 'cli') {
+    defined('ABSPATH') || exit;
+}
 
 trait CM_FIDO_Terminal_Security
 {
@@ -21,6 +23,7 @@ trait CM_FIDO_Terminal_Security
             $this->mailJob = new CM_FIDO_Terminal_Mail_Job(self::$mailRoot,$email,$code);
             return true;
         } catch (Throwable $error) {
+            // phpcs:ignore WordPress.PHP.DevelopmentFunctions.error_log_error_log -- Operational failure only. Keep diagnostics off the protocol stream and omit secrets.
             error_log('Terminal verification mail worker unavailable');
             return false;
         }

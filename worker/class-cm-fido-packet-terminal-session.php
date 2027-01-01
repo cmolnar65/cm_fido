@@ -2455,6 +2455,7 @@ final class CM_FIDO_Packet_Terminal_Session
         if ($command==='APRS' && $this->interactiveGuide()) {
             global $wpdb;
             if (!CM_FIDO_APRS::enabled()) { $this->printLine('APRS is disabled.'); return; }
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read the latest APRS receiver snapshot from the shared station table.
             $rows=$wpdb->get_results($wpdb->prepare('SELECT source_call,last_port,last_heard_at,latitude,longitude FROM %i WHERE is_active=1 ORDER BY last_heard_at DESC LIMIT 20',CM_FIDO_APRS::station_table()));
             $this->printLine('APRS received stations (UTC) - enter APRS to refresh');
             foreach ($rows as $r) $this->printLine("$r->last_heard_at  Port $r->last_port  $r->source_call  $r->latitude $r->longitude");
