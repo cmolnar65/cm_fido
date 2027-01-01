@@ -24,6 +24,28 @@ wp plugin check anything-goes-bbs \
 
 The focused package check set is `plugin_header_fields,plugin_readme,file_type,plugin_content`. Inspect both warnings and errors even when the process exits successfully. Run `bash scripts/check-plugin.sh` separately in the configured disposable test checkout.
 
+## Forwarding and recovery comments-only review
+
+Compared `d7b855d8d132` with `cb5097d8cdcb`. Only PHPCS comments changed in the four PHP files listed in the December 31 table below. The 12 errors and 17 warnings were addressed with documented exceptions at individual statements. Revisit these exceptions if the underlying code changes.
+
+- Recovery exceptions keep plain text for CLI use. The admin page escapes output and the frame ID has a strict format.
+- Recovery operations read current data on the connection holding the transaction or lock. The bulk query generates one placeholder per validated ID.
+- Queue queries use fixed personal and bulletin expressions and separately bound identifiers. The interpolation exceptions end immediately after each statement.
+
+PHP 8.4.27 parsed both revisions using `token_get_all` with `TOKEN_PARSE`. Ignoring comments, whitespace and token positions while preserving line-sensitive constants, all 35,157 executable tokens matched exactly. All 442 PHP files passed lint. The four staged files matched the tested source byte for byte.
+
+### Plugin Check results
+
+Disposable WordPress 6.8.12 with Plugin Check 2.2.0 and the BBS active. Used the staging procedure below without compression. Development build ID `e0c1ea1d5c79f171bd21d6ca1745e71f773e0e451529a9ab0dbcedbcaf6f6814`. Severity 1, no excluded files. Default static, four focused package and five runtime checks each returned **0 errors and 0 warnings**.
+
+### Off-air regression results
+
+All 153 scripts passed their assertions, including JNOS NET/ROM, B1/FA, B2/FC, queue ownership, receiver restart, claims, send intents, quarantine, reconciliation and recovery. The separate raw AX/IP loopback passed in an isolated network. No live station, RF or production tests were run.
+
+- The B2 receive retry fixture refused existing data. All 48 checks passed on a fresh disposable WordPress site without clearing the old data.
+- The warning-sensitive runner flagged `packet_bulletin_fanout.php`. Both revisions exited successfully with 35 passing assertions and the same four undefined subject warnings from synthetic rows. This remains a separate fixture follow-up.
+- An additional transfer probe passed its core checks and skipped optional libarchive metadata paging because the lab lacked `/usr/bin/bsdtar`.
+
 ## December 31 account and mailbox cleanup
 
 Compared the installed report generated at 17:06:53 with local development baseline `df950fc4b300`. The export contains no checker version or Git revision. The local run reproduced the same findings by file, rule and type. Three terminal warnings moved by line number. The clean runtime source for the follow-up run is `19853176f941`, still labeled 0.6.1 internally. No release was created.
@@ -50,7 +72,7 @@ Used the commands above at severity 1, with no files excluded from Plugin Check.
 | Five runtime checks | 0 | 0 | 0 | 0 |
 | Four focused package checks | 0 | 0 | 0 | 0 |
 
-All 292 findings in the 32 reviewed files cleared through changes or documented exceptions. The 29 findings below remain open. Each matches the baseline. No forwarding or recovery code was changed.
+All 292 findings in the 32 reviewed files cleared through changes or documented exceptions. The 29 findings below remained at that revision. Each matches the baseline. No forwarding or recovery code was changed.
 
 | File | Errors | Warnings |
 | --- | ---: | ---: |
@@ -59,7 +81,7 @@ All 292 findings in the 32 reviewed files cleared through changes or documented 
 | `worker/cm-fido-ax25-fbb-forwarder.php` | 0 | 8 |
 | `worker/class-cm-fido-fbb-recovery-db.php` | 0 | 2 |
 
-The errors concern exception escaping. The warnings concern database access, SQL fragments and placeholder counts. Preserve these findings for separately authorized forwarding review. This is not a zero-finding package.
+The errors concern exception escaping. The warnings concern database access, SQL fragments and placeholder counts. See the [comments-only review](#forwarding-and-recovery-comments-only-review) for the subsequent results.
 
 ### Development evidence
 

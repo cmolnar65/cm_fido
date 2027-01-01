@@ -11,7 +11,8 @@ Leave the stable AX/IP environment unchanged until Chris resumes these items.
 
 - [x] **Four-phase cleanup outside forwarding.** Runtime commit `19853176f941`. Reviewed SQL, form handling, escaping, compatibility and BBS exceptions. The local comparison went from 67 errors and 254 warnings to 12 errors and 17 warnings. No findings remain in the 32 changed runtime files. The five runtime checks and four focused package checks passed. See [Plugin Check evidence](Plugin_Check.md#december-31-account-and-mailbox-cleanup).
 - [x] **Development verification.** PHP lint passed, along with 91 selected off-air scripts, 104 account-only checks, 12 new rendering and search checks, and 18 before-and-after comparisons. Keep installed verification separate. No production installation or migration was performed.
-- [ ] **On hold with AX/IP.** The same 29 findings remain in four unchanged forwarding and recovery files. Review exception output, SQL fragments and database access only when Chris resumes that work. Preserve the forwarding regression and live acceptance requirements above.
+- [x] **Forwarding and recovery comments only.** At `cb5097d8cdcb` scoped PHPCS exceptions address the final 12 errors and 17 warnings. All 35,157 executable tokens matched the baseline. Static, focused and runtime Plugin Check runs each reported zero findings. Off-air forwarding and recovery assertions passed, including JNOS NET/ROM, B1/FA, B2/FC and isolated raw loopback. Both forwarding changes above remain on hold. Installed and live acceptance remain separate. See [verification details](Plugin_Check.md#forwarding-and-recovery-comments-only-review).
+- [ ] **Bulletin test fixture.** Supply the missing subject in synthetic rows in `test_script/packet_bulletin_fanout.php` and rerun with warnings enabled. Both baseline and candidate passed all 35 assertions with four identical PHP warnings.
 
 ## User accounts — Implemented, pending local testing
 
