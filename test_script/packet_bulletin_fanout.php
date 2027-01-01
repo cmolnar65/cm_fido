@@ -196,7 +196,7 @@ $localHeaders = "MID: LOCAL1\r\nTO: TEST@WW\r\nFROM: TESTER\r\nSUBJECT: Local\r\
 $local = (object) [
     'id' => 9, 'from_user_id' => 1, 'created_at' => '2026-12-13 14:39:48',
     'bid_key' => 'LOCAL1', 'message_type' => 'B', 'area_tag' => 'TEST',
-    'route_target' => 'WW', 'from_callsign' => 'TESTER',
+    'route_target' => 'WW', 'from_callsign' => 'TESTER', 'subject' => 'Local',
     'raw_message' => $localHeaders . "\r\n\r\n" . $localBody,
 ];
 $localWire = "R:261213/1439Z @:KO4YAW $:LOCAL1\r\n\r\n" . $localBody;
