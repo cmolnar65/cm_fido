@@ -1821,7 +1821,8 @@ final class CM_FIDO_AX25_FBB_Forwarder
         $types = (string) ($route['script_types'] ?? 'BPTR');
         $timing=class_exists('CM_FIDO_DB_Diagnostics',false);
         $started=$timing && strpos($types,'P')!==false ? CM_FIDO_DB_Diagnostics::begin() : 0;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The native author join binds its table separately. Personal mail predicates are fixed SQL.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Select current queue entries with a prepared join and fixed author checks.
         $personal = strpos($types, 'P') === false ? [] : $wpdb->get_results($wpdb->prepare(
             "SELECT q.* FROM %i q LEFT JOIN %i p ON p.user_id=q.from_user_id {$nativeJoin}
              WHERE q.route_peer=%s AND q.message_type='P' AND q.state='ready_route'
@@ -1831,12 +1832,14 @@ final class CM_FIDO_AX25_FBB_Forwarder
              ORDER BY q.created_at,q.id LIMIT 50",
             $table, $profiles, $peer, 'SYSTEM-WP:%'
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ($started) CM_FIDO_DB_Diagnostics::finish('fbb-personal',$started,$wpdb->last_error!=='');
         $includeBulletins=strpos($types,'B')!==false && empty($route['personal_only'])
             && (!empty($route['bulletins_by_distribution']) || !empty($route['bulletin_routes']));
         $started=$timing && $includeBulletins ? CM_FIDO_DB_Diagnostics::begin() : 0;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Use the prepared plugin query against current database state.
-        $bulletins = !$includeBulletins ? [] : $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Read current plugin table state shared by web and long-running workers.
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The native author join binds its table separately. Bulletin predicates are fixed SQL.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Select current queue entries with a prepared join and fixed author checks.
+        $bulletins = !$includeBulletins ? [] : $wpdb->get_results($wpdb->prepare(
             "SELECT q.*,d.route_peer AS delivery_peer FROM %i d
              INNER JOIN %i q ON q.id=d.outgoing_id
              LEFT JOIN %i p ON p.user_id=q.from_user_id {$nativeJoin}
@@ -1846,6 +1849,7 @@ final class CM_FIDO_AX25_FBB_Forwarder
              ORDER BY q.created_at,q.id LIMIT 50",
             $deliveries, $table, $profiles, $peer, !empty($route['forward_received_bulletins']) ? 1 : 0
         ));
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ($started) CM_FIDO_DB_Diagnostics::finish('fbb-bulletins',$started,$wpdb->last_error!=='');
         $traffic = strpos($types, 'T') === false ? null : $this->nextTraffic($route, $configuredRoutes, $transportPeer, false);
         if ($traffic && CM_FIDO_Packet_NTS::precedence((string) $traffic->raw_message) >= 4) {

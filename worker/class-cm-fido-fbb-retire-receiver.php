@@ -125,7 +125,7 @@ final class CM_FIDO_FBB_Retire_Receiver
         global $wpdb;
         $transaction = false;
         try {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Lock the reviewed rows until the preview or atomic retirement finishes.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Lock the reviewed rows until the preview or atomic retirement finishes.
             if ($wpdb->query('START TRANSACTION') === false) {
                 throw new RuntimeException('Cannot start the recovery transaction.');
             }
@@ -170,7 +170,7 @@ final class CM_FIDO_FBB_Retire_Receiver
                 'preview_token' => $token,
             ];
         } finally {
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- End a preview or roll back an incomplete retirement.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- End a preview or roll back an incomplete retirement.
             if ($transaction) $wpdb->query('ROLLBACK');
             if (!$automatic) CM_FIDO_FBB_Recovery_DB::releaseOwner($peer);
         }
@@ -180,7 +180,7 @@ final class CM_FIDO_FBB_Retire_Receiver
     {
         global $wpdb;
         CM_FIDO_FBB_Recovery_DB::requireCleanStart($peer);
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Commit the receiver, BID and frame decisions together.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Commit the receiver, BID and frame decisions together.
         if (!CM_FIDO_FBB_Recovery_DB::ownerIsHeld($peer) || $wpdb->query('COMMIT') === false) {
             throw new RuntimeException('Cannot commit the recovery transaction.');
         }
@@ -337,11 +337,13 @@ final class CM_FIDO_FBB_Retire_Receiver
         $matches = array_values(array_filter($claims, static fn(array $row): bool => str_starts_with($row['frame_id'], $anchor)));
         $intents = array_values(array_filter($rows, static fn(array $row): bool => $row['record_type'] === 'intent'));
         if (count($matches) !== 1) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Keep CLI errors plain. The recovery page escapes messages at display time.
             throw new RuntimeException(__('Select one open frame claim to identify the receiver session.', 'anything-goes-bbs'));
         }
         $session = $matches[0]['owner_session'];
         $ids = array_column($claims, 'frame_id');
         if (!preg_match('/\A[a-f0-9]{32}\z/D', $session) || count($intents) > 1) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Keep CLI errors plain. The recovery page escapes messages at display time.
             throw new RuntimeException(__('The receiver records need separate review before they can be archived together.', 'anything-goes-bbs'));
         }
         $intent = $intents[0] ?? null;
@@ -424,6 +426,7 @@ final class CM_FIDO_FBB_Retire_Receiver
             if ($digestOnly) return null;
             $archive = "$spool/.quarantine";
             if (is_link($archive) || (file_exists($archive) && (!is_dir($archive) || !is_executable($archive)))) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Keep CLI errors plain. The recovery page escapes messages at display time.
                 throw new RuntimeException(__('WordPress cannot safely check the AX/IP archive for the staged frame.', 'anything-goes-bbs'));
             }
             $path = "$archive/$id.json";
@@ -433,6 +436,7 @@ final class CM_FIDO_FBB_Retire_Receiver
         }
         if (is_link($path) || !is_file($path)) {
             if ($digestOnly) return null;
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Frame ID passed strict timestamp and hex validation. Escape only at HTML output.
             throw new RuntimeException('The original staged frame is missing or unsafe: ' . $id);
         }
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents -- Preserve the exact bytes of the bounded original local spool record.
@@ -441,6 +445,7 @@ final class CM_FIDO_FBB_Retire_Receiver
         if (!is_string($bytes) || strlen($bytes) > 65536 || ($record['peer_callsign'] ?? null) !== $peer
             || !is_string($record['frame_base64'] ?? null) || !base64_decode($record['frame_base64'], true)) {
             if ($digestOnly) return null;
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- Frame ID passed strict timestamp and hex validation. Escape only at HTML output.
             throw new RuntimeException('Cannot verify the original staged frame: ' . $id);
         }
         return $digestOnly ? hash('sha256', $bytes) : base64_encode($bytes);
@@ -453,7 +458,7 @@ final class CM_FIDO_FBB_Retire_Receiver
         $table = CM_FIDO_FBB_Recovery_DB::table();
         $lock = CM_FIDO_FBB_Recovery_DB::ownerLockName($peer);
         $resolution = $actor === 0 ? self::FAILED_RECEIVE : self::RESOLUTION;
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Preserve the complete evidence and audit data only on the connection holding the peer lock.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Preserve the complete evidence and audit data only on the connection holding the peer lock.
         $archived = $wpdb->query($wpdb->prepare(
             "INSERT INTO %i (record_id,record_type,peer,owner_session,state,payload,resolution,resolution_note,resolved_by,created_at,updated_at)
              SELECT %s,'rx_retirement',%s,%s,'resolved',%s,%s,%s,%d,UTC_TIMESTAMP(),UTC_TIMESTAMP()
@@ -469,7 +474,7 @@ final class CM_FIDO_FBB_Retire_Receiver
             if ($actor === 0 && isset($frames[$row['frame_id']])) {
                 $payload = wp_json_encode(['spool'=>hash('sha256', $spool), 'digest'=>$frames[$row['frame_id']]], JSON_THROW_ON_ERROR);
             }
-            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery -- Resolve only the versioned receiver records in the evidence archive under the peer lock.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Resolve only the versioned receiver records in the evidence archive under the peer lock.
             $updated = $wpdb->query($wpdb->prepare(
                 "UPDATE %i SET state='resolved',resolution=%s,resolution_note=%s,resolved_by=%d,payload=%s,version=version+1,updated_at=UTC_TIMESTAMP()
                  WHERE record_id=%s AND version=%d AND IS_USED_LOCK(%s)=CONNECTION_ID()",

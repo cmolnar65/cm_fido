@@ -775,6 +775,7 @@ final class CM_FIDO_FBB_Recovery_DB
                 $result = 'reserved';
             }
             if ($changed !== 1
+                // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- Commit the BID reservation on the connection holding the peer lock.
                 || !self::ownerIsHeld($peer) || !($committed = $wpdb->query('COMMIT') !== false)) return 'bid_reservation_failed';
             return $result;
         } finally {

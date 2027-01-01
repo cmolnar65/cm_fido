@@ -151,24 +151,30 @@ final class CM_FIDO_FBB_Bulk_Recovery_Admin
         global $wpdb;
         if (!user_can($actor, 'manage_options') || !in_array($operation, ['archive','reprocess'], true)
             || $selected === [] || count($selected) > self::LIMIT) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The recovery page escapes messages at display time. Keep exceptions as plain text.
             throw new RuntimeException(__('Select up to 50 recovery records and a bulk action.', 'anything-goes-bbs'));
         }
         $versions = [];
         foreach ($selected as $item) {
             if (!is_string($item) || !preg_match('/\A([a-f0-9]{64}):([1-9][0-9]*)\z/', $item, $match)) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The recovery page escapes messages at display time. Keep exceptions as plain text.
                 throw new RuntimeException(__('Invalid recovery selection.', 'anything-goes-bbs'));
             }
             $versions[$match[1]] = $match[2];
         }
         $holders = implode(',', array_fill(0, count($versions), '%s'));
-        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- The placeholder list is generated locally and all selected IDs are prepared.
+        // phpcs:disable WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- Only the generated list of %s placeholders is interpolated. Bind one validated ID per placeholder.
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQLPlaceholders.ReplacementsWrongNumber -- The placeholder list is generated locally and all selected IDs are prepared.
         $rows = $wpdb->get_results($wpdb->prepare("SELECT record_id, record_type, peer, frame_id, state, resolution, version
             FROM %i WHERE record_id IN ($holders) ORDER BY peer,record_id", CM_FIDO_FBB_Recovery_DB::table(), ...array_keys($versions)), ARRAY_A);
+        // phpcs:enable WordPress.DB.PreparedSQL.InterpolatedNotPrepared
         if ($wpdb->last_error !== '' || !is_array($rows) || count($rows) !== count($versions)) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The recovery page escapes messages at display time. Keep exceptions as plain text.
             throw new RuntimeException(__('Some selected records changed. Refresh and preview again.', 'anything-goes-bbs'));
         }
         foreach ($rows as $row) {
             if ((string) $row['version'] !== $versions[$row['record_id']]) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The recovery page escapes messages at display time. Keep exceptions as plain text.
                 throw new RuntimeException(__('Some selected records changed. Refresh and preview again.', 'anything-goes-bbs'));
             }
         }
@@ -180,6 +186,7 @@ final class CM_FIDO_FBB_Bulk_Recovery_Admin
     {
         global $wpdb;
         if (!user_can($actor, 'manage_options') || !in_array($operation, ['archive','reprocess'], true)) {
+            // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The recovery page escapes messages at display time. Keep exceptions as plain text.
             throw new RuntimeException(__('Invalid bulk recovery action.', 'anything-goes-bbs'));
         }
         if ($operation === 'reprocess' && $cutoff !== null) {
@@ -200,6 +207,7 @@ final class CM_FIDO_FBB_Bulk_Recovery_Admin
                 ORDER BY record_id LIMIT 200", CM_FIDO_FBB_Recovery_DB::table(), $cursor, strtoupper($peer), strtoupper($peer),
                 strtoupper($bid), strtoupper($bid), $asOf, $operation), ARRAY_A);
             if ($wpdb->last_error !== '' || !is_array($page)) {
+                // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The recovery page escapes messages at display time. Keep exceptions as plain text.
                 throw new RuntimeException(__('FBB recovery queue is unavailable.', 'anything-goes-bbs'));
             }
             foreach ($page as $row) {
@@ -281,6 +289,7 @@ final class CM_FIDO_FBB_Bulk_Recovery_Admin
 
     public static function apply(array $jobs, string $note, int $actor, string $root, ?int &$completed = null, ?callable $authorized = null): array
     {
+        // phpcs:ignore WordPress.Security.EscapeOutput.ExceptionNotEscaped -- The recovery page escapes messages at display time. Keep exceptions as plain text.
         if (!user_can($actor, 'manage_options')) throw new RuntimeException(__('Administrator access required.', 'anything-goes-bbs'));
         // Resolve receiver send outcomes before claims, then checkpoints after their claims.
         $order = ['receiving_bid'=>0,'intent'=>1,'claim'=>2,'checkpoint'=>3,'outbound'=>4];
