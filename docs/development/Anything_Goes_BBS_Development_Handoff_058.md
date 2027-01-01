@@ -1,5 +1,30 @@
 # Anything Goes BBS development handoff
 
+## January 1, 2027 UTC • restart here
+
+Chris Molnar (KO4YAW) works on [cmolnar65/cm_fido develop](https://github.com/cmolnar65/cm_fido/tree/develop). This section and [TODO](TODO.md) supersede older status and priorities. Preserve every open item in older checklists. Archived commands and approvals are historical. Begin with a short list of remaining non-AX/IP work and wait for Chris to choose the next task.
+
+### Restore and protect the work
+
+- Use one checkout. Verify origin, working tree, stashes, branches, tags and live GitHub head before editing. Preserve newer commits and local changes. Use normal pushes to develop after each update and verify a clean tree. Never force-push. See START-HERE.md in the recovery ZIP for snapshot IDs and offline restoration. The archive commit follows its snapshot.
+- Main and annotated 0.6.1 resolve to `77787c6`, an internal rollback point only. Last executable plugin changes at `1985317`, forwarding/recovery comment cleanup at `cb5097d`, latest test fixture at `ef40ec4`, latest station review at `aad4b50`. The installation history comes from Chris's reports. No build hash was independently read from production here.
+- Chris builds and deploys. No routine installation ZIPs. Production changes, live stations, RF, new tags and main merges require separate approval. C++ and live Winlink stay on hold. Benchmarks stay off-air. Preserve production mail, queues, recovery, claims and resolved BIDs. Supply pasteable server commands. Ask before reducing any phase. Report unfinished work explicitly. If only installed checks remain, say “Implemented, pending local testing” and list them precisely.
+
+### Work since the December 31 archive
+
+- Web, Web Terminal, SSH and Telnet use folder-first file areas and sortable lists. Verify installed navigation, sorting, paging, access and display using the [installed checklist](#installed-verification) and [Word checklist](Anything_Goes_BBS_0.5.3_Test_Checklist.docx). Keep Signal Fleet, Health AreaFix correlation, menus and all earlier acceptance work open where unverified.
+- Authorized TIC nodelist processing is independent of download approval and supports reprocessing. A newer FidoNet URL edition retained precedence. HealthNet zone 999 still needs actual authorized source details and installed full-list validation. Preserve per-zone isolation and the newer list on failure.
+- [Seven account phases](Shared-accounts.md) and TODO distinguish installed evidence from disposable automation. Migration finished Dec 31 20:14:05 UTC. All 109 cards archived, 115 directory rows, 101 WordPress users, 14 unchanged BBS stations. Do not rerun migration. Reservation on approval enabled. Chris verified separate credentials, activation, recovery, administrator/sysop safeguards and mailbox visibility. Preserve passwordless BBS polling, the configured minimum, optional sharing for eligible callers, email logins, menus, terminal discovery and independent send permissions. Passive JS8 and APRS listening stays open. Keep client acceptance pending. Rollback and fresh caller tests used disposable WordPress. Keep the ServSys follow-up for that separate conversation.
+- [Plugin Check](Plugin_Check.md) reached zero findings in recorded development runs. The later synthetic bulletin correction passed 153 off-air scripts plus isolated raw loopback. Keep Plugin Check, development regressions and installed/live acceptance separate. No rerun for this documentation snapshot.
+
+### AX/IP hold and passive evidence
+
+- Leave AX/IP and FBB alone. Partner transport selection and diagnostic changes remain on hold. Preserve the [NC8Q RF script](#nc8q), disabled NC8Q-7 MAP, BBS keyword, automatic forwarding, JNOS NET/ROM, B1/FA and B2/FC. Before any future authorized forwarding push run the off-air forwarding and recovery suites.
+- KC2NJV-8 successfully completed automatic B2/FC polls at 04:40 and 04:50 UTC, committing one inbound bulletin. Outbound acceptance and comparative failure rates remain open. See TODO for two future off-air investigations into local DISC after NET/ROM activity and separate prompt timeouts. Keep the INP3 timestamp deprecation deferred.
+- N5CTS-11 MAP and forwarding are enabled again. Leave normal scheduling intact pending the remote network investigation. KO4YAW-14 is unavailable for chat. KO4YAW-15 is a separate optional offline test station. No test transmissions.
+
+## Archived December 31 handoff
+
 Updated December 31, 2026 UTC for Chris Molnar (KO4YAW). Continue on [cmolnar65/cm_fido • develop](https://github.com/cmolnar65/cm_fido/tree/develop). This section supersedes older status notes below. See [TODO](TODO.md), [Plugin Check](Plugin_Check.md) and the [Word acceptance checklist](Anything_Goes_BBS_0.5.3_Test_Checklist.docx). Keep historical procedures and approvals separate from current authorization.
 
 ## Restart and scope
